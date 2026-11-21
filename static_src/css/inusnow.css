@@ -1164,3 +1164,11 @@ body.inu-body.inu-nav-open > .site-header { transform: translateY(0); }
 @media (prefers-reduced-motion: reduce) {
   .inu-kpts.is-on, .inu-title-badge.is-home, .inu-award-card, .inu-award-ico { animation: none; }
 }
+
+/* ---------- 大曲道的追加雪道（§2.5） ---------- */
+.inu-courses { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 0 .6rem; }
+.inu-course-opt { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 6px; min-height: 48px; padding: .45rem .7rem; text-align: left; border: 1px solid var(--inu-line); border-radius: 12px; background: var(--inu-card); color: var(--inu-ink); }
+.inu-course-opt b { font-size: .9rem; line-height: 1.3; overflow-wrap: anywhere; }
+.inu-course-opt small { grid-column: 2; font-size: .75rem; color: var(--inu-sub); font-variant-numeric: tabular-nums; }
+.inu-course-opt.is-on { border-color: var(--inu-blue); background: rgba(42, 111, 214, .1); box-shadow: inset 0 0 0 1px var(--inu-blue); }
+.inu-resort-more { display: block; font-size: .75rem; font-weight: 700; color: var(--inu-blue2); }

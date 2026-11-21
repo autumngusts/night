@@ -132,7 +132,7 @@ async function main() {
     var json = JSON.parse(fs.readFileSync(file, "utf8"));
     json.pistes = json.pistes.filter(function (p) { return !/(sl|cx)$/.test(p.id); });
     var t = await T.load(json);
-    var base = json.pistes.filter(function (p) { return !/gs$/.test(p.id); });
+    var base = json.pistes.filter(function (p) { return !/(gs|g[a-d])$/.test(p.id); });
     var gs = json.pistes.filter(function (p) { return p.id === json.events.gs.piste; })[0];
     var notes = String(json.notes || "").replace(/\s*\[P2[^\]]*\]/g, "");
     var sl = pickSlope(t, base), cx = pickCross(t, base), slP, cxP;

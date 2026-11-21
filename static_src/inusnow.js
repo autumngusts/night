@@ -77,7 +77,7 @@
 
   // P5：雙板的紀錄分開（設計 §20.10：best 的鍵加上 /ski）
   function sfx() { return HOOKS.gearSuffix ? HOOKS.gearSuffix() : ""; }
-  function bestKey(resort, runNo) { return resort + "/gs/" + runNo + sfx(); }
+  function bestKey(resort, runNo) { return resort + ctag(resort) + "/gs/" + runNo + sfx(); }
   function slopeKey(resort) { return resort + "/slope" + sfx(); }
   // 紀錄裡的選手（P5 起有 spec：能力點、裝備等；沒有 spec＝犬種本身）
   function specDog(breedId, spec) { return spec && HOOKS.fromSpec ? HOOKS.fromSpec(spec, breedId) : Core.breed(breedId); }
@@ -86,7 +86,16 @@
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
-  function eventPiste(info, ev) { return ev === "slope" ? info.slope : ev === "cross" ? info.cross : info.gs; }
+  function eventPiste(info, ev) { return ev === "slope" ? info.slope : ev === "cross" ? info.cross : gsOf(info); }
+  // 大曲道的追加雪道（§2.5）：雪場 index 的 courses；選擇存在 settings.course[雪場]（0＝主大曲道）。
+  // 紀錄的鍵加上 "@<雪道>"（主大曲道不加，舊紀錄不變）。每日挑戰、世界盃、房間、救難犬仍用主大曲道。
+  function gsCourses(info) { return info ? [info.gs].concat(info.courses || []) : []; }
+  function courseNo(resort) {
+    var c = save.settings.course || {}, info = resortInfo(resort), n = c[resort] | 0;
+    return n > 0 && info && n < gsCourses(info).length ? n : 0;
+  }
+  function gsOf(info) { return gsCourses(info)[courseNo(info.id)]; }
+  function ctag(resort) { var n = courseNo(resort); return n ? "@" + gsCourses(resortInfo(resort))[n].piste : ""; }
   function cpuName(c) { return L(c.name); }
 
   // ---------------- 畫面：雪場清單 ----------------
@@ -122,6 +131,7 @@
           + (HOOKS.resortBadge ? HOOKS.resortBadge(r.id) : "")
           + '<span class="inu-resort-name">' + esc(L(r.name)) + '</span><span class="inu-resort-pref">' + esc(L(r.pref)) + "</span>"
           + '<span class="inu-resort-piste"><i class="inu-diff inu-diff-' + esc(r.gs.diff) + '"></i>' + esc(t("inu_piste_info", { piste: L(r.gs.name), len: Math.round(r.gs.len), drop: Math.round(r.gs.drop) })) + "</span>"
+          + (r.courses && r.courses.length ? '<span class="inu-resort-more">' + esc(t("inu_courses_more", { n: r.courses.length })) + "</span>" : "")
           + '<span class="inu-resort-badges">'
           + '<span class="inu-badge' + (best ? " is-on" : "") + '">' + ICON.gs + esc(best ? fmtTime(best.time) : "—") + "</span>"
           + '<span class="inu-badge' + (sl ? " is-on" : "") + '">' + ICON.slope + esc(sl ? fmtScore(sl.score) : "—") + "</span>"
@@ -181,6 +191,15 @@
     // 雪道資訊
     var pinfo = eventPiste(r, ev);
     html += '<div class="inu-course">';
+    if (ev === "gs" && gsCourses(r).length > 1) {
+      var cn = courseNo(S.resort);
+      html += '<div class="inu-courses" role="group" aria-label="' + esc(t("inu_course_pick")) + '">' + gsCourses(r).map(function (c, ci) {
+        var on = ci === cn;
+        return '<button type="button" class="inu-course-opt' + (on ? " is-on" : "") + '" data-course="' + ci + '" aria-pressed="' + on + '">'
+          + '<i class="inu-diff inu-diff-' + esc(c.diff) + '"></i><b>' + esc(L(c.name) || t("inu_course_n", { n: ci + 1 })) + "</b>"
+          + "<small>" + Math.round(c.len) + " m・" + Math.round(c.drop) + " m</small></button>";
+      }).join("") + "</div>";
+    }
     if (ev === "free") {
       html += '<p class="inu-course-line">' + esc(t("inu_free_info")) + "</p>";
       var fr = save.free[S.resort] || {};
@@ -234,6 +253,13 @@
     app.innerHTML = html;
     Array.prototype.forEach.call(app.querySelectorAll(".inu-event"), function (b) {
       b.addEventListener("click", function () { save.settings.event = b.getAttribute("data-event"); persist(); S.msg = ""; render(); if (save.settings.event === "free") prepWorldLifts(); });
+    });
+    Array.prototype.forEach.call(app.querySelectorAll("[data-course]"), function (b) {
+      b.addEventListener("click", function () {
+        save.settings.course = save.settings.course || {};
+        save.settings.course[S.resort] = +b.getAttribute("data-course");
+        persist(); S.msg = ""; var y = app.querySelector(".inu-page").scrollTop; render(); var pg = app.querySelector(".inu-page"); if (pg) pg.scrollTop = y;
+      });
     });
     Array.prototype.forEach.call(app.querySelectorAll(".inu-breed"), function (b) {
       b.addEventListener("click", function () { save.dog.breed = b.getAttribute("data-breed"); persist(); var y = app.querySelector(".inu-page").scrollTop; render(); var pg = app.querySelector(".inu-page"); if (pg) pg.scrollTop = y; });
@@ -405,7 +431,7 @@
     if (KINDS[ev]) {
       KINDS[ev].begin(r, terrain, vopts, info);
     } else if (ev === "gs") {
-      var piste = info.gs.piste;
+      var piste = gsOf(info).piste;
       var seed = opts.seed !== undefined ? opts.seed : opts.pickKey ? Core.pickGsSeed(terrain, piste, resort, opts.pickKey, Core.breed("shiba"))
         : mode !== "practice" ? Core.pickGsSeed(terrain, piste, resort, whenKey(), dog) : Core.courseSeed(resort, piste);
       var ro = { piste: piste, seed: seed, dog: dog, snow: "groomed", runNo: mode !== "practice" ? 0 : runNo, cond: useCond };
@@ -1046,7 +1072,7 @@
     var total = null;
     if (!race && r.std && isLast && run.status === "finish" && totalRuns === 2 && times.length === 2) {
       total = times[0] + times[1];
-      var tk = r.resort + "/gs/total" + sfx();
+      var tk = r.resort + ctag(r.resort) + "/gs/total" + sfx();
       if (!save.best[tk] || total < save.best[tk].time) save.best[tk] = { time: total, at: Date.now() };
     }
     var place = 0, table = "";
@@ -1063,7 +1089,7 @@
       });
       table = standingsTable({ col: t("inu_time"), list: list });
       if (place && r.mode === "race") {
-        var bk = r.resort + "/gsrace";
+        var bk = r.resort + ctag(r.resort) + "/gsrace";
         if (!save.best[bk] || place < save.best[bk].place) save.best[bk] = { place: place, time: run.time, at: Date.now() };
       }
     }
