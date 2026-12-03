@@ -167,6 +167,7 @@
     return true;
   }
   function reveal(s) {
+    if (s.phase !== "answer") return false;   // 只能從作答階段揭曉，避免重複計分
     var ref = s.refs[s.idx], x = resolve(ref), right = correctChoice(ref);
     var oks = s.players.map(function (_, i) { return s.answers[i] === right; });
     var nOk = oks.filter(Boolean).length, solo = nOk === 1 && s.players.length >= 2;
@@ -183,6 +184,7 @@
     });
     s.last = { ref: ref, correct: right, results: results, allWrong: nOk === 0, solo: solo };
     s.phase = "reveal";
+    return true;
   }
   function next(s) {
     if (s.phase !== "reveal") return false;
@@ -239,8 +241,15 @@
       var ch = choicesFor(s, s.refs[s.idx]), ans = raw.answers || {};
       for (var key in ans) {
         if (!Object.prototype.hasOwnProperty.call(ans, key)) continue;
-        if (!isInt(Number(key), 0, players.length - 1) || ch.indexOf(ans[key]) < 0) return null;
+        if (!/^\d+$/.test(key) || !isInt(Number(key), 0, players.length - 1) || ch.indexOf(ans[key]) < 0) return null;
         s.answers[key] = ans[key];
+      }
+      // 已作答者必須是作答順序的前綴；作答中至少還有一人未答，揭曉階段則必須全員已答
+      var order = answerOrder(s), nAns = Object.keys(s.answers).length;
+      if (s.phase === "answer" && nAns >= players.length) return null;
+      if (s.phase === "reveal" && nAns !== players.length) return null;
+      for (var a = 0; a < nAns; a++) {
+        if (!Object.prototype.hasOwnProperty.call(s.answers, order[a])) return null;
       }
     }
     if (s.phase === "reveal") {

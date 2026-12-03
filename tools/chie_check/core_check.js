@@ -180,4 +180,58 @@ test("mergeSeen：聯集，全題庫都出過就從這局重來", function () {
   assert.deepStrictEqual(Core.mergeSeen(all.slice(1), [all[0]]), [all[0]]);
 });
 
+function revealedSample() {
+  var s = Core.newSession(OPTS, [], seqRng(10));
+  Core.startAnswering(s); Core.submitAnswer(s, 0, Core.choicesFor(s, s.refs[0])[0]);
+  Core.submitAnswer(s, 1, Core.choicesFor(s, s.refs[0])[1]); Core.submitAnswer(s, 2, Core.choicesFor(s, s.refs[0])[0]);
+  return s;   // 已揭曉
+}
+test("存檔驗證：作答階段但全員已答 → null（遊戲會卡住）", function () {
+  var s = Core.newSession(OPTS, [], seqRng(11));
+  Core.startAnswering(s);
+  var ch = Core.choicesFor(s, s.refs[0]), raw = JSON.parse(JSON.stringify(s));
+  raw.answers = { "0": ch[0], "1": ch[0], "2": ch[0] };
+  assert.strictEqual(Core.normalizeSession(raw), null);
+});
+test("存檔驗證：作答者不是作答順序的前綴 → null", function () {
+  var s = Core.newSession(OPTS, [], seqRng(12));
+  Core.startAnswering(s);
+  var ch = Core.choicesFor(s, s.refs[0]), raw = JSON.parse(JSON.stringify(s));
+  raw.answers = { "1": ch[0] };          // 輪到 0 卻由 1 先答
+  assert.strictEqual(Core.normalizeSession(raw), null);
+  raw.answers = { "0": ch[0], "2": ch[0] };   // 跳過 1
+  assert.strictEqual(Core.normalizeSession(raw), null);
+});
+test("存檔驗證：揭曉階段必須全員已答", function () {
+  var s = revealedSample(), raw = JSON.parse(JSON.stringify(s));
+  delete raw.answers["2"];
+  assert.strictEqual(Core.normalizeSession(raw), null);
+});
+test("存檔驗證：answers 鍵必須是純數字（\"01\" → null）", function () {
+  var s = Core.newSession(OPTS, [], seqRng(13));
+  Core.startAnswering(s);
+  var ch = Core.choicesFor(s, s.refs[0]), raw = JSON.parse(JSON.stringify(s));
+  raw.answers = { "01": ch[0] };
+  assert.strictEqual(Core.normalizeSession(raw), null);
+  raw.answers = { "0": ch[0] };
+  assert.ok(Core.normalizeSession(raw));
+});
+test("reveal 只能從作答階段呼叫；重複呼叫不重複計分", function () {
+  var s = Core.newSession(OPTS, [], seqRng(14));
+  assert.strictEqual(Core.reveal(s), false);             // question 階段
+  assert.deepStrictEqual(s.players.map(function (p) { return p.score; }), [0, 0, 0]);
+  Core.startAnswering(s);
+  var ch = Core.choicesFor(s, s.refs[0]);
+  Core.submitAnswer(s, 0, ch[0]); Core.submitAnswer(s, 1, ch[0]); Core.submitAnswer(s, 2, ch[0]);
+  var before = JSON.stringify(s.players);
+  assert.strictEqual(s.phase, "reveal");
+  assert.strictEqual(Core.reveal(s), false);             // 已揭曉，再呼叫無效
+  assert.strictEqual(JSON.stringify(s.players), before);
+});
+test("揭曉後存檔往返仍成立", function () {
+  var s = revealedSample();
+  var back = Core.normalizeSession(JSON.parse(JSON.stringify(s)));
+  assert.ok(back, "揭曉階段存檔應通過驗證");
+  assert.deepStrictEqual(back, JSON.parse(JSON.stringify(s)));
+});
 console.log("passed " + passed);
