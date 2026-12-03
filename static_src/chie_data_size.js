@@ -51,7 +51,9 @@
     coinHole: S("通貨の単位及び貨幣の発行等に関する法律施行令 別表（五十円 直径 21mm・孔径 4mm）", "https://www.sn-hoki.co.jp/data/pickup_hourei/onct/TUKATANIKAHEIHAKKOU-REI20250425-185.html"),
     bb: S("Wikipedia「BB弾」（直径 6mm）", "https://ja.wikipedia.org/wiki/BB%E5%BC%BE"),
     pin: S("Wikipedia「Bowling pin」（高さ 15in、最も太い部分 4.766in）", "https://en.wikipedia.org/wiki/Bowling_pin"),
-    billiard: S("Wikipedia「Billiard ball」（プール用 2¼in＝57.15mm、公差 ±0.005in）", "https://en.wikipedia.org/wiki/Billiard_ball")
+    billiard: S("Wikipedia「Billiard ball」（プール用 2¼in＝57.15mm、公差 ±0.005in）", "https://en.wikipedia.org/wiki/Billiard_ball"),
+    cricket: S("MCC Laws of Cricket Law 4「The ball」（周囲 22.4〜22.9cm）", "https://www.lords.org/mcc/the-laws/the-ball"),
+    gateball: S("筑波大学 ゲートボール資料（ゲート 幅 22cm・高さ 20cm、ボール直径 7.5cm）", "https://gb.taiiku.tsukuba.ac.jp/content/uploads/sites/14/2021/04/1717d2fb192abbb054893c81c2a75769.pdf")
   };
 
   // ---- container（內尺寸） ----
@@ -67,7 +69,8 @@
     carryon: { emoji: "🧳", name: N("日本國內線登機手提行李尺寸上限", "国内線の機内持ち込み手荷物サイズ上限"), dims: { shape: "box", w: 550, h: 400, depth: 250 } },
     vnet: { emoji: "🕸️", name: N("排球網的一個網目（10cm 正方）", "バレーボールネットの網目ひとつ（10cm 角）"), dims: { shape: "rect", w: 100, h: 100 } },
     smart: { emoji: "📨", name: N("日本 Smart Letter（スマートレター）的尺寸上限（25×17×2cm）", "スマートレターのサイズ上限（25×17×2cm）"), dims: { shape: "box", w: 250, h: 170, depth: 20 } },
-    coin50: { emoji: "🪙", name: N("日幣 50 圓硬幣的孔", "50円玉の穴"), dims: { shape: "circle", d: 4.0 } }
+    coin50: { emoji: "🪙", name: N("日幣 50 圓硬幣的孔", "50円玉の穴"), dims: { shape: "circle", d: 4.0 } },
+    gate: { emoji: "🥅", name: N("門球（ゲートボール）的門（寬 22cm）", "ゲートボールのゲート（幅 22cm）"), dims: { shape: "rect", w: 220, h: 200 } }
   };
 
   // ---- item（外尺寸） ----
@@ -98,7 +101,9 @@
     yen500: { emoji: "🪙", name: N("日幣 500 圓硬幣", "500円玉"), dims: { shape: "circle", d: 26.5 } },
     billiard: { emoji: "🎱", name: N("撞球（花式撞球的球）", "ビリヤードの球（ポケットビリヤード）"), dims: ball(57.02, 57.28) },
     bb: { emoji: "🔘", name: N("BB 彈（6mm）", "BB弾（6mm）"), dims: { shape: "circle", d: 6 } },
-    pin: { emoji: "🎳", name: N("保齡球瓶（直立穿過）", "ボウリングのピン（立てた向き）"), dims: { shape: "rod", d: 121.06, len: 381 } }
+    pin: { emoji: "🎳", name: N("保齡球瓶（直立穿過）", "ボウリングのピン（立てた向き）"), dims: { shape: "rod", d: 121.06, len: 381 } },
+    cricket: { emoji: "🏏", name: N("板球（男子用）", "クリケットのボール（男子用）"), dims: ball(71.3, 72.9) },
+    battAA: { emoji: "🔋", name: N("3 號電池", "単3形電池"), dims: { shape: "rod", dMin: 13.5, dMax: 14.5, len: 50.5 } }
   };
   // box 版本（放入箱子類的題目）
   var B = {
@@ -440,6 +445,76 @@
       "橄欖球長最多 300mm、最粗處的圓周最多 620mm（直徑約 197.4mm），三邊合計約 69.5cm，放得進。",
       "ラグビーボールは長さ最大 300mm、横周最大 620mm（直径約 197.4mm）。3 辺合計約 69.5cm で収まる。",
       [SRC.carryon, SRC.rugby]),
+
+    // ===== 門球的門（寬 22cm；高度資料有 19cm／20cm 兩種，選的題目兩種都不影響答案） =====
+    Q("gate-softball", "through", C.gate, I.softball, true,
+      "門球的門寬 22cm、高約 20cm；12 吋壘球直徑最大約 98.1mm，連一半都不到，滾得過去。",
+      "ゲートボールのゲートは幅 22cm・高さ約 20cm。12 インチのソフトボールは直径最大約 98.1mm で、半分にも満たないので転がって通る。",
+      [SRC.gateball, SRC.softball]),
+    Q("gate-volleyball", "through", C.gate, I.volley, false,
+      "門的高度約 20cm（另有資料寫 19cm）；排球周長 65〜67cm，直徑最小也有約 206.9mm，比門高還大，過不去。",
+      "ゲートの高さは約 20cm（19cm とする資料もある）。バレーボールは周囲 65〜67cm で直径は最小でも約 206.9mm あり、高さを超えるので通らない。",
+      [SRC.gateball, SRC.volley]),
+    Q("gate-bowlingball", "through", C.gate, I.bowling, false,
+      "保齡球直徑最小 8.5 吋（約 215.9mm），寬度 22cm 勉強塞得進，但比約 20cm 的門高還大，過不去。",
+      "ボウリングのボールは直径が最小でも 8.5 インチ（約 215.9mm）。幅 22cm にはぎりぎり収まるが、高さ約 20cm を超えるので通らない。",
+      [SRC.gateball, SRC.bowling]),
+
+    // ===== 板球（周長 22.4〜22.9cm＝直徑約 71.3〜72.9mm） =====
+    Q("golfcup-cricketball", "through", C.golf, I.cricket, true,
+      "板球周長 22.4〜22.9cm，直徑約 71.3〜72.9mm，比 108mm 的球洞小很多，掉得進去。",
+      "クリケットのボールは周囲 22.4〜22.9cm、直径は約 71.3〜72.9mm。108mm のカップよりずっと小さいので入る。",
+      [SRC.golfHole, SRC.cricket]),
+    Q("tpcore-cricketball", "through", C.tpCore, I.cricket, false,
+      "板球直徑最小約 71.3mm，紙芯內徑最大 39mm；紙不會伸長，紙芯周長約 12cm，壓扁也穿不過周長 22cm 以上的球。",
+      "クリケットのボールは直径が最小でも約 71.3mm、芯の内径は最大 39mm。紙は伸びないので、周囲約 12cm の芯を押しつぶしても周囲 22cm 以上の球は通らない。",
+      [SRC.tpCore, SRC.cricket]),
+
+    // ===== 既有容器的新組合 =====
+    Q("vnet-softball", "through", C.vnet, I.softball, true,
+      "網目是 10cm 正方；12 吋壘球直徑最大約 98.1mm，比網目小。網繩可以變形，網目周長約 40cm 也比球的周長約 31cm 長，穿得過。",
+      "網目は 10cm 角。12 インチのソフトボールは直径最大約 98.1mm で網目より小さい。網は形が変わるうえ、網目の周囲約 40cm は球の周囲約 31cm より長いので通る。",
+      [SRC.vnet, SRC.softball]),
+    Q("vnet-hockeypuck", "through", C.vnet, I.puck, true,
+      "冰球的球餅直徑 3 吋（76.2mm），10cm 正方的網目平著穿也過得去。",
+      "パックの直径は 3 インチ（76.2mm）。10cm 角の網目なら平らな向きでも通る。",
+      [SRC.vnet, SRC.puckIihf]),
+    Q("tpcore-aabattery", "through", C.tpCore, I.battAA, true,
+      "3 號電池直徑最大 14.5mm，紙芯內徑最小 37mm，直著穿過綽綽有餘。",
+      "単3形電池は直径最大 14.5mm、芯の内径は最小 37mm。縦向きなら余裕で通る。",
+      [SRC.tpCore, SRC.battAA]),
+    Q("tpcore-billiard", "through", C.tpCore, I.billiard, false,
+      "撞球直徑約 57mm，紙芯內徑最大 39mm；紙芯周長約 12cm，撐開也比球的周長約 18cm 小，穿不過。",
+      "ビリヤードの球は直径約 57mm、芯の内径は最大 39mm。芯の周囲は約 12cm で、球の周囲約 18cm より短いので通らない。",
+      [SRC.tpCore, SRC.billiard]),
+    Q("netball-soccerball", "through", C.netball, I.soccer, true,
+      "無板籃球的球框內徑 380mm；5 號足球直徑最大約 222.8mm，穿得過。",
+      "ネットボールのリングの内径は 380mm。5 号球のサッカーボールは直径最大約 222.8mm なので通る。",
+      [SRC.netball, SRC.soccer]),
+    Q("hoop-handball", "through", C.hoop, I.handball, true,
+      "籃框內徑至少 450mm；手球 3 號球直徑不到 20cm，輕鬆穿過。",
+      "リングの内径は 450mm 以上。ハンドボール 3 号球は直径 20cm 未満なので楽に通る。",
+      [SRC.fibaRing, SRC.handball]),
+    Q("cornhole-tennisball", "through", C.cornhole, I.tennis, true,
+      "Cornhole 的洞直徑約 6 吋（最小約 149.2mm）；網球直徑最大 68.6mm，掉得進去。",
+      "コーンホールの穴は直径約 6 インチ（最小約 149.2mm）。テニスボールは直径最大 68.6mm なので入る。",
+      [SRC.cornhole, SRC.tennis]),
+    Q("cornhole-soccerball", "through", C.cornhole, I.soccer, false,
+      "5 號足球直徑最小約 216.5mm，比最大約 155.6mm 的洞大 6cm 以上，進不去。",
+      "5 号球のサッカーボールは直径最小約 216.5mm で、最大約 155.6mm の穴より 6cm 以上大きいので入らない。",
+      [SRC.cornhole, SRC.soccer]),
+    Q("smart-creditcard", "in", C.smart, B.card, true,
+      "Smart Letter 上限 25×17×2cm；信用卡約 8.6×5.4cm、厚不到 1mm，放得進。",
+      "スマートレターは 25×17×2cm まで。クレジットカードは約 8.6×5.4cm、厚さ 1mm 未満なので入る。",
+      [SRC.smartList, SRC.smartUse, SRC.id1]),
+    Q("smart-baseball", "in", C.smart, B.baseball, false,
+      "Smart Letter 的厚度上限 2cm；硬式棒球直徑最小約 72.8mm，厚度超過很多，寄不了。",
+      "スマートレターは厚さ 2cm まで。硬式球は直径が最小でも約 72.8mm で、厚さが大きく超えるので入らない。",
+      [SRC.smartUse, SRC.baseball]),
+    Q("smart-pingpong", "in", C.smart, B.pingpong, false,
+      "桌球直徑至少 40mm，是 Smart Letter 厚度上限 2cm 的兩倍，放不進去。",
+      "卓球のボールは直径 40mm 以上で、スマートレターの厚さ上限 2cm の 2 倍あるので入らない。",
+      [SRC.smartUse, SRC.ttLaw]),
 
     // ===== 實測題（tested） =====
     { id: "poi-baseball", verb: "through",
