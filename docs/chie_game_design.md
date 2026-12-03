@@ -1,6 +1,6 @@
 # 生活智慧王（chie）遊戲設計
 
-> 狀態：**設計 v1（2026-12-02）**，尚未實作。
+> 狀態：**第 1 階段已完成（v2.88.0，2026-12-03）**。
 > 中文名「生活智慧王」、日文名「暮らしの知恵王」。id／檔名前綴 `chie`；JS `window.PriTestChie*`、i18n `ce_`、CSS `ce-`。
 > 這份文件是 `static_src/chie_*.js` 的規則依據；修改規則時，先改這份文件，再改程式。
 > 標示「暫定」的數值等試玩後再調整。
@@ -190,6 +190,7 @@ container 用**內尺寸**，item 用**外尺寸**。
   - Uber Eats のバッグに『ONE PIECE』111 巻は入る？→ 入る
   - ペナルティーマークにケロリン桶は入る？→ 入る
   - ラブブはレインボースプリングを通る？→ 通る
+- 實作註記（2026-12-03）：種子題「ラブブはレインボースプリングを通る？」未收錄，因找不到 LABUBU 的公開規格尺寸（設計規則：絕不估算尺寸）；其餘 4 題種子已收錄為 `tested` 題。
 - 商品／角色名只作為事實陳述的品名，不使用圖片、logo 或角色造型。
 - 答案「可以」與「不行」的比例維持在 4:6〜6:4 之間，避免全猜「可以」就高分。
 
@@ -200,8 +201,8 @@ container 用**內尺寸**，item 用**外尺寸**。
 | 檔案 | 內容 |
 |---|---|
 | `static_src/chie_core.js` | `window.PriTestChieCore`：對局狀態機、抽題、計分、稱號、尺寸判定。純函式，不碰 DOM／localStorage |
-| `static_src/chie_data_diff_food.js` 等 | `window.PriTestChieDiff.register(cat, groups)`；依 §2.3 類別一類一檔（food／daily／nature／jaword／zhword） |
-| `static_src/chie_data_size.js` | `window.PriTestChieSize`：尺寸題庫 |
+| `static_src/chie_data_diff_food.js` 等 | `window.PriTestChieCore.registerDiff(cat, groups)`；依 §2.3 類別一類一檔（food／daily／nature／jaword／zhword） |
+| `static_src/chie_data_size.js` | `window.PriTestChieCore.registerSize(list)`：尺寸題庫 |
 | `static_src/chie.js` | UI：設定、出題、秘密作答、揭曉、結算；負責 localStorage |
 | `static_src/css/chie.css` | 樣式，所有 class／id／keyframes 以 `ce-` 開頭 |
 | `site_src/chie_page.py` | `build_chie_html()`，`page_shell(extra_styles=("css/chie.css",), extra_i18n=("i18n/chie.js",))` |
