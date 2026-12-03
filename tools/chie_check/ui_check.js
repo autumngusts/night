@@ -37,6 +37,12 @@ var BASE = (process.env.CHIE_ROOT || "http://localhost:8975/") + "chie/index.htm
     for (var k = 0; k < 3; k++) {
       // 交接畫面：選項還看不到
       assert.strictEqual(await page.locator("[data-ce-choice]").count(), 0, "交接時不可顯示選項");
+      if (q === 0 && k === 1) {   // 作答中重新整理：回到交接畫面，不洩漏選項
+        await page.reload();
+        assert.strictEqual(await page.locator("[data-ce-choice]").count(), 0, "重整後不可顯示選項");
+        assert.strictEqual(await page.locator("#ce-btn-my-turn").count(), 1, "重整後要回到交接畫面");
+        s = await ses(); assert.strictEqual(s.phase, "answer");
+      }
       await tap("#ce-btn-my-turn");
       assert.ok(await page.locator("[data-ce-choice]").count() >= 2);
       await tap("[data-ce-choice] >> nth=" + (k % 2));
@@ -44,6 +50,7 @@ var BASE = (process.env.CHIE_ROOT || "http://localhost:8975/") + "chie/index.htm
     s = await ses(); assert.strictEqual(s.phase, "reveal");
     assert.strictEqual(await page.locator(".ce-result-row").count(), 3);
     assert.ok(await page.locator(".ce-reveal").count() === 1);
+    assert.ok(await page.locator(".ce-size-fig, .ce-table").count() >= 1, "揭曉要有尺寸圖或比較表");
     if (!reloaded && q === 0) {   // 揭曉中重新整理可接續（§1.7）
       await page.reload(); reloaded = true;
       s = await ses(); assert.strictEqual(s.phase, "reveal"); assert.strictEqual(s.idx, 0);

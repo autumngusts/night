@@ -50,3 +50,4 @@
 .ce-standing { display: grid; grid-template-columns: 5em 1fr auto; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid var(--ce-line); }
 .ce-rank-1 { border-color: var(--ce-main); background: #fff1e6; font-size: 1.15rem; }
 .ce-titles { list-style: none; padding: 0; }
+#ce-btn-quit.ce-small { min-height: 44px; }

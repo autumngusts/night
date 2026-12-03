@@ -69,7 +69,6 @@
     saveSession(); render();
   }
 
-  // ---------- 對局畫面（Task 5 補完） ----------
   // ---------- 對局畫面（§1.2〜§1.6） ----------
   function choiceLabel(x, c) {
     if (x.kind === "ab") return x.group[c].emoji + " " + L(x.group[c].name);
@@ -119,34 +118,61 @@
     if (g.note) h += '<p class="ce-note">' + esc(L(g.note)) + "</p>";
     return h;
   }
-  // 主要尺寸（mm）：circle／rod 用直徑，box／rect 用最長邊
-  function mainSize(d) {
-    if (d.shape === "circle" || d.shape === "rod") return d.dMax != null ? d.dMax : d.d;
-    return Math.max(d.w || 0, d.h || 0, d.depth || 0);
+  // 圖形外框（mm）：circle／rod 取圓（container 用 dMin、item 用 dMax，與 judgeSize 一致）；
+  // box 取排序後最大兩邊；rect 取 w×h。缺值或非正數回傳 null。
+  function posNum(v) { return typeof v === "number" && isFinite(v) && v > 0; }
+  function sortedDesc(d) { return [d.w, d.h, d.depth].sort(function (x, y) { return y - x; }); }
+  function figExtent(d, isContainer) {
+    if (!d) return null;
+    if (d.shape === "circle" || d.shape === "rod") {
+      var x = isContainer ? (d.dMin != null ? d.dMin : d.d) : (d.dMax != null ? d.dMax : d.d);
+      return posNum(x) ? { w: x, h: x, round: true, txt: x + "mm" } : null;
+    }
+    if (d.shape === "box") {
+      var s3 = sortedDesc(d);
+      return s3.every(posNum) ? { w: s3[0], h: s3[1], round: false, txt: s3.join("×") + "mm" } : null;
+    }
+    if (d.shape === "rect") return posNum(d.w) && posNum(d.h) ? { w: d.w, h: d.h, round: false, txt: d.w + "×" + d.h + "mm" } : null;
+    return null;
   }
   function renderSizeFig(s) {
-    var a = mainSize(s.container.dims), b = mainSize(s.item.dims), big = Math.max(a, b), small = Math.min(a, b);
-    var far = big / small > 20, px = 180;
-    function sh(d, size, cls) {
-      var r = d.shape === "circle" || d.shape === "rod" ? "50%" : "8px";
-      return '<div class="ce-shape ' + cls + '" style="width:' + size + "px;height:" + size + "px;border-radius:" + r + '"></div>';
+    var h = "", ce = figExtent(s.container.dims, true), ie = figExtent(s.item.dims, false);
+    if (ce && ie) {
+      var big = Math.max(ce.w, ce.h, ie.w, ie.h), small = Math.min(ce.w, ce.h, ie.w, ie.h);
+      var far = big / small > 20, px = 180;
+      var sc = function (e) {
+        var k = far ? null : px / big;
+        if (far) {   // 差距過大：兩者都以最大邊 px、最小邊 40 的規則縮放（非等比例）
+          var m = Math.max(e.w, e.h);
+          var f = m === big ? px / m : 40 / m;
+          return { w: Math.round(e.w * f), h: Math.round(e.h * f) };
+        }
+        return { w: Math.max(2, Math.round(e.w * k)), h: Math.max(2, Math.round(e.h * k)) };
+      };
+      var sh = function (e, cls) {
+        var z = sc(e);
+        return '<div class="ce-shape ' + cls + '" style="width:' + z.w + "px;height:" + z.h + "px;border-radius:" + (e.round ? "50%" : "8px") + '"></div>';
+      };
+      h += '<div class="ce-size-fig">' + sh(ce, "ce-shape-box") + sh(ie, "ce-shape-item") + "</div>";
+      h += '<p class="ce-dims">' + esc(s.container.emoji + " " + L(s.container.name) + " " + ce.txt + " ／ " + s.item.emoji + " " + L(s.item.name) + " " + ie.txt) + "</p>";
+      if (far) h += '<p class="ce-small">' + esc(t("ce_not_to_scale")) + "</p>";
     }
-    var sa = far ? (a >= b ? px : 40) : Math.round(px * a / big), sb = far ? (b > a ? px : 40) : Math.round(px * b / big);
-    var h = '<div class="ce-size-fig">' + sh(s.container.dims, sa, "ce-shape-box") + sh(s.item.dims, sb, "ce-shape-item") + "</div>";
-    h += '<p class="ce-dims">' + esc(s.container.emoji + " " + L(s.container.name) + " " + a + "mm ／ " + s.item.emoji + " " + L(s.item.name) + " " + b + "mm") + "</p>";
-    if (far) h += '<p class="ce-small">' + esc(t("ce_not_to_scale")) + "</p>";
     if (s.judge === "calc") {
       var r = Core.judgeSize(s), cd = s.container.dims, id = s.item.dims;
-      var ia = id.dMax != null ? id.dMax : id.d, cb = cd.dMin != null ? cd.dMin : cd.d;
-      if (cd.shape === "circle" && r.ok !== null) {
-        h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: ia, box: L(s.container.name), b: cb })) + "</p>";
+      if (r.ok !== null) {
+        if (cd.shape === "circle") {
+          var ia = id.dMax != null ? id.dMax : id.d, cb = cd.dMin != null ? cd.dMin : cd.d;
+          h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: ia, box: L(s.container.name), b: cb })) + "</p>";
+        } else if (cd.shape === "box" && id.shape === "box") {
+          h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: sortedDesc(id).join("×"), box: L(s.container.name), b: sortedDesc(cd).join("×") })) + "</p>";
+        }
       }
     } else {
       h += '<p class="ce-calc">' + esc(t("ce_tested", { r: t(s.answer ? "ce_yes" : "ce_no") })) + "</p>";
     }
     h += '<p class="ce-note">' + esc(L(s.explain)) + "</p>";
     h += '<p class="ce-small">' + esc(t("ce_source")) + "：" + s.sources.map(function (src) {
-      return src.url ? '<a href="' + esc(src.url) + '" target="_blank" rel="noopener noreferrer">' + esc(src.label) + "</a>" : esc(src.label);
+      return /^https?:\/\//i.test(src.url || "") ? '<a href="' + esc(src.url) + '" target="_blank" rel="noopener noreferrer">' + esc(src.label) + "</a>" : esc(src.label);
     }).join("、") + "</p>";
     return h;
   }
