@@ -70,7 +70,124 @@
   }
 
   // ---------- 對局畫面（Task 5 補完） ----------
-  function renderPlay() { return '<section class="ce-play"><p>' + esc(session.phase) + "</p></section>"; }
+  // ---------- 對局畫面（§1.2〜§1.6） ----------
+  function choiceLabel(x, c) {
+    if (x.kind === "ab") return x.group[c].emoji + " " + L(x.group[c].name);
+    if (x.kind === "choice4") return L(x.q.options[Number(c)]);
+    return t(c === "yes" ? "ce_yes" : "ce_no");
+  }
+  function renderPrompt(x) {
+    var h = '<div class="ce-prompt">';
+    if (x.kind === "size") {
+      var s = x.size;
+      h += '<div class="ce-pair"><span class="ce-emoji">' + esc(s.item.emoji) + "</span><b>" + esc(L(s.item.name)) + "</b>" +
+        '<span class="ce-arrow">→</span><span class="ce-emoji">' + esc(s.container.emoji) + "</span><b>" + esc(L(s.container.name)) + "</b></div>";
+      h += '<p class="ce-qtext">' + esc(t("ce_verb_" + s.verb)) + "</p>";
+    } else {
+      h += '<div class="ce-pair"><span class="ce-emoji">' + esc(x.group.a.emoji) + "</span><b>" + esc(L(x.group.a.name)) + "</b>" +
+        '<span class="ce-vs">vs</span><span class="ce-emoji">' + esc(x.group.b.emoji) + "</span><b>" + esc(L(x.group.b.name)) + "</b></div>";
+      if (x.kind === "ab") h += '<p class="ce-hint">' + esc(t("ce_q_ab")) + "</p>";
+      h += '<p class="ce-qtext">' + esc(L(x.q.text)) + "</p>";
+    }
+    return h + "</div>";
+  }
+  function header() {
+    return '<div class="ce-bar"><span>' + esc(t("ce_q_of", { i: Math.min(session.idx + 1, session.refs.length), n: session.refs.length })) +
+      '</span><button type="button" id="ce-btn-quit" class="ce-btn ce-btn-ghost ce-small">' + esc(t("ce_quit")) + "</button></div>";
+  }
+  function renderQuestion(x) {
+    return header() + renderPrompt(x) + '<button type="button" id="ce-btn-begin-answer" class="ce-btn ce-btn-main">' + esc(t("ce_begin_answer")) + "</button>";
+  }
+  function renderAnswer(x) {
+    var p = Core.currentAnswerer(session), name = session.players[p].name;
+    if (ui.handoff) {
+      return header() + '<div class="ce-handoff"><p class="ce-pass">' + esc(t("ce_pass_to", { name: name })) + "</p>" +
+        '<button type="button" id="ce-btn-my-turn" class="ce-btn ce-btn-main">' + esc(t("ce_my_turn", { name: name })) + "</button></div>";
+    }
+    var h = header() + renderPrompt(x) + '<p class="ce-who">' + esc(name) + '</p><div class="ce-choices">';
+    Core.choicesFor(session, x.ref).forEach(function (c) {
+      h += '<button type="button" class="ce-btn ce-choice" data-ce-choice="' + esc(c) + '">' + esc(choiceLabel(x, c)) + "</button>";
+    });
+    return h + "</div>";
+  }
+  function renderTable(g) {
+    var h = '<table class="ce-table"><thead><tr><th></th><th>' + esc(g.a.emoji + " " + L(g.a.name)) + "</th><th>" + esc(g.b.emoji + " " + L(g.b.name)) + "</th></tr></thead><tbody>";
+    g.table.forEach(function (r) {
+      h += "<tr" + (r.kind === "example" ? ' class="ce-example"' : "") + "><th>" + esc(L(r.label)) + "</th><td>" + esc(L(r.a)) + "</td><td>" + esc(L(r.b)) + "</td></tr>";
+    });
+    h += "</tbody></table>";
+    if (g.note) h += '<p class="ce-note">' + esc(L(g.note)) + "</p>";
+    return h;
+  }
+  // 主要尺寸（mm）：circle／rod 用直徑，box／rect 用最長邊
+  function mainSize(d) {
+    if (d.shape === "circle" || d.shape === "rod") return d.dMax != null ? d.dMax : d.d;
+    return Math.max(d.w || 0, d.h || 0, d.depth || 0);
+  }
+  function renderSizeFig(s) {
+    var a = mainSize(s.container.dims), b = mainSize(s.item.dims), big = Math.max(a, b), small = Math.min(a, b);
+    var far = big / small > 20, px = 180;
+    function sh(d, size, cls) {
+      var r = d.shape === "circle" || d.shape === "rod" ? "50%" : "8px";
+      return '<div class="ce-shape ' + cls + '" style="width:' + size + "px;height:" + size + "px;border-radius:" + r + '"></div>';
+    }
+    var sa = far ? (a >= b ? px : 40) : Math.round(px * a / big), sb = far ? (b > a ? px : 40) : Math.round(px * b / big);
+    var h = '<div class="ce-size-fig">' + sh(s.container.dims, sa, "ce-shape-box") + sh(s.item.dims, sb, "ce-shape-item") + "</div>";
+    h += '<p class="ce-dims">' + esc(s.container.emoji + " " + L(s.container.name) + " " + a + "mm ／ " + s.item.emoji + " " + L(s.item.name) + " " + b + "mm") + "</p>";
+    if (far) h += '<p class="ce-small">' + esc(t("ce_not_to_scale")) + "</p>";
+    if (s.judge === "calc") {
+      var r = Core.judgeSize(s), cd = s.container.dims, id = s.item.dims;
+      var ia = id.dMax != null ? id.dMax : id.d, cb = cd.dMin != null ? cd.dMin : cd.d;
+      if (cd.shape === "circle" && r.ok !== null) {
+        h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: ia, box: L(s.container.name), b: cb })) + "</p>";
+      }
+    } else {
+      h += '<p class="ce-calc">' + esc(t("ce_tested", { r: t(s.answer ? "ce_yes" : "ce_no") })) + "</p>";
+    }
+    h += '<p class="ce-note">' + esc(L(s.explain)) + "</p>";
+    h += '<p class="ce-small">' + esc(t("ce_source")) + "：" + s.sources.map(function (src) {
+      return src.url ? '<a href="' + esc(src.url) + '" target="_blank" rel="noopener noreferrer">' + esc(src.label) + "</a>" : esc(src.label);
+    }).join("、") + "</p>";
+    return h;
+  }
+  function renderReveal(x) {
+    var last = session.last;
+    var h = header() + renderPrompt(x) + '<div class="ce-reveal"><p class="ce-answer">' + esc(t("ce_answer")) + "：" + esc(choiceLabel(x, last.correct)) + "</p>";
+    if (last.allWrong) h += '<p class="ce-banner ce-ng">' + esc(t("ce_all_wrong")) + "</p>";
+    else if (last.solo) h += '<p class="ce-banner">' + esc(t("ce_solo")) + "</p>";
+    h += '<ul class="ce-results">';
+    session.players.forEach(function (p, i) {
+      var r = last.results[i];
+      h += '<li class="ce-result-row' + (r.ok ? " ce-ok" : "") + '"><span>' + (r.ok ? "✓" : "✗") + " " + esc(p.name) + "</span><span>" +
+        esc(r.choice == null ? "-" : choiceLabel(x, r.choice)) + "</span><b>" + (r.pts ? esc(t("ce_pts", { n: r.pts })) : "") + "</b></li>";
+    });
+    h += "</ul>" + (x.kind === "size" ? renderSizeFig(x.size) : renderTable(x.group)) + "</div>";
+    var last1 = session.idx + 1 >= session.refs.length;
+    return h + '<button type="button" id="ce-btn-next" class="ce-btn ce-btn-main">' + esc(t(last1 ? "ce_to_result" : "ce_next")) + "</button>";
+  }
+  function renderResult() {
+    var h = '<section class="ce-result"><h1 class="ce-title">' + esc(t("ce_result")) + '</h1><ol class="ce-standings">';
+    Core.standings(session).forEach(function (x) {
+      h += '<li class="ce-standing ce-rank-' + x.rank + '"><span>' + esc(t("ce_rank", { n: x.rank })) + "</span><b>" + esc(x.name) + "</b><span>" + esc(t("ce_score", { n: x.score })) + "</span></li>";
+    });
+    h += "</ol>";
+    var ti = Core.titles(session);
+    if (ti.length) {
+      h += '<ul class="ce-titles">';
+      ti.forEach(function (x) {
+        h += "<li>🏅 " + esc(t("ce_title_" + x.id)) + "：" + esc(x.players.map(function (i) { return session.players[i].name; }).join("、")) + "</li>";
+      });
+      h += "</ul>";
+    }
+    return h + '<button type="button" id="ce-btn-again" class="ce-btn ce-btn-main">' + esc(t("ce_again")) + "</button></section>";
+  }
+  function renderPlay() {
+    if (session.phase === "result") return renderResult();
+    var x = Core.resolve(session.refs[session.idx]);
+    var body = session.phase === "question" ? renderQuestion(x) : session.phase === "answer" ? renderAnswer(x) : renderReveal(x);
+    return '<section class="ce-play">' + body + "</section>";
+  }
+
 
   function render() {
     if (!app) return;
@@ -92,7 +209,19 @@
     if (el.id === "ce-btn-start") { startGame(); return; }
     onPlayClick(el);
   }
-  function onPlayClick(el) {}   // Task 5
+  function onPlayClick(el) {
+    if (!session) return;
+    if (el.id === "ce-btn-begin-answer") { Core.startAnswering(session); ui.handoff = true; }
+    else if (el.id === "ce-btn-my-turn") { ui.handoff = false; render(); return; }   // 只切換顯示，不存檔
+    else if (el.hasAttribute("data-ce-choice")) {
+      if (Core.submitAnswer(session, Core.currentAnswerer(session), el.getAttribute("data-ce-choice"))) ui.handoff = true;
+    }
+    else if (el.id === "ce-btn-next") { Core.next(session); ui.handoff = true; }
+    else if (el.id === "ce-btn-again" || el.id === "ce-btn-quit") { session = null; ui.notice = ""; }
+    else return;
+    saveSession(); render();
+    window.scrollTo(0, 0);
+  }
   function onInput(e) {
     var el = e.target;
     if (el.classList && el.classList.contains("ce-player-name")) ui.players[Number(el.getAttribute("data-idx"))] = el.value;

@@ -13,3 +13,40 @@
 .ce-btn-ghost { background: transparent; }
 .ce-btn-main { display: block; width: 100%; margin-top: 20px; background: var(--ce-main); border-color: var(--ce-main); color: #fff; font-weight: 700; font-size: 1.15rem; }
 .ce-notice { color: var(--ce-ng); margin: 12px 0 0; }
+
+.ce-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.ce-small { font-size: .85rem; min-height: 0; color: #666; }
+.ce-prompt { text-align: center; padding: 16px; border: 1px solid var(--ce-line); border-radius: 14px; background: #fff; }
+.ce-pair { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; font-size: 1.1rem; }
+.ce-emoji { font-size: 2rem; }
+.ce-vs, .ce-arrow { color: var(--ce-main); font-weight: 700; margin: 0 6px; }
+.ce-hint { color: #666; margin: 10px 0 0; }
+.ce-qtext { font-size: 1.25rem; font-weight: 700; margin: 10px 0 0; }
+.ce-handoff { text-align: center; padding: 48px 0; }
+.ce-pass { font-size: 1.3rem; }
+.ce-who { text-align: center; font-weight: 700; color: var(--ce-sub); }
+.ce-choices { display: grid; gap: 10px; }
+.ce-choice { border-radius: 12px; font-size: 1.1rem; text-align: left; }
+.ce-reveal { margin-top: 12px; }
+.ce-answer { font-size: 1.2rem; font-weight: 700; color: var(--ce-sub); }
+.ce-banner { text-align: center; font-size: 1.4rem; font-weight: 800; color: var(--ce-main); animation: ce-pop .4s ease-out; }
+.ce-banner.ce-ng { color: var(--ce-ng); }
+@keyframes ce-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ce-banner { animation: none; } }
+.ce-results { list-style: none; padding: 0; display: grid; gap: 6px; }
+.ce-result-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #f4eee4; }
+.ce-result-row.ce-ok { background: #def3ee; }
+.ce-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .95rem; }
+.ce-table th, .ce-table td { border-bottom: 1px solid var(--ce-line); padding: 6px; text-align: left; vertical-align: top; }
+.ce-example td { font-style: italic; }
+.ce-note { margin: 10px 0; }
+.ce-size-fig { display: flex; justify-content: center; align-items: center; height: 200px; position: relative; margin-top: 12px; }
+.ce-shape { position: absolute; }
+.ce-shape-box { border: 3px dashed var(--ce-ink); }
+.ce-shape-item { background: rgba(232, 116, 59, .55); }
+.ce-dims, .ce-calc { text-align: center; }
+.ce-calc { font-weight: 700; }
+.ce-standings { list-style: none; padding: 0; display: grid; gap: 8px; }
+.ce-standing { display: grid; grid-template-columns: 5em 1fr auto; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid var(--ce-line); }
+.ce-rank-1 { border-color: var(--ce-main); background: #fff1e6; font-size: 1.15rem; }
+.ce-titles { list-style: none; padding: 0; }
