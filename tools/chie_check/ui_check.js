@@ -80,12 +80,12 @@ var BASE = (process.env.CHIE_ROOT || "http://localhost:8975/") + "chie/index.htm
   assert.strictEqual(await page.inputValue('.ce-player-name[data-idx="0"]'), "阿明");
   assert.strictEqual(await page.evaluate(function () { return window.PriTestChie._debugSession(); }), null);
 
-  // 題庫不足：只選「中文用語」、20 題 → 開局前就提示，開局後第 1 題也提示
+  // 題庫不足：只選「中文用語」、30 題（最大題數；zhword 組數要少於它） → 開局前就提示，開局後第 1 題也提示
   await page.evaluate(function () { localStorage.removeItem("pritest-chie-seen"); });
-  await tap('[data-ce-mode="diff"]'); await tap('[data-ce-count="20"]');
+  await tap('[data-ce-mode="diff"]'); await tap('[data-ce-count="30"]');
   for (var c of ["food", "daily", "nature", "jaword"]) await tap('[data-ce-cat="' + c + '"]');   // 只留 zhword
   var av = await page.evaluate(function () { return window.PriTestChieCore.available({ mode: "diff", cats: ["zhword"] }); });
-  assert.ok(av < 20, "zhword 題組數應少於 20");
+  assert.ok(av < 30, "zhword 題組數應少於 30（超過就換一個較少的類別或改這段測試）");
   var setupNote = await page.textContent(".ce-notice");
   assert.ok(setupNote.indexOf(String(av)) >= 0, "設定畫面要顯示可出題數 " + av + "：" + setupNote);
   await tap("#ce-btn-start");
