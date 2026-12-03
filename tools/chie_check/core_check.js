@@ -234,4 +234,13 @@ test("揭曉後存檔往返仍成立", function () {
   assert.ok(back, "揭曉階段存檔應通過驗證");
   assert.deepStrictEqual(back, JSON.parse(JSON.stringify(s)));
 });
+test("存檔驗證：竄改 last.results 的 choice → 由 answers 重建，不 throw", function () {
+  var s = revealedSample(), good = JSON.parse(JSON.stringify(s)), raw = JSON.parse(JSON.stringify(s));
+  raw.last.results[0].choice = "zzz"; raw.last.results[1].ok = !raw.last.results[1].ok;
+  raw.last.results[2].pts = 9; raw.last.solo = !raw.last.solo; raw.last.allWrong = !raw.last.allWrong;
+  var back = Core.normalizeSession(raw);
+  assert.ok(back, "竄改 last 不應使存檔作廢");
+  assert.deepStrictEqual(back.last, good.last);            // 全部由 answers 重建
+  assert.deepStrictEqual(back.players, good.players);      // 分數不重複累加
+});
 console.log("passed " + passed);

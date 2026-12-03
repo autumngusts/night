@@ -4,7 +4,7 @@
   var Core = window.PriTestChieCore;
   var KEY_SESSION = "pritest-chie-session", KEY_SEEN = "pritest-chie-seen", KEY_PLAYERS = "pritest-chie-players";
   var app = null, session = null;
-  var ui = { players: [], mode: "mix", count: 10, cats: Core.DIFF_CATS.slice(), notice: "", handoff: true };
+  var ui = { players: [], mode: "mix", count: 10, cats: Core.DIFF_CATS.slice(), notice: null, playNotice: null, handoff: true };   // notice／playNotice 存 {key, params}，render 時才翻譯
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
   function lang() { return window.I18N ? window.I18N.getLang() : "zh"; }
@@ -23,7 +23,11 @@
   function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
   function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function saveSession() { if (session) store(KEY_SESSION, session); else { try { localStorage.removeItem(KEY_SESSION); } catch (e) {} } }
-  function playerName(i) { return (ui.players[i] || "").trim() || t("ce_player_default", { n: i + 1 }); }
+  // 設定畫面的名字；空字串代表沒填，顯示時才補「玩家 n」（不跟著當下語言存進存檔）
+  function rawName(i) { return (ui.players[i] || "").trim(); }
+  function pname(i) { return (session && session.players[i] && session.players[i].name) || t("ce_player_default", { n: i + 1 }); }
+  function noticeText(n) { return n ? t(n.key, n.params) : ""; }
+  function setupOpts() { return { mode: ui.mode, count: ui.count, cats: ui.cats.slice(), players: ui.players.map(function (_, i) { return rawName(i); }) }; }
 
   // ---------- 設定畫面（§1.1） ----------
   function renderSetup() {
@@ -52,19 +56,25 @@
       });
       h += "</div>";
     }
-    if (ui.notice) h += '<p class="ce-notice">' + esc(ui.notice) + "</p>";
+    var live = null;   // 開局前就先提示題庫不夠（設計 §1.1）
+    if (!ui.notice && (ui.mode === "size" || ui.cats.length)) {
+      var av = Core.available(setupOpts());
+      if (av > 0 && av < ui.count) live = { key: "ce_short", params: { n: av } };
+    }
+    if (ui.notice || live) h += '<p class="ce-notice">' + esc(noticeText(ui.notice || live)) + "</p>";
     h += '<button type="button" id="ce-btn-start" class="ce-btn ce-btn-main">' + esc(t("ce_start")) + "</button></section>";
     return h;
   }
   function startGame() {
-    if (ui.mode !== "size" && !ui.cats.length) { ui.notice = t("ce_need_cat"); render(); return; }
-    var opts = { mode: ui.mode, count: ui.count, cats: ui.cats.slice(), players: ui.players.map(function (_, i) { return playerName(i); }) };
+    if (ui.mode !== "size" && !ui.cats.length) { ui.notice = { key: "ce_need_cat" }; render(); return; }
+    var opts = setupOpts();
     var avail = Core.available(opts);
-    if (avail === 0) { ui.notice = t("ce_short", { n: 0 }); render(); return; }
+    if (avail === 0) { ui.notice = { key: "ce_short", params: { n: 0 } }; render(); return; }
     store(KEY_PLAYERS, ui.players);
     session = Core.newSession(opts, load(KEY_SEEN, []));
     store(KEY_SEEN, Core.mergeSeen(load(KEY_SEEN, []), session.refs));
-    ui.notice = avail < ui.count ? t("ce_short", { n: avail }) : "";
+    ui.notice = null;
+    ui.playNotice = avail < ui.count ? { key: "ce_short", params: { n: avail } } : null;   // 第 1 題畫面顯示一次
     ui.handoff = true;
     saveSession(); render();
   }
@@ -73,7 +83,7 @@
   function choiceLabel(x, c) {
     if (x.kind === "ab") return x.group[c].emoji + " " + L(x.group[c].name);
     if (x.kind === "choice4") return L(x.q.options[Number(c)]);
-    return t(c === "yes" ? "ce_yes" : "ce_no");
+    return t((c === "yes" ? "ce_yes_" : "ce_no_") + x.size.verb);   // 依動詞：放得進去／通得過／做得到
   }
   function renderPrompt(x) {
     var h = '<div class="ce-prompt">';
@@ -95,10 +105,11 @@
       '</span><button type="button" id="ce-btn-quit" class="ce-btn ce-btn-ghost ce-small">' + esc(t("ce_quit")) + "</button></div>";
   }
   function renderQuestion(x) {
-    return header() + renderPrompt(x) + '<button type="button" id="ce-btn-begin-answer" class="ce-btn ce-btn-main">' + esc(t("ce_begin_answer")) + "</button>";
+    var note = ui.playNotice && session.idx === 0 ? '<p class="ce-notice">' + esc(noticeText(ui.playNotice)) + "</p>" : "";
+    return header() + renderPrompt(x) + note + '<button type="button" id="ce-btn-begin-answer" class="ce-btn ce-btn-main">' + esc(t("ce_begin_answer")) + "</button>";
   }
   function renderAnswer(x) {
-    var p = Core.currentAnswerer(session), name = session.players[p].name;
+    var p = Core.currentAnswerer(session), name = pname(p);
     if (ui.handoff) {
       return header() + '<div class="ce-handoff"><p class="ce-pass">' + esc(t("ce_pass_to", { name: name })) + "</p>" +
         '<button type="button" id="ce-btn-my-turn" class="ce-btn ce-btn-main">' + esc(t("ce_my_turn", { name: name })) + "</button></div>";
@@ -126,7 +137,7 @@
     if (!d) return null;
     if (d.shape === "circle" || d.shape === "rod") {
       var x = isContainer ? (d.dMin != null ? d.dMin : d.d) : (d.dMax != null ? d.dMax : d.d);
-      return posNum(x) ? { w: x, h: x, round: true, txt: x + "mm" } : null;
+      return posNum(x) ? { w: x, h: x, round: true, txt: d.shape === "rod" && posNum(d.len) ? "⌀" + x + "×" + d.len + "mm" : x + "mm" } : null;
     }
     if (d.shape === "box") {
       var s3 = sortedDesc(d);
@@ -135,7 +146,8 @@
     if (d.shape === "rect") return posNum(d.w) && posNum(d.h) ? { w: d.w, h: d.h, round: false, txt: d.w + "×" + d.h + "mm" } : null;
     return null;
   }
-  function renderSizeFig(s) {
+  function renderSizeFig(x) {
+    var s = x.size;
     var h = "", ce = figExtent(s.container.dims, true), ie = figExtent(s.item.dims, false);
     if (ce && ie) {
       var big = Math.max(ce.w, ce.h, ie.w, ie.h), small = Math.min(ce.w, ce.h, ie.w, ie.h);
@@ -162,13 +174,13 @@
       if (r.ok !== null) {
         if (cd.shape === "circle") {
           var ia = id.dMax != null ? id.dMax : id.d, cb = cd.dMin != null ? cd.dMin : cd.d;
-          h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: ia, box: L(s.container.name), b: cb })) + "</p>";
+          h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: ia, box: L(s.container.name), b: cb, r: choiceLabel(x, r.ok ? "yes" : "no") })) + "</p>";
         } else if (cd.shape === "box" && id.shape === "box") {
-          h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: sortedDesc(id).join("×"), box: L(s.container.name), b: sortedDesc(cd).join("×") })) + "</p>";
+          h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: sortedDesc(id).join("×"), box: L(s.container.name), b: sortedDesc(cd).join("×"), r: choiceLabel(x, r.ok ? "yes" : "no") })) + "</p>";
         }
       }
     } else {
-      h += '<p class="ce-calc">' + esc(t("ce_tested", { r: t(s.answer ? "ce_yes" : "ce_no") })) + "</p>";
+      h += '<p class="ce-calc">' + esc(t("ce_tested", { r: choiceLabel(x, s.answer ? "yes" : "no") })) + "</p>";
     }
     h += '<p class="ce-note">' + esc(L(s.explain)) + "</p>";
     h += '<p class="ce-small">' + esc(t("ce_source")) + "：" + s.sources.map(function (src) {
@@ -184,24 +196,24 @@
     h += '<ul class="ce-results">';
     session.players.forEach(function (p, i) {
       var r = last.results[i];
-      h += '<li class="ce-result-row' + (r.ok ? " ce-ok" : "") + '"><span>' + (r.ok ? "✓" : "✗") + " " + esc(p.name) + "</span><span>" +
+      h += '<li class="ce-result-row' + (r.ok ? " ce-ok" : "") + '"><span>' + (r.ok ? "✓" : "✗") + " " + esc(pname(i)) + "</span><span>" +
         esc(r.choice == null ? "-" : choiceLabel(x, r.choice)) + "</span><b>" + (r.pts ? esc(t("ce_pts", { n: r.pts })) : "") + "</b></li>";
     });
-    h += "</ul>" + (x.kind === "size" ? renderSizeFig(x.size) : renderTable(x.group)) + "</div>";
+    h += "</ul>" + (x.kind === "size" ? renderSizeFig(x) : renderTable(x.group)) + "</div>";
     var last1 = session.idx + 1 >= session.refs.length;
     return h + '<button type="button" id="ce-btn-next" class="ce-btn ce-btn-main">' + esc(t(last1 ? "ce_to_result" : "ce_next")) + "</button>";
   }
   function renderResult() {
     var h = '<section class="ce-result"><h1 class="ce-title">' + esc(t("ce_result")) + '</h1><ol class="ce-standings">';
     Core.standings(session).forEach(function (x) {
-      h += '<li class="ce-standing ce-rank-' + x.rank + '"><span>' + esc(t("ce_rank", { n: x.rank })) + "</span><b>" + esc(x.name) + "</b><span>" + esc(t("ce_score", { n: x.score })) + "</span></li>";
+      h += '<li class="ce-standing ce-rank-' + x.rank + '"><span>' + esc(t("ce_rank", { n: x.rank })) + "</span><b>" + esc(pname(x.idx)) + "</b><span>" + esc(t("ce_score", { n: x.score })) + "</span></li>";
     });
     h += "</ol>";
     var ti = Core.titles(session);
     if (ti.length) {
       h += '<ul class="ce-titles">';
       ti.forEach(function (x) {
-        h += "<li>🏅 " + esc(t("ce_title_" + x.id)) + "：" + esc(x.players.map(function (i) { return session.players[i].name; }).join("、")) + "</li>";
+        h += "<li>🏅 " + esc(t("ce_title_" + x.id)) + "：" + esc(x.players.map(function (i) { return pname(i); }).join("、")) + "</li>";
       });
       h += "</ul>";
     }
@@ -225,25 +237,26 @@
     if (!el || !app.contains(el)) return;
     if (el.id === "ce-btn-add-player") { if (ui.players.length < Core.MAX_PLAYERS) ui.players.push(""); render(); return; }
     if (el.hasAttribute("data-ce-remove")) { ui.players.splice(Number(el.getAttribute("data-ce-remove")), 1); render(); return; }
-    if (el.hasAttribute("data-ce-mode")) { ui.mode = el.getAttribute("data-ce-mode"); ui.notice = ""; render(); return; }
-    if (el.hasAttribute("data-ce-count")) { ui.count = Number(el.getAttribute("data-ce-count")); ui.notice = ""; render(); return; }
+    if (el.hasAttribute("data-ce-mode")) { ui.mode = el.getAttribute("data-ce-mode"); ui.notice = null; render(); return; }
+    if (el.hasAttribute("data-ce-count")) { ui.count = Number(el.getAttribute("data-ce-count")); ui.notice = null; render(); return; }
     if (el.hasAttribute("data-ce-cat")) {
       var c = el.getAttribute("data-ce-cat"), i = ui.cats.indexOf(c);
       if (i >= 0) ui.cats.splice(i, 1); else ui.cats.push(c);
-      ui.notice = ""; render(); return;
+      ui.notice = null; render(); return;
     }
     if (el.id === "ce-btn-start") { startGame(); return; }
     onPlayClick(el);
   }
   function onPlayClick(el) {
     if (!session) return;
-    if (el.id === "ce-btn-begin-answer") { Core.startAnswering(session); ui.handoff = true; }
+    if (el.id === "ce-btn-begin-answer") { Core.startAnswering(session); ui.handoff = true; ui.playNotice = null; }
     else if (el.id === "ce-btn-my-turn") { ui.handoff = false; render(); return; }   // 只切換顯示，不存檔
     else if (el.hasAttribute("data-ce-choice")) {
       if (Core.submitAnswer(session, Core.currentAnswerer(session), el.getAttribute("data-ce-choice"))) ui.handoff = true;
     }
     else if (el.id === "ce-btn-next") { Core.next(session); ui.handoff = true; }
-    else if (el.id === "ce-btn-again" || el.id === "ce-btn-quit") { session = null; ui.notice = ""; }
+    else if (el.id === "ce-btn-quit" && !window.confirm(t("ce_quit_confirm"))) return;
+    else if (el.id === "ce-btn-again" || el.id === "ce-btn-quit") { session = null; ui.notice = null; ui.playNotice = null; }
     else return;
     saveSession(); render();
     window.scrollTo(0, 0);

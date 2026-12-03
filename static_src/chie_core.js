@@ -166,23 +166,30 @@
     if (currentAnswerer(s) === null) reveal(s);
     return true;
   }
-  function reveal(s) {
-    if (s.phase !== "answer") return false;   // 只能從作答階段揭曉，避免重複計分
-    var ref = s.refs[s.idx], x = resolve(ref), right = correctChoice(ref);
+  // 本題結果：只由 refs／answers 算出，不改任何分數（reveal 與存檔驗證共用）
+  function roundResult(s) {
+    var ref = s.refs[s.idx], right = correctChoice(ref);
     var oks = s.players.map(function (_, i) { return s.answers[i] === right; });
     var nOk = oks.filter(Boolean).length, solo = nOk === 1 && s.players.length >= 2;
-    var results = s.players.map(function (p, i) {
-      var pts = oks[i] ? 1 + (solo ? SOLO_BONUS : 0) : 0;
-      p.score += pts;
-      if (oks[i]) {
+    var results = s.players.map(function (_, i) {
+      return { choice: s.answers[i] == null ? null : s.answers[i], ok: oks[i], pts: oks[i] ? 1 + (solo ? SOLO_BONUS : 0) : 0 };
+    });
+    return { ref: ref, correct: right, results: results, allWrong: nOk === 0, solo: solo };
+  }
+  function reveal(s) {
+    if (s.phase !== "answer") return false;   // 只能從作答階段揭曉，避免重複計分
+    var x = resolve(s.refs[s.idx]), last = roundResult(s);
+    s.players.forEach(function (p, i) {
+      var r = last.results[i];
+      p.score += r.pts;
+      if (r.ok) {
         p.correct++;
-        if (solo) p.solo++;
+        if (last.solo) p.solo++;
         if (x.kind === "size") p.size++;
         else if (WORD_CATS.indexOf(x.group.cat) >= 0) p.word++;
       }
-      return { choice: s.answers[i] == null ? null : s.answers[i], ok: oks[i], pts: pts };
     });
-    s.last = { ref: ref, correct: right, results: results, allWrong: nOk === 0, solo: solo };
+    s.last = last;
     s.phase = "reveal";
     return true;
   }
@@ -253,10 +260,7 @@
       }
     }
     if (s.phase === "reveal") {
-      var l = raw.last;
-      if (!l || l.ref !== s.refs[s.idx] || !Array.isArray(l.results) || l.results.length !== players.length) return null;
-      s.last = { ref: l.ref, correct: correctChoice(l.ref), allWrong: !!l.allWrong, solo: !!l.solo,
-        results: l.results.map(function (x) { return { choice: x && x.choice != null ? x.choice : null, ok: !!(x && x.ok), pts: x && isInt(x.pts, 0, 10) ? x.pts : 0 }; }) };
+      s.last = roundResult(s);   // 不信任 raw.last：由已驗證的 answers 重建
     }
     return s;
   }

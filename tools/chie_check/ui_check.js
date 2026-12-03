@@ -12,6 +12,8 @@ var BASE = (process.env.CHIE_ROOT || "http://localhost:8975/") + "chie/index.htm
   var page = await browser.newPage({ viewport: { width: 375, height: 800 } }), errors = [];
   page.on("pageerror", function (e) { errors.push(String(e)); });
   page.on("console", function (m) { if (m.type() === "error") errors.push(m.text()); });
+  var dialogs = [], dialogAnswer = true;   // confirm 對話框：記錄訊息，依 dialogAnswer 接受或取消
+  page.on("dialog", async function (d) { dialogs.push(d.message()); if (dialogAnswer) await d.accept(); else await d.dismiss(); });
   async function tap(sel) { await page.dispatchEvent(sel, "click"); }
   async function ses() { return page.evaluate(function () { return JSON.parse(JSON.stringify(window.PriTestChie._debugSession())); }); }
 
@@ -27,7 +29,7 @@ var BASE = (process.env.CHIE_ROOT || "http://localhost:8975/") + "chie/index.htm
   await tap("#ce-btn-start");
   var s = await ses();
   assert.strictEqual(s.players.length, 3);
-  assert.deepStrictEqual(s.players.map(function (p) { return p.name; }), ["阿明", "小花", "玩家 3"]);
+  assert.deepStrictEqual(s.players.map(function (p) { return p.name; }), ["阿明", "小花", ""]);   // 空名字存 ""，不隨語言
   assert.ok(s.refs.length >= 1);
   var total = s.refs.length, reloaded = false;
 
@@ -42,6 +44,13 @@ var BASE = (process.env.CHIE_ROOT || "http://localhost:8975/") + "chie/index.htm
         assert.strictEqual(await page.locator("[data-ce-choice]").count(), 0, "重整後不可顯示選項");
         assert.strictEqual(await page.locator("#ce-btn-my-turn").count(), 1, "重整後要回到交接畫面");
         s = await ses(); assert.strictEqual(s.phase, "answer");
+      }
+      if (q === 0 && k === 2) assert.ok((await page.textContent(".ce-handoff")).indexOf("玩家 3") >= 0, "空名字要顯示「玩家 3」");
+      if (q === 0 && k === 0) {   // 交接畫面中途切 ja 再切回 zh：不報錯、仍看不到選項
+        await page.evaluate(function () { window.I18N.setLang("ja"); });
+        await page.evaluate(function () { window.I18N.setLang("zh"); });
+        assert.strictEqual(await page.locator("[data-ce-choice]").count(), 0, "切語言後交接畫面仍不可顯示選項");
+        assert.strictEqual(await page.locator("#ce-btn-my-turn").count(), 1);
       }
       await tap("#ce-btn-my-turn");
       assert.ok(await page.locator("[data-ce-choice]").count() >= 2);
@@ -70,6 +79,34 @@ var BASE = (process.env.CHIE_ROOT || "http://localhost:8975/") + "chie/index.htm
   await tap("#ce-btn-again");
   assert.strictEqual(await page.inputValue('.ce-player-name[data-idx="0"]'), "阿明");
   assert.strictEqual(await page.evaluate(function () { return window.PriTestChie._debugSession(); }), null);
+
+  // 題庫不足：只選「中文用語」、20 題 → 開局前就提示，開局後第 1 題也提示
+  await page.evaluate(function () { localStorage.removeItem("pritest-chie-seen"); });
+  await tap('[data-ce-mode="diff"]'); await tap('[data-ce-count="20"]');
+  for (var c of ["food", "daily", "nature", "jaword"]) await tap('[data-ce-cat="' + c + '"]');   // 只留 zhword
+  var av = await page.evaluate(function () { return window.PriTestChieCore.available({ mode: "diff", cats: ["zhword"] }); });
+  assert.ok(av < 20, "zhword 題組數應少於 20");
+  var setupNote = await page.textContent(".ce-notice");
+  assert.ok(setupNote.indexOf(String(av)) >= 0, "設定畫面要顯示可出題數 " + av + "：" + setupNote);
+  await tap("#ce-btn-start");
+  assert.strictEqual((await ses()).refs.length, av);
+  assert.strictEqual(await page.locator(".ce-play .ce-notice").count(), 1, "第 1 題畫面要有題庫不足提示");
+  await page.evaluate(function () { window.I18N.setLang("ja"); });
+  assert.ok((await page.textContent(".ce-play .ce-notice")).indexOf(String(av)) >= 0, "切語言後提示仍在");
+  await page.evaluate(function () { window.I18N.setLang("zh"); });
+  await tap("#ce-btn-begin-answer");
+  assert.strictEqual(await page.locator(".ce-notice").count(), 0, "開始作答後提示消失");
+
+  // 結束這局要先確認：取消 → 仍在對局；確定 → 回設定
+  dialogs = []; dialogAnswer = false;
+  await tap("#ce-btn-quit");
+  assert.strictEqual(dialogs.length, 1, "要跳出確認");
+  assert.notStrictEqual(await page.evaluate(function () { return window.PriTestChie._debugSession(); }), null, "取消後不可結束");
+  dialogAnswer = true;
+  await tap("#ce-btn-quit");
+  assert.strictEqual(dialogs.length, 2);
+  assert.strictEqual(await page.evaluate(function () { return window.PriTestChie._debugSession(); }), null, "確定後回到設定");
+  assert.strictEqual(await page.locator("#ce-btn-start").count(), 1);
 
   assert.deepStrictEqual(errors, []);
   await browser.close();
