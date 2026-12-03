@@ -36,6 +36,7 @@
 
 - 玩家：2〜6 人，輸入名稱（預設「玩家 1」…），可增刪。
 - 玩法：差在哪裡／尺寸感／混合（兩種題庫各半，交錯出題）。
+- 每組對比一局最多出 1 題。
 - 題數：10／20／30。
 - 類別篩選（玩法 1 才有）：可複選，預設全選（類別見 §2.3）。
 - 題庫剩餘不足題數時，題數自動降為可出的最大題數並提示。
@@ -205,7 +206,7 @@ container 用**內尺寸**，item 用**外尺寸**。
 | `static_src/css/chie.css` | 樣式，所有 class／id／keyframes 以 `ce-` 開頭 |
 | `site_src/chie_page.py` | `build_chie_html()`，`page_shell(extra_styles=("css/chie.css",), extra_i18n=("i18n/chie.js",))` |
 | `site_src/i18n_chie.py` | `ce_` 介面字串（zh／ja／en） |
-| `tools/chie_check.py` | 題庫檢查（§5） |
+| `tools/chie_check/data_check.js` | 題庫檢查（§5） |
 
 登記處：`generate.py`（`build_pages()`、copy list、`GAME_I18N_PREFIXES` 加 `ce_`）、`tools/split_css.py` 的 `GAMES`（`ce-`）、`site_src/projects.py`（專案入口＋新分頁 `{"id": "v1_5j", "label": "1.5j", "projects": ("chie",)}`，排在 `v1_5` 之後）、首頁 `project_chie_*` 字串留在共用 i18n。
 
@@ -219,7 +220,7 @@ container 用**內尺寸**，item 用**外尺寸**。
 - 日文詞語類的語感說明以辭典釋義為準（如大辞林、明鏡、NHK 放送文化研究所），不以個人語感出題。
 - 雙語都要寫，不留空；ja 版題目用自然的日文，不是逐字翻譯。
 
-### 5.2 `tools/chie_check.py`
+### 5.2 `tools/chie_check/data_check.js`
 
 用 Node 載入資料檔（或解析匯出的 JSON）後檢查：
 
