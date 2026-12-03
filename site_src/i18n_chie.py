@@ -59,6 +59,8 @@ _ROWS: tuple[tuple[str, str, str, str], ...] = (
     ("ce_tested", "實測結果：{r}", "実測結果：{r}", "Tested: {r}"),
     ("ce_source", "出處", "出典", "Source"),
     ("ce_not_to_scale", "非等比例", "縮尺は正確ではありません", "Not to scale"),
+    ("ce_view_front", "正面（最長的兩邊）", "正面（大きい 2 辺）", "Front (two longest sides)"),
+    ("ce_view_side", "側面（含厚度）", "側面（厚みを含む）", "Side (with thickness)"),
 )
 
 CHIE_ZH: dict[str, str] = {k: zh for k, zh, _ja, _en in _ROWS}

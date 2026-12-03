@@ -130,43 +130,58 @@
     return h;
   }
   // 圖形外框（mm）：circle／rod 取圓（container 用 dMin、item 用 dMax，與 judgeSize 一致）；
-  // box 取排序後最大兩邊；rect 取 w×h。缺值或非正數回傳 null。
+  // box 取排序後的「正面（最大兩邊）」與「側面（後兩邊）」兩個視角，讓厚度不夠也看得出來；
+  // box 的 round: true 表示 w×h 截面是圓（球、電池、CD 等），該視角兩邊相等時畫成圓。
+  // rect 取 w×h。缺值或非正數回傳 null。
   function posNum(v) { return typeof v === "number" && isFinite(v) && v > 0; }
   function sortedDesc(d) { return [d.w, d.h, d.depth].sort(function (x, y) { return y - x; }); }
-  function figExtent(d, isContainer) {
+  function boxTxt(d) {
+    var s3 = sortedDesc(d);
+    if (d.round && d.w === d.h) return d.w === d.depth ? "⌀" + d.w + "mm" : "⌀" + d.w + "×" + d.depth + "mm";
+    return s3.join("×") + "mm";
+  }
+  function figViews(d, isContainer) {
     if (!d) return null;
     if (d.shape === "circle" || d.shape === "rod") {
       var x = isContainer ? (d.dMin != null ? d.dMin : d.d) : (d.dMax != null ? d.dMax : d.d);
-      return posNum(x) ? { w: x, h: x, round: true, txt: d.shape === "rod" && posNum(d.len) ? "⌀" + x + "×" + d.len + "mm" : x + "mm" } : null;
+      return posNum(x) ? { txt: d.shape === "rod" && posNum(d.len) ? "⌀" + x + "×" + d.len + "mm" : x + "mm", views: [{ w: x, h: x, round: true }] } : null;
     }
     if (d.shape === "box") {
       var s3 = sortedDesc(d);
-      return s3.every(posNum) ? { w: s3[0], h: s3[1], round: false, txt: s3.join("×") + "mm" } : null;
+      if (!s3.every(posNum)) return null;
+      var rv = function (a, b) { return { w: a, h: b, round: !!d.round && a === b }; };
+      return { txt: boxTxt(d), views: [rv(s3[0], s3[1]), rv(s3[1], s3[2])] };
     }
-    if (d.shape === "rect") return posNum(d.w) && posNum(d.h) ? { w: d.w, h: d.h, round: false, txt: d.w + "×" + d.h + "mm" } : null;
+    if (d.shape === "rect") return posNum(d.w) && posNum(d.h) ? { txt: d.w + "×" + d.h + "mm", views: [{ w: d.w, h: d.h, round: false }] } : null;
     return null;
+  }
+  // 一個視角的等比例圖。兩物最大邊相差超過 20 倍時改用非等比例（item 固定 40px），回傳 far 供註記。
+  function figPanel(ce, ie, label) {
+    var px = 180, cm = Math.max(ce.w, ce.h), im = Math.max(ie.w, ie.h), big = Math.max(cm, im);
+    var far = big / Math.min(cm, im) > 20;
+    var sc = function (e) {
+      var m = Math.max(e.w, e.h), f = far && m !== big ? 40 / m : px / big;
+      return { w: Math.max(2, Math.round(e.w * f)), h: Math.max(2, Math.round(e.h * f)) };
+    };
+    var zc = sc(ce), zi = sc(ie), hh = Math.max(zc.h, zi.h) + 16;
+    var sh = function (e, z, cls) {
+      return '<div class="ce-shape ' + cls + '" style="width:' + z.w + "px;height:" + z.h + "px;border-radius:" + (e.round ? "50%" : "6px") + '"></div>';
+    };
+    return { far: far, html: '<figure class="ce-size-panel"><div class="ce-size-fig" style="height:' + hh + 'px">' + sh(ce, zc, "ce-shape-box") + sh(ie, zi, "ce-shape-item") + "</div>" +
+      (label ? '<figcaption class="ce-small">' + esc(label) + "</figcaption>" : "") + "</figure>" };
   }
   function renderSizeFig(x) {
     var s = x.size;
-    var h = "", ce = figExtent(s.container.dims, true), ie = figExtent(s.item.dims, false);
-    if (ce && ie) {
-      var big = Math.max(ce.w, ce.h, ie.w, ie.h), small = Math.min(ce.w, ce.h, ie.w, ie.h);
-      var far = big / small > 20, px = 180;
-      var sc = function (e) {
-        var k = far ? null : px / big;
-        if (far) {   // 差距過大：兩者都以最大邊 px、最小邊 40 的規則縮放（非等比例）
-          var m = Math.max(e.w, e.h);
-          var f = m === big ? px / m : 40 / m;
-          return { w: Math.round(e.w * f), h: Math.round(e.h * f) };
-        }
-        return { w: Math.max(2, Math.round(e.w * k)), h: Math.max(2, Math.round(e.h * k)) };
-      };
-      var sh = function (e, cls) {
-        var z = sc(e);
-        return '<div class="ce-shape ' + cls + '" style="width:' + z.w + "px;height:" + z.h + "px;border-radius:" + (e.round ? "50%" : "8px") + '"></div>';
-      };
-      h += '<div class="ce-size-fig">' + sh(ce, "ce-shape-box") + sh(ie, "ce-shape-item") + "</div>";
-      h += '<p class="ce-dims">' + esc(s.container.emoji + " " + L(s.container.name) + " " + ce.txt + " ／ " + s.item.emoji + " " + L(s.item.name) + " " + ie.txt) + "</p>";
+    var h = "", cv = figViews(s.container.dims, true), iv = figViews(s.item.dims, false);
+    if (cv && iv) {
+      var two = cv.views.length === 2 && iv.views.length === 2, far = false;
+      h += '<div class="ce-size-figs">';
+      (two ? [0, 1] : [0]).forEach(function (k) {
+        var p = figPanel(cv.views[k], iv.views[k], two ? t(k ? "ce_view_side" : "ce_view_front") : "");
+        far = far || p.far; h += p.html;
+      });
+      h += "</div>";
+      h += '<p class="ce-dims">' + esc(s.container.emoji + " " + L(s.container.name) + " " + cv.txt + " ／ " + s.item.emoji + " " + L(s.item.name) + " " + iv.txt) + "</p>";
       if (far) h += '<p class="ce-small">' + esc(t("ce_not_to_scale")) + "</p>";
     }
     if (s.judge === "calc") {
@@ -175,6 +190,8 @@
         if (cd.shape === "circle") {
           var ia = id.dMax != null ? id.dMax : id.d, cb = cd.dMin != null ? cd.dMin : cd.d;
           h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: ia, box: L(s.container.name), b: cb, r: choiceLabel(x, r.ok ? "yes" : "no") })) + "</p>";
+        } else if (cd.shape === "rect") {
+          h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: id.dMax != null ? id.dMax : id.d, box: L(s.container.name), b: Math.min(cd.w, cd.h), r: choiceLabel(x, r.ok ? "yes" : "no") })) + "</p>";
         } else if (cd.shape === "box" && id.shape === "box") {
           h += '<p class="ce-calc">' + esc(t(r.ok ? "ce_calc_ok" : "ce_calc_ng", { item: L(s.item.name), a: sortedDesc(id).join("×"), box: L(s.container.name), b: sortedDesc(cd).join("×"), r: choiceLabel(x, r.ok ? "yes" : "no") })) + "</p>";
         }

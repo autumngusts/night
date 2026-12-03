@@ -60,6 +60,12 @@ test("judgeSize：box 放入 box 允許 90° 旋轉", function () {
 test("judgeSize：rod 通過 circle 只看直徑", function () {
   var r = Core.judgeSize(S_TEST); assert.strictEqual(r.ok, true); assert.strictEqual(r.margin, 8);
 });
+test("judgeSize：circle／rod 通過 rect 看短邊", function () {
+  function sq(item) { return { verb: "through", container: { dims: { shape: "rect", w: 100, h: 80 } }, item: { dims: item } }; }
+  assert.deepStrictEqual(Core.judgeSize(sq(circ(70))), { ok: true, margin: 10 });
+  assert.strictEqual(Core.judgeSize(sq({ shape: "rod", d: 90, len: 500 })).ok, false);
+  assert.strictEqual(Core.judgeSize(sq(circ(79.5))).ok, null);
+});
 test("judgeSize：邊界差 < 1mm 與不支援的組合回傳 null", function () {
   var edge = JSON.parse(JSON.stringify(S_OK)); edge.container.dims = circ(75.5);
   assert.strictEqual(Core.judgeSize(edge).ok, null);

@@ -57,6 +57,8 @@
     var c = sq.container.dims, it = sq.item.dims, margin = null;
     if (sq.verb === "through" && c.shape === "circle" && (it.shape === "circle" || it.shape === "rod")) {
       margin = dMin(c) - dMax(it);
+    } else if (sq.verb === "through" && c.shape === "rect" && (it.shape === "circle" || it.shape === "rod")) {
+      margin = Math.min(c.w, c.h) - dMax(it);   // 方形開口：直徑要小於短邊
     } else if (sq.verb === "in" && c.shape === "box" && it.shape === "box") {
       var a = sorted3(c), b = sorted3(it);
       margin = Math.min(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

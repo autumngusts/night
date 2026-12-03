@@ -44,7 +44,14 @@
     carryon: S("JAL 国内線 機内持ち込み手荷物（100 席以上：55×40×25cm 以内かつ 3 辺合計 115cm 以内）", "https://www.jal.co.jp/jp/ja/dom/baggage/inflight/"),
     switch2: S("任天堂「Nintendo Switch 2 機能・仕様」（116×272×13.9mm、スティック等を含む最大厚さ 30.7mm）", "https://www.nintendo.com/jp/hardware/switch2/specs/"),
     brick: S("Wikipedia「煉瓦」（JIS R 1250 普通れんが 210×100×60mm）", "https://ja.wikipedia.org/wiki/%E7%85%89%E7%93%A6"),
-    id1: S("Wikipedia「ISO/IEC 7810」（ID-1 85.60×53.98mm、厚さ 0.76±0.08mm）", "https://en.wikipedia.org/wiki/ISO/IEC_7810")
+    id1: S("Wikipedia「ISO/IEC 7810」（ID-1 85.60×53.98mm、厚さ 0.76±0.08mm）", "https://en.wikipedia.org/wiki/ISO/IEC_7810"),
+    vnet: S("FIVB Official Volleyball Rules 2025-2028 規則 2.2（ネットは 10cm 角の網目）", "https://www.fivb.com/volleyball/the-game/official-volleyball-rules/"),
+    smartUse: S("日本郵便「スマートレター」ご利用方法（厚さ 2cm・重さ 1kg まで）", "https://www.post.japanpost.jp/service/send/domestic/mail/smartletter/use.html"),
+    smartList: S("日本郵便「主な郵便・荷物サービス 比較表」（スマートレター A5 サイズ 25×17cm）", "https://www.post.japanpost.jp/service/send/domestic/list/"),
+    coinHole: S("通貨の単位及び貨幣の発行等に関する法律施行令 別表（五十円 直径 21mm・孔径 4mm）", "https://www.sn-hoki.co.jp/data/pickup_hourei/onct/TUKATANIKAHEIHAKKOU-REI20250425-185.html"),
+    bb: S("Wikipedia「BB弾」（直径 6mm）", "https://ja.wikipedia.org/wiki/BB%E5%BC%BE"),
+    pin: S("Wikipedia「Bowling pin」（高さ 15in、最も太い部分 4.766in）", "https://en.wikipedia.org/wiki/Bowling_pin"),
+    billiard: S("Wikipedia「Billiard ball」（プール用 2¼in＝57.15mm、公差 ±0.005in）", "https://en.wikipedia.org/wiki/Billiard_ball")
   };
 
   // ---- container（內尺寸） ----
@@ -57,12 +64,15 @@
     cdHole: { emoji: "💿", name: N("CD 中間的洞", "CD の真ん中の穴"), dims: { shape: "circle", dMin: 15.0, dMax: 15.1 } },
     teikei: { emoji: "✉️", name: N("日本定形郵件的最大尺寸（23.5×12×1cm）", "定形郵便の最大サイズ（23.5×12×1cm）"), dims: { shape: "box", w: 235, h: 120, depth: 10 } },
     teikeigai: { emoji: "📮", name: N("日本定形外郵件（規格內）的最大尺寸（34×25×3cm）", "定形外郵便（規格内）の最大サイズ（34×25×3cm）"), dims: { shape: "box", w: 340, h: 250, depth: 30 } },
-    carryon: { emoji: "🧳", name: N("日本國內線登機手提行李尺寸上限", "国内線の機内持ち込み手荷物サイズ上限"), dims: { shape: "box", w: 550, h: 400, depth: 250 } }
+    carryon: { emoji: "🧳", name: N("日本國內線登機手提行李尺寸上限", "国内線の機内持ち込み手荷物サイズ上限"), dims: { shape: "box", w: 550, h: 400, depth: 250 } },
+    vnet: { emoji: "🕸️", name: N("排球網的一個網目（10cm 正方）", "バレーボールネットの網目ひとつ（10cm 角）"), dims: { shape: "rect", w: 100, h: 100 } },
+    smart: { emoji: "📨", name: N("日本 Smart Letter（スマートレター）的尺寸上限（25×17×2cm）", "スマートレターのサイズ上限（25×17×2cm）"), dims: { shape: "box", w: 250, h: 170, depth: 20 } },
+    coin50: { emoji: "🪙", name: N("日幣 50 圓硬幣的孔", "50円玉の穴"), dims: { shape: "circle", d: 4.0 } }
   };
 
   // ---- item（外尺寸） ----
   function ball(dMin, dMax) { return { shape: "circle", dMin: dMin, dMax: dMax }; }
-  function cube(a) { return { shape: "box", w: a, h: a, depth: a }; }
+  function cube(a) { return { shape: "box", w: a, h: a, depth: a, round: true }; }   // 球：round 表示 w×h 截面是圓（只影響圖示）
   var I = {
     baseball: { emoji: "⚾", name: N("硬式棒球", "硬式野球ボール"), dims: ball(72.8, 74.8) },
     softball: { emoji: "🥎", name: N("壘球（12 吋球）", "ソフトボール（12 インチ球）"), dims: ball(96.0, 98.1) },
@@ -85,13 +95,16 @@
     battAAA: { emoji: "🔋", name: N("4 號電池", "単4形電池"), dims: { shape: "rod", d: 10.5, len: 44.5 } },
     battN: { emoji: "🔋", name: N("5 號電池（N 型）", "単5形電池"), dims: { shape: "rod", d: 12, len: 30.2 } },
     yen1: { emoji: "🪙", name: N("日幣 1 圓硬幣", "1円玉"), dims: { shape: "circle", d: 20.0 } },
-    yen500: { emoji: "🪙", name: N("日幣 500 圓硬幣", "500円玉"), dims: { shape: "circle", d: 26.5 } }
+    yen500: { emoji: "🪙", name: N("日幣 500 圓硬幣", "500円玉"), dims: { shape: "circle", d: 26.5 } },
+    billiard: { emoji: "🎱", name: N("撞球（花式撞球的球）", "ビリヤードの球（ポケットビリヤード）"), dims: ball(57.02, 57.28) },
+    bb: { emoji: "🔘", name: N("BB 彈（6mm）", "BB弾（6mm）"), dims: { shape: "circle", d: 6 } },
+    pin: { emoji: "🎳", name: N("保齡球瓶（直立穿過）", "ボウリングのピン（立てた向き）"), dims: { shape: "rod", d: 121.06, len: 381 } }
   };
   // box 版本（放入箱子類的題目）
   var B = {
-    battD: { emoji: "🔋", name: I.battD.name, dims: { shape: "box", w: 34.2, h: 34.2, depth: 61.5 } },
-    battC: { emoji: "🔋", name: I.battC.name, dims: { shape: "box", w: 26.2, h: 26.2, depth: 50.0 } },
-    battAA: { emoji: "🔋", name: N("3 號電池", "単3形電池"), dims: { shape: "box", w: 14.5, h: 14.5, depth: 50.5 } },
+    battD: { emoji: "🔋", name: I.battD.name, dims: { shape: "box", w: 34.2, h: 34.2, depth: 61.5, round: true } },
+    battC: { emoji: "🔋", name: I.battC.name, dims: { shape: "box", w: 26.2, h: 26.2, depth: 50.0, round: true } },
+    battAA: { emoji: "🔋", name: N("3 號電池", "単3形電池"), dims: { shape: "box", w: 14.5, h: 14.5, depth: 50.5, round: true } },
     golfBall: { emoji: "🏌️", name: I.golfBall.name, dims: cube(42.67) },
     pingpong: { emoji: "🏓", name: I.pingpong.name, dims: cube(40.6) },
     baseball: { emoji: "⚾", name: I.baseball.name, dims: cube(74.8) },
@@ -100,12 +113,14 @@
     soccer: { emoji: "⚽", name: I.soccer.name, dims: cube(222.8) },
     bowling: { emoji: "🎳", name: I.bowling.name, dims: cube(218.3) },
     kinball: { emoji: "🌕", name: I.kinball.name, dims: cube(1220) },
-    puck: { emoji: "🏒", name: I.puck.name, dims: { shape: "box", w: 76.2, h: 76.2, depth: 25.4 } },
-    cd: { emoji: "💿", name: N("CD 光碟（裸片）", "CD（ディスクのみ）"), dims: { shape: "box", w: 120.3, h: 120.3, depth: 1.5 } },
+    puck: { emoji: "🏒", name: I.puck.name, dims: { shape: "box", w: 76.2, h: 76.2, depth: 25.4, round: true } },
+    cd: { emoji: "💿", name: N("CD 光碟（裸片）", "CD（ディスクのみ）"), dims: { shape: "box", w: 120.3, h: 120.3, depth: 1.5, round: true } },
     card: { emoji: "💳", name: N("信用卡（ID-1 尺寸）", "クレジットカード（ID-1 サイズ）"), dims: { shape: "box", w: 85.6, h: 53.98, depth: 0.84 } },
     switch2: { emoji: "🎮", name: N("Nintendo Switch 2 主機（裝上 Joy-Con 2）", "Nintendo Switch 2 本体（Joy-Con 2 装着）"), dims: { shape: "box", w: 272, h: 116, depth: 30.7 } },
     brick: { emoji: "🧱", name: N("標準紅磚（JIS 普通磚）", "普通れんが（JIS）"), dims: { shape: "box", w: 210, h: 100, depth: 60 } },
-    javelin: { emoji: "🏹", name: N("男子標槍", "男子のやり（やり投げ）"), dims: { shape: "box", w: 30, h: 30, depth: 2700 } }
+    javelin: { emoji: "🏹", name: N("男子標槍", "男子のやり（やり投げ）"), dims: { shape: "box", w: 30, h: 30, depth: 2700, round: true } },
+    pin: { emoji: "🎳", name: N("保齡球瓶", "ボウリングのピン"), dims: { shape: "box", w: 121.06, h: 121.06, depth: 381, round: true } },
+    rugby: { emoji: "🏉", name: N("橄欖球", "ラグビーボール"), dims: { shape: "box", w: 197.4, h: 197.4, depth: 300, round: true } }
   };
 
   function Q(id, verb, c, it, answer, zh, ja, sources) {
@@ -354,6 +369,77 @@
       "5 號足球直徑最大約 222.8mm，比 25cm 小，三邊合計約 66.8cm 也在 115cm 以內，放得進。",
       "サッカー 5 号球は直径最大約 222.8mm で 25cm より小さく、3 辺合計約 66.8cm も 115cm 以内なので収まる。",
       [SRC.carryon, SRC.soccer]),
+
+    // ===== 排球網的網目（10cm 正方）：球小於短邊就穿得過；
+    //       網繩不會伸長，網目周長 40cm 撐成圓也只有直徑約 127mm，比這大的球一定穿不過 =====
+    Q("vnet-tennisball", "through", C.vnet, I.tennis, true,
+      "FIVB 規則：排球網是 10cm 正方的網目。網球直徑最大 68.6mm，從一個網目就穿得過去。",
+      "FIVB の規則ではネットは 10cm 角の網目。テニスボールは直径最大 68.6mm なので、網目ひとつをすり抜ける。",
+      [SRC.vnet, SRC.tennis]),
+    Q("vnet-baseball", "through", C.vnet, I.baseball, true,
+      "硬式棒球直徑最大約 74.8mm，比 10cm 的網目小，穿得過去。",
+      "硬式球は直径最大約 74.8mm。10cm の網目より小さいので通る。",
+      [SRC.vnet, SRC.baseball]),
+    Q("vnet-handball", "through", C.vnet, I.handball, false,
+      "3 號手球直徑超過 17cm。網目周長只有 40cm，就算把網繩撐成圓形，洞的直徑也只有約 127mm，穿不過去。",
+      "ハンドボール 3 号球は直径 17cm を超える。網目の周囲は 40cm しかなく、ひもを丸く広げても直径約 127mm にしかならないので通らない。",
+      [SRC.vnet, SRC.handball]),
+    Q("vnet-volleyball", "through", C.vnet, I.volley, false,
+      "排球直徑最小約 206.9mm，網目撐開成圓也只有直徑約 127mm，排球穿不過自己的網。",
+      "バレーボールは直径最小でも約 206.9mm。網目を丸く広げても直径約 127mm なので、自分のネットはすり抜けられない。",
+      [SRC.vnet, SRC.volley]),
+    Q("vnet-soccerball", "through", C.vnet, I.soccer, false,
+      "5 號足球直徑最小約 216.5mm，遠大於網目撐開後的約 127mm，穿不過去。",
+      "サッカー 5 号球は直径最小でも約 216.5mm。網目を広げた約 127mm よりずっと大きく、通らない。",
+      [SRC.vnet, SRC.soccer]),
+
+    // ===== Smart Letter 尺寸上限（25×17×2cm） =====
+    Q("smart-cd", "in", C.smart, B.cd, true,
+      "CD 直徑 120.0±0.3mm、厚度最多 1.5mm，在 25×17×2cm 之內。（本題只比尺寸；另有 1kg 的重量上限。）",
+      "CD は直径 120.0±0.3mm、厚さ最大 1.5mm。25×17×2cm に収まる。（この問題はサイズだけの比較。重さは 1kg まで。）",
+      [SRC.smartList, SRC.smartUse, SRC.cd]),
+    Q("smart-aabattery", "in", C.smart, B.battAA, true,
+      "3 號電池最粗 14.5mm、最長 50.5mm，厚度 2cm 以內放得進。",
+      "単3形電池は太さ最大 14.5mm、長さ最大 50.5mm。厚さ 2cm 以内に収まる。",
+      [SRC.smartList, SRC.smartUse, SRC.battAA]),
+    Q("smart-hockeypuck", "in", C.smart, B.puck, false,
+      "冰球的球餅直徑 76.2mm 沒問題，但厚度 25.4mm 超過 2cm 的上限，放不進。",
+      "パックは直径 76.2mm なら問題ないが、厚さ 25.4mm が 2cm の上限を超える。",
+      [SRC.smartList, SRC.smartUse, SRC.puckIihf]),
+    Q("smart-dbattery", "in", C.smart, B.battD, false,
+      "1 號電池最細也有 32.3mm，超過 2cm 的厚度上限。",
+      "単1形電池は細くても直径 32.3mm。厚さ 2cm を超える。",
+      [SRC.smartList, SRC.smartUse, SRC.battD]),
+    Q("smart-switch2", "in", C.smart, B.switch2, false,
+      "Switch 2 裝上 Joy-Con 2 寬 272mm，比 25cm 還長；含搖桿的最大厚度 30.7mm 也超過 2cm。",
+      "Switch 2 は Joy-Con 2 装着で横 272mm と 25cm より長く、スティックを含む最大厚さ 30.7mm も 2cm を超える。",
+      [SRC.smartList, SRC.smartUse, SRC.switch2]),
+
+    // ===== 其他新組合 =====
+    Q("tpcore-pingpong", "through", C.tpCore, I.pingpong, false,
+      "桌球直徑最小 40.00mm，JIS 紙芯內徑最大 39mm，差一點點就是穿不過。紙芯的內周最多約 122.5mm，桌球的周長約 125.7mm，紙不會伸長，硬塞也塞不過。",
+      "卓球のボールは直径最小 40.00mm、JIS の芯の内径は最大 39mm。わずかに通らない。芯の内周は最大でも約 122.5mm、ボールの周囲は約 125.7mm で、紙は伸びないので押し込んでも通らない。",
+      [SRC.tpCore, SRC.ttLaw, SRC.ttTol]),
+    Q("golfcup-billiard", "through", C.golf, I.billiard, true,
+      "花式撞球的球直徑 57.15mm（公差 ±0.127mm），球洞 108mm，掉得進去。",
+      "ポケットビリヤードの球は直径 57.15mm（公差 ±0.127mm）。108mm のカップに入る。",
+      [SRC.golfHole, SRC.billiard]),
+    Q("coin50-bb", "through", C.coin50, I.bb, false,
+      "50 圓硬幣的孔徑依法規是 4mm，BB 彈直徑 6mm，穿不過。",
+      "50円玉の穴（孔径）は法令で 4mm。BB弾は直径 6mm なので通らない。",
+      [SRC.coinHole, SRC.bb]),
+    Q("cornhole-bowlingpin", "through", C.cornhole, I.pin, true,
+      "保齡球瓶最粗的地方直徑 4.766 吋（約 121.06mm），Cornhole 的洞直徑約 149.2〜155.6mm，直立就穿得過。",
+      "ボウリングのピンは最も太い部分で直径 4.766 インチ（約 121.06mm）。コーンホールの穴は直径約 149.2〜155.6mm なので、立てた向きなら通る。",
+      [SRC.cornhole, SRC.pin]),
+    Q("carryon-bowlingpin", "in", C.carryon, B.pin, true,
+      "保齡球瓶高 15 吋（約 381mm）、最粗約 121mm，三邊合計約 62.3cm，放得進 55×40×25cm。",
+      "ボウリングのピンは高さ 15 インチ（約 381mm）、最も太い部分で約 121mm。3 辺合計約 62.3cm で 55×40×25cm に収まる。",
+      [SRC.carryon, SRC.pin]),
+    Q("carryon-rugbyball", "in", C.carryon, B.rugby, true,
+      "橄欖球長最多 300mm、最粗處的圓周最多 620mm（直徑約 197.4mm），三邊合計約 69.5cm，放得進。",
+      "ラグビーボールは長さ最大 300mm、横周最大 620mm（直径約 197.4mm）。3 辺合計約 69.5cm で収まる。",
+      [SRC.carryon, SRC.rugby]),
 
     // ===== 實測題（tested） =====
     { id: "poi-baseball", verb: "through",

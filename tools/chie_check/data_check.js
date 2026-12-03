@@ -55,6 +55,7 @@ function dimsOk(d, w) {
     if (typeof v !== "number" || !(v > 0)) err(w + "：" + k + " 須為正數（mm）");
   });
   if (d.dMin != null && d.dMax != null && d.dMin > d.dMax) err(w + "：dMin > dMax");
+  if (d.round != null && (d.shape !== "box" || d.round !== true || d.w !== d.h)) err(w + "：round 只能用在 w＝h 的 box，值為 true");
 }
 sizes.forEach(function (s) {
   var w = "尺寸題 " + s.id;
