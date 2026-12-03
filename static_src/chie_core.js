@@ -76,14 +76,191 @@
     return ok ? "yes" : "no";
   }
 
-  // TASK2_IMPL
+  // ---- 抽題（§1.1、§1.7） ----
+  function shuffle(arr, rng) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1)), t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+  function toSet(list) {
+    var o = Object.create(null);
+    (Array.isArray(list) ? list : []).forEach(function (r) { if (typeof r === "string") o[r] = true; });
+    return o;
+  }
+  function groupsIn(cats) { return diffGroups().filter(function (g) { return cats.indexOf(g.cat) >= 0; }); }
+  function available(opts) {
+    var d = groupsIn(opts.cats || []).length, s = sizeOrder.length;
+    return opts.mode === "diff" ? d : opts.mode === "size" ? s : d + s;
+  }
+  // 每組最多出 1 題；有未出過題目的組優先
+  function pickDiff(cats, seen, rng) {
+    var fresh = [], old = [];
+    shuffle(groupsIn(cats), rng).forEach(function (g) {
+      var qs = shuffle(g.questions.slice(), rng);
+      var f = qs.filter(function (q) { return !seen["d:" + q.id]; });
+      if (f.length) fresh.push("d:" + f[0].id); else old.push("d:" + qs[0].id);
+    });
+    return fresh.concat(old);
+  }
+  function pickSize(seen, rng) {
+    var all = shuffle(sizeOrder.map(function (id) { return "s:" + id; }), rng);
+    return all.filter(function (r) { return !seen[r]; }).concat(all.filter(function (r) { return seen[r]; }));
+  }
+  function dealRefs(opts, seenList, rng) {
+    rng = rng || Math.random;
+    var seen = toSet(seenList), n = Math.min(opts.count, available(opts));
+    if (opts.mode === "diff") return pickDiff(opts.cats, seen, rng).slice(0, n);
+    if (opts.mode === "size") return pickSize(seen, rng).slice(0, n);
+    var dAll = pickDiff(opts.cats, seen, rng), sAll = pickSize(seen, rng);
+    var ns = Math.min(n - Math.min(Math.ceil(n / 2), dAll.length), sAll.length);
+    var d = dAll.slice(0, n - ns), s = sAll.slice(0, ns), out = [];
+    while (d.length || s.length) { if (d.length) out.push(d.shift()); if (s.length) out.push(s.shift()); }
+    return out;
+  }
+  function mergeSeen(seenList, refs) {
+    var set = toSet(seenList), out = Object.keys(set);
+    refs.forEach(function (r) { if (!set[r]) { set[r] = true; out.push(r); } });
+    var total = Object.keys(qIndex).length + sizeOrder.length;
+    return out.length >= total ? refs.slice() : out;
+  }
+
+  // ---- 對局（§1.2〜§1.5） ----
+  var PHASES = ["question", "answer", "reveal", "result"];
+  function newPlayer(name) { return { name: name, score: 0, correct: 0, solo: 0, word: 0, size: 0 }; }
+  function newSession(opts, seenList, rng) {
+    rng = rng || Math.random;
+    var names = (opts.players || []).map(function (n) { return String(n == null ? "" : n).trim(); });
+    if (names.length < MIN_PLAYERS || names.length > MAX_PLAYERS) throw new Error("chie: 玩家人數須為 2〜6");
+    var refs = dealRefs(opts, seenList, rng), optOrder = {};
+    refs.forEach(function (r) { if (resolve(r).kind === "choice4") optOrder[r] = shuffle(["0", "1", "2", "3"], rng); });
+    return { v: 1, mode: opts.mode, cats: (opts.cats || []).slice(), players: names.map(newPlayer),
+      refs: refs, optOrder: optOrder, idx: 0, phase: refs.length ? "question" : "result", answers: {}, last: null };
+  }
+  function choicesFor(s, ref) {
+    var x = resolve(ref);
+    if (!x) return [];
+    if (x.kind === "ab") return ["a", "b"];
+    if (x.kind === "choice4") return s.optOrder[ref].slice();
+    return ["yes", "no"];
+  }
+  function answerOrder(s) {
+    var n = s.players.length, start = s.idx % n, out = [];
+    for (var i = 0; i < n; i++) out.push((start + i) % n);
+    return out;
+  }
+  function currentAnswerer(s) {
+    if (s.phase !== "answer") return null;
+    var order = answerOrder(s);
+    for (var i = 0; i < order.length; i++) if (!Object.prototype.hasOwnProperty.call(s.answers, order[i])) return order[i];
+    return null;
+  }
+  function startAnswering(s) {
+    if (s.phase !== "question") return false;
+    s.phase = "answer"; s.answers = {}; return true;
+  }
+  function submitAnswer(s, p, choice) {
+    if (s.phase !== "answer" || currentAnswerer(s) !== p) return false;
+    if (choicesFor(s, s.refs[s.idx]).indexOf(choice) < 0) return false;
+    s.answers[p] = choice;
+    if (currentAnswerer(s) === null) reveal(s);
+    return true;
+  }
+  function reveal(s) {
+    var ref = s.refs[s.idx], x = resolve(ref), right = correctChoice(ref);
+    var oks = s.players.map(function (_, i) { return s.answers[i] === right; });
+    var nOk = oks.filter(Boolean).length, solo = nOk === 1 && s.players.length >= 2;
+    var results = s.players.map(function (p, i) {
+      var pts = oks[i] ? 1 + (solo ? SOLO_BONUS : 0) : 0;
+      p.score += pts;
+      if (oks[i]) {
+        p.correct++;
+        if (solo) p.solo++;
+        if (x.kind === "size") p.size++;
+        else if (WORD_CATS.indexOf(x.group.cat) >= 0) p.word++;
+      }
+      return { choice: s.answers[i] == null ? null : s.answers[i], ok: oks[i], pts: pts };
+    });
+    s.last = { ref: ref, correct: right, results: results, allWrong: nOk === 0, solo: solo };
+    s.phase = "reveal";
+  }
+  function next(s) {
+    if (s.phase !== "reveal") return false;
+    s.idx++; s.answers = {}; s.last = null;
+    s.phase = s.idx >= s.refs.length ? "result" : "question";
+    return true;
+  }
+
+  // ---- 結算（§1.6） ----
+  function standings(s) {
+    var list = s.players.map(function (p, i) { return { idx: i, name: p.name, score: p.score }; });
+    list.sort(function (a, b) { return b.score - a.score || a.idx - b.idx; });
+    list.forEach(function (x, i) { x.rank = i > 0 && list[i - 1].score === x.score ? list[i - 1].rank : i + 1; });
+    return list;
+  }
+  var TITLE_STATS = [{ id: "wordsmith", stat: "word" }, { id: "ruler", stat: "size" }, { id: "lone", stat: "solo" }];
+  function titles(s) {
+    var out = [];
+    TITLE_STATS.forEach(function (t) {
+      var max = 0;
+      s.players.forEach(function (p) { if (p[t.stat] > max) max = p[t.stat]; });
+      if (max <= 0) return;
+      out.push({ id: t.id, value: max, players: s.players.map(function (p, i) { return p[t.stat] === max ? i : -1; }).filter(function (i) { return i >= 0; }) });
+    });
+    return out;
+  }
+
+  // ---- 存檔驗證（§1.7）：任何一處不合法就整局作廢 ----
+  function isInt(n, lo, hi) { return typeof n === "number" && n % 1 === 0 && n >= lo && n <= hi; }
+  function normalizeSession(raw) {
+    if (!raw || typeof raw !== "object" || raw.v !== 1) return null;
+    if (!Array.isArray(raw.players) || raw.players.length < MIN_PLAYERS || raw.players.length > MAX_PLAYERS) return null;
+    if (!Array.isArray(raw.refs) || !raw.refs.every(function (r) { return !!resolve(r); })) return null;
+    if (PHASES.indexOf(raw.phase) < 0 || !isInt(raw.idx, 0, raw.refs.length)) return null;
+    if ((raw.idx === raw.refs.length) !== (raw.phase === "result")) return null;
+    var players = [];
+    for (var i = 0; i < raw.players.length; i++) {
+      var p = raw.players[i];
+      if (!p || typeof p.name !== "string") return null;
+      var np = newPlayer(p.name);
+      for (var k in np) if (k !== "name") { if (!isInt(p[k], 0, 1e6)) return null; np[k] = p[k]; }
+      players.push(np);
+    }
+    var s = { v: 1, mode: raw.mode, cats: Array.isArray(raw.cats) ? raw.cats.slice() : [], players: players,
+      refs: raw.refs.slice(), optOrder: {}, idx: raw.idx, phase: raw.phase, answers: {}, last: null };
+    for (var j = 0; j < s.refs.length; j++) {
+      var r = s.refs[j];
+      if (resolve(r).kind !== "choice4") continue;
+      var o = raw.optOrder && raw.optOrder[r];
+      if (!Array.isArray(o) || o.slice().sort().join() !== "0,1,2,3") return null;
+      s.optOrder[r] = o.slice();
+    }
+    if (s.phase === "answer" || s.phase === "reveal") {
+      var ch = choicesFor(s, s.refs[s.idx]), ans = raw.answers || {};
+      for (var key in ans) {
+        if (!Object.prototype.hasOwnProperty.call(ans, key)) continue;
+        if (!isInt(Number(key), 0, players.length - 1) || ch.indexOf(ans[key]) < 0) return null;
+        s.answers[key] = ans[key];
+      }
+    }
+    if (s.phase === "reveal") {
+      var l = raw.last;
+      if (!l || l.ref !== s.refs[s.idx] || !Array.isArray(l.results) || l.results.length !== players.length) return null;
+      s.last = { ref: l.ref, correct: correctChoice(l.ref), allWrong: !!l.allWrong, solo: !!l.solo,
+        results: l.results.map(function (x) { return { choice: x && x.choice != null ? x.choice : null, ok: !!(x && x.ok), pts: x && isInt(x.pts, 0, 10) ? x.pts : 0 }; }) };
+    }
+    return s;
+  }
 
   var api = {
     DIFF_CATS: DIFF_CATS, WORD_CATS: WORD_CATS, COUNTS: COUNTS, MIN_PLAYERS: MIN_PLAYERS, MAX_PLAYERS: MAX_PLAYERS,
     SOLO_BONUS: SOLO_BONUS, EDGE_MM: EDGE_MM,
     registerDiff: registerDiff, registerSize: registerSize, diffGroups: diffGroups, sizeList: sizeList,
     resolve: resolve, judgeSize: judgeSize, correctChoice: correctChoice
-    // TASK2_API
+    , available: available, dealRefs: dealRefs, mergeSeen: mergeSeen,
+    newSession: newSession, choicesFor: choicesFor, answerOrder: answerOrder, currentAnswerer: currentAnswerer,
+    startAnswering: startAnswering, submitAnswer: submitAnswer, reveal: reveal, next: next,
+    standings: standings, titles: titles, normalizeSession: normalizeSession
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PriTestChieCore = api;

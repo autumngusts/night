@@ -75,6 +75,109 @@ test("correctChoice", function () {
   assert.strictEqual(Core.correctChoice("s:t_s_tested"), "yes");
 });
 
-// TASK2_TESTS
+function seqRng(seed) { var x = seed; return function () { x = (x * 9301 + 49297) % 233280; return x / 233280; }; }
+var OPTS = { players: ["阿明", "小花", "大雄"], mode: "mix", count: 10, cats: ["food", "jaword"] };
+
+test("available 與 dealRefs：每組最多 1 題、混合交錯", function () {
+  assert.strictEqual(Core.available({ mode: "diff", cats: ["food"] }), 3);
+  assert.strictEqual(Core.available({ mode: "size", cats: [] }), 3);
+  assert.strictEqual(Core.available({ mode: "mix", cats: ["food", "jaword"] }), 7);
+  var refs = Core.dealRefs({ mode: "mix", count: 10, cats: ["food", "jaword"] }, [], seqRng(1));
+  assert.strictEqual(refs.length, 7);
+  var gids = refs.filter(function (r) { return r.indexOf("d:") === 0; }).map(function (r) { return Core.resolve(r).group.id; });
+  assert.strictEqual(gids.length, 4); assert.strictEqual(new Set(gids).size, 4);
+  assert.ok(refs[0].indexOf("d:") === 0 && refs[1].indexOf("s:") === 0, "交錯：" + refs.join(","));
+  var only = Core.dealRefs({ mode: "diff", count: 10, cats: ["jaword"] }, [], seqRng(2));
+  assert.strictEqual(only.length, 1); assert.strictEqual(Core.resolve(only[0]).group.id, "t_w1");
+});
+test("dealRefs 優先抽未出過的題目", function () {
+  var seen = ["s:t_s_ok", "s:t_s_ng"];
+  var refs = Core.dealRefs({ mode: "size", count: 1, cats: [] }, seen, seqRng(3));
+  assert.deepStrictEqual(refs, ["s:t_s_tested"]);
+  var g1seen = ["d:t_g1_0", "d:t_g1_1"];   // t_g1 還剩 choice4 沒出過
+  var r2 = Core.dealRefs({ mode: "diff", count: 3, cats: ["food"] }, g1seen, seqRng(4));
+  r2.forEach(function (r) { assert.ok(g1seen.indexOf(r) < 0, r); });
+});
+test("newSession：人數限制與初始狀態", function () {
+  assert.throws(function () { Core.newSession({ players: ["一"], mode: "mix", count: 10, cats: ["food"] }, []); });
+  assert.throws(function () { Core.newSession({ players: ["1", "2", "3", "4", "5", "6", "7"], mode: "mix", count: 10, cats: ["food"] }, []); });
+  var s = Core.newSession(OPTS, [], seqRng(5));
+  assert.strictEqual(s.players.length, 3); assert.strictEqual(s.phase, "question"); assert.strictEqual(s.idx, 0);
+  s.refs.forEach(function (r) {
+    if (Core.resolve(r).kind === "choice4") assert.deepStrictEqual(s.optOrder[r].slice().sort(), ["0", "1", "2", "3"]);
+  });
+});
+test("秘密作答：順序輪替、不可插隊、不可重答、全員答完自動揭曉", function () {
+  var s = Core.newSession(OPTS, [], seqRng(6));
+  assert.strictEqual(Core.submitAnswer(s, 0, "a"), false);     // 還在 question
+  assert.ok(Core.startAnswering(s));
+  assert.deepStrictEqual(Core.answerOrder(s), [0, 1, 2]);
+  var ch = Core.choicesFor(s, s.refs[0]);
+  assert.strictEqual(Core.submitAnswer(s, 1, ch[0]), false);   // 不是 1 的回合
+  assert.strictEqual(Core.submitAnswer(s, 0, "zzz"), false);   // 不合法的選項
+  assert.ok(Core.submitAnswer(s, 0, ch[0]));
+  assert.strictEqual(Core.submitAnswer(s, 0, ch[0]), false);   // 不可重答
+  assert.strictEqual(Core.currentAnswerer(s), 1);
+  Core.submitAnswer(s, 1, ch[0]); Core.submitAnswer(s, 2, ch[0]);
+  assert.strictEqual(s.phase, "reveal"); assert.ok(s.last);
+  Core.next(s);
+  assert.strictEqual(s.idx, 1); assert.strictEqual(s.phase, "question");
+  Core.startAnswering(s);
+  assert.deepStrictEqual(Core.answerOrder(s), [1, 2, 0]);
+});
+test("計分：答對 +1、唯一答對 +2、全員答錯", function () {
+  var s = Core.newSession(OPTS, [], seqRng(7));
+  var right = Core.correctChoice(s.refs[0]);
+  var wrong = Core.choicesFor(s, s.refs[0]).filter(function (c) { return c !== right; })[0];
+  Core.startAnswering(s);
+  Core.submitAnswer(s, 0, right); Core.submitAnswer(s, 1, wrong); Core.submitAnswer(s, 2, wrong);
+  assert.deepStrictEqual(s.last.results.map(function (r) { return r.pts; }), [2, 0, 0]);
+  assert.strictEqual(s.last.solo, true); assert.strictEqual(s.players[0].solo, 1);
+  Core.next(s); Core.startAnswering(s);
+  right = Core.correctChoice(s.refs[1]);
+  wrong = Core.choicesFor(s, s.refs[1]).filter(function (c) { return c !== right; })[0];
+  [1, 2, 0].forEach(function (p) { Core.submitAnswer(s, p, p === 0 ? wrong : right); });
+  assert.deepStrictEqual(s.last.results.map(function (r) { return r.pts; }), [0, 1, 1]);
+  Core.next(s); Core.startAnswering(s);
+  right = Core.correctChoice(s.refs[2]);
+  wrong = Core.choicesFor(s, s.refs[2]).filter(function (c) { return c !== right; })[0];
+  [2, 0, 1].forEach(function (p) { Core.submitAnswer(s, p, wrong); });
+  assert.strictEqual(s.last.allWrong, true);
+  assert.deepStrictEqual(s.players.map(function (p) { return p.score; }), [2, 1, 1]);
+});
+test("跑完進結算；standings 同分並列；titles", function () {
+  var s = Core.newSession(OPTS, [], seqRng(8));
+  while (s.phase !== "result") {
+    Core.startAnswering(s);
+    var right = Core.correctChoice(s.refs[s.idx]);
+    var wrong = Core.choicesFor(s, s.refs[s.idx]).filter(function (c) { return c !== right; })[0];
+    Core.answerOrder(s).forEach(function (p) { Core.submitAnswer(s, p, p === 2 ? wrong : right); });
+    Core.next(s);
+  }
+  assert.strictEqual(Core.next(s), false);
+  var st = Core.standings(s);
+  assert.deepStrictEqual(st.map(function (x) { return x.rank; }), [1, 1, 3]);
+  assert.strictEqual(st[2].idx, 2);
+  var ti = Core.titles(s), ruler = ti.filter(function (x) { return x.id === "ruler"; })[0];
+  assert.deepStrictEqual(ruler.players, [0, 1]);
+  assert.ok(!ti.some(function (x) { return x.id === "lone"; }), "沒有人唯一答對時不頒孤高");
+});
+test("normalizeSession：往返、壞資料回 null", function () {
+  var s = Core.newSession(OPTS, [], seqRng(9));
+  Core.startAnswering(s); Core.submitAnswer(s, 0, Core.choicesFor(s, s.refs[0])[0]);
+  var back = Core.normalizeSession(JSON.parse(JSON.stringify(s)));
+  assert.deepStrictEqual(back, JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(Core.normalizeSession(null), null);
+  assert.strictEqual(Core.normalizeSession({ v: 2 }), null);
+  var bad = JSON.parse(JSON.stringify(s)); bad.refs[0] = "d:不存在"; assert.strictEqual(Core.normalizeSession(bad), null);
+  var bad2 = JSON.parse(JSON.stringify(s)); bad2.phase = "reveal"; bad2.last = null; assert.strictEqual(Core.normalizeSession(bad2), null);
+});
+test("mergeSeen：聯集，全題庫都出過就從這局重來", function () {
+  assert.deepStrictEqual(Core.mergeSeen(["s:t_s_ok"], ["s:t_s_ok", "s:t_s_ng"]), ["s:t_s_ok", "s:t_s_ng"]);
+  var all = [];
+  Core.diffGroups().forEach(function (g) { g.questions.forEach(function (q) { all.push("d:" + q.id); }); });
+  Core.sizeList().forEach(function (q) { all.push("s:" + q.id); });
+  assert.deepStrictEqual(Core.mergeSeen(all.slice(1), [all[0]]), [all[0]]);
+});
 
 console.log("passed " + passed);
