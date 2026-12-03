@@ -238,6 +238,13 @@ PROJECTS = [
         "desc_key": "project_yakushi_desc",
         # 使用者指定 2026-11-24：放「付款」分頁
     },
+    {
+        "id": "chie",
+        "href": "chie/index.html",
+        "name_key": "project_chie_name",
+        "desc_key": "project_chie_desc",
+        # 使用者指定 2026-12-02：放新分頁「1.5j」
+    },
 ]
 
 # 首頁的分類標籤（使用者指定 2026-11-13）：一開始不顯示任何遊戲，按下標籤才依此順序列出。
@@ -247,6 +254,7 @@ PROJECT_TABS = [
     {"id": "v1_0", "label": "v1.0", "projects": ("toushou", "saigo", "dejavu", "katana", "gousei", "yellow", "mahou")},
     {"id": "v1_0j", "label": "v1.0j", "projects": ("utau",)},
     {"id": "v1_5", "label": "v1.5", "projects": ("yukimura", "reiwa", "jomon", "starv", "wanren", "jikan", "denshi")},
+    {"id": "v1_5j", "label": "1.5j", "projects": ("chie",)},
     {"id": "v2_0", "label": "v2.0", "projects": ("sennyu", "ennichi")},
     {"id": "test", "label_key": "home_tab_test", "projects": ("izakaya", "yoi", "champ", "tour", "shutter", "nest", "maou", "isle", "phone")},
     # 使用者指定 2026-11-20：11-12 之後新完成的遊戲放「付款」分頁，輸入 nightnight 才顯示（遊戲頁本身也會要求，見 layout.page_shell(paid=True)）

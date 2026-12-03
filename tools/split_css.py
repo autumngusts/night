@@ -58,6 +58,7 @@ GAMES: dict[str, tuple[str, ...]] = {
     "shedan": ("sd-",),
     "inusnow": ("inu-",),
     "yakushi": ("ys-",),
+    "chie": ("ce-",),
     "atelier": ("at-",),
 }
 
