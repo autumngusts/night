@@ -276,3 +276,63 @@
   .dv-plan-view { grid-template-columns: 1fr; }
   .dv-dist-row { grid-template-columns: 6.5rem minmax(0, 1fr) 6.5rem; }
 }
+
+/* ===================== 2026-12-04：UI 美化層（補齊未套樣式的輸入框／按鈕，統一卡片外觀） ===================== */
+.dv-wrap { --dv-surface: #ffffff; --dv-surface-2: #f8f6f2; --dv-shadow: 0 1px 2px rgba(40, 20, 10, 0.06), 0 6px 18px rgba(40, 20, 10, 0.06); --dv-ring: 0 0 0 3px rgba(212, 56, 13, 0.25); accent-color: var(--dv-accent); }
+@media (prefers-color-scheme: dark) {
+  .dv-wrap { --dv-surface: #201d1b; --dv-surface-2: #2a2624; --dv-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.25); --dv-ring: 0 0 0 3px rgba(255, 122, 69, 0.35); }
+}
+/* 標題：夜晚山道的橫幅（柏油＋中央虛線） */
+.dv-wrap > h1 { position: relative; margin: 0 0 1rem; padding: 1.1rem 1.3rem 1.3rem; border-radius: 16px; color: #fff; letter-spacing: 0.06em; overflow: hidden;
+  background: linear-gradient(160deg, #1d1f26 0%, #2b2f3a 55%, #4a2a1c 100%); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+.dv-wrap > h1::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0.45rem; height: 4px;
+  background: repeating-linear-gradient(90deg, #ffb74d 0 26px, transparent 26px 46px); opacity: 0.85; }
+.dv-wrap > h1::before { content: ""; position: absolute; right: -2rem; top: -3rem; width: 12rem; height: 12rem; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 122, 69, 0.35), transparent 65%); }
+/* 步驟列：進度條式 */
+.dv-steps { gap: 0.35rem; }
+.dv-steps li { background: var(--dv-surface); transition: background-color 0.15s, opacity 0.15s; }
+.dv-steps li.dv-on { box-shadow: 0 3px 10px rgba(212, 56, 13, 0.3); }
+.dv-steps li.dv-can { text-decoration: none; border-color: var(--dv-accent); color: var(--dv-accent); }
+.dv-steps li.dv-can:hover { background: var(--dv-accent-soft); }
+/* 面板與卡片 */
+.dv-panel { background: var(--dv-surface); border-color: rgba(127, 127, 127, 0.2); border-radius: 14px; padding: 1.05rem 1.2rem; box-shadow: var(--dv-shadow); }
+.dv-panel > h2:first-child, .dv-panel > h3:first-child { padding-left: 0.6rem; border-left: 4px solid var(--dv-accent); line-height: 1.3; }
+.dv-card, .dv-mode-card, .dv-piece, .dv-carpick, .dv-hl-item { background: var(--dv-surface-2); border-color: rgba(127, 127, 127, 0.22); transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.dv-mode-card { border-radius: 12px; border-top: 3px solid var(--dv-accent); padding: 0.9rem 1rem; }
+.dv-card:hover, .dv-piece:hover, .dv-carpick:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.1); }
+.dv-mode-card:hover { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08); }
+.dv-banner { border-radius: 12px; }
+/* 按鈕 */
+.dv-wrap button { transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s, filter 0.15s; }
+.dv-wrap button:focus-visible, .dv-wrap input:focus-visible, .dv-wrap select:focus-visible, .dv-wrap textarea:focus-visible { outline: none; box-shadow: var(--dv-ring); }
+.dv-primary { border-radius: 8px; background: linear-gradient(180deg, #ef5a1f, var(--dv-accent)); box-shadow: 0 3px 10px rgba(212, 56, 13, 0.3); }
+.dv-primary:hover:not(:disabled) { filter: brightness(1.07); }
+.dv-choice button { border-radius: 8px; }
+.dv-choice button:hover:not(.dv-on):not(:disabled) { border-color: var(--dv-accent); background: var(--dv-accent-soft); }
+.dv-choice button.dv-on { box-shadow: 0 2px 8px rgba(212, 56, 13, 0.28); }
+/* 原本沒有樣式的按鈕（加入、＋玩家、×、增減、去山路畫面…）統一成次要按鈕 */
+.dv-wrap :where(button:not([class]), :not(.dv-choice) > button[class=""], button.dv-net-join-go, button.dv-x, button.dv-step) {
+  padding: 0.38rem 0.8rem; border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 8px; background: var(--dv-surface-2); color: inherit; line-height: 1.3; }
+.dv-wrap :where(button.dv-x, button.dv-step) { min-width: 2.2rem; padding: 0.38rem 0.5rem; }
+.dv-wrap :where(button:not([class]), :not(.dv-choice) > button[class=""], button.dv-net-join-go, button.dv-x, button.dv-step):hover:not(:disabled) { border-color: var(--dv-accent); color: var(--dv-accent); background: var(--dv-accent-soft); }
+.dv-wrap :where(button:not([class]), :not(.dv-choice) > button[class=""], button.dv-net-join-go, button.dv-x, button.dv-step):disabled { opacity: 0.45; }
+/* 輸入框／下拉選單／文字框 */
+.dv-wrap :where(input[type="text"], input[type="number"], input[type="search"], input[type="url"], input:not([type]), select, textarea) {
+  padding: 0.4rem 0.6rem; border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 8px; background: var(--dv-surface); color: inherit; font: inherit; max-width: 100%; }
+.dv-wrap :where(select) { padding-right: 1.8rem; cursor: pointer; }
+.dv-wrap :where(input, select, textarea):hover:not(:disabled) { border-color: var(--dv-accent); }
+.dv-wrap :where(input, select, textarea):disabled { opacity: 0.55; }
+.dv-wrap select option { color: #222; }
+.dv-wrap :where(.dv-mode-card) select { width: 100%; }
+.dv-player-row .dv-swatch { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+/* 比賽畫面 */
+.dv-chase, .dv-hl-cv { box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25); }
+.dv-board li { transition: background-color 0.15s; }
+.dv-board li:hover { background: var(--dv-accent-soft); }
+.dv-results th { background: var(--dv-surface-2); }
+@media (prefers-reduced-motion: reduce) {
+  .dv-wrap button, .dv-card, .dv-piece, .dv-carpick { transition: none; }
+  .dv-card:hover, .dv-piece:hover, .dv-carpick:hover { transform: none; }
+}
+.dv-wrap .dv-ctrl .dv-tvlock { padding: 0.25rem; }

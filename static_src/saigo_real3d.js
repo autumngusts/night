@@ -147,13 +147,13 @@
     var n = card.dogs.length;
     var dogs = card.dogs.map(function (d, i) {
       var m = K.buildDog(T, d.breed, i);
-      var coatM = new T.MeshStandardMaterial({ color: D.GATE_COLORS[i], roughness: 0.8 });
-      var coat = K.mesh(T, new T.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), coatM, true);
-      coat.scale.set(0.34, 0.24, 0.215); coat.position.set(-0.02, 0.0, 0); m.body.add(coat);
-      var numM = new T.MeshStandardMaterial({ map: K.numberTex(T, i, true), transparent: true, roughness: 0.8 });
-      [-1, 1].forEach(function (s2) { var num = new T.Mesh(new T.CircleGeometry(0.1, 16), numM); num.position.set(-0.04, 0.03, 0.217 * s2); if (s2 < 0) num.rotation.y = Math.PI; m.body.add(num); });
-      var muz = K.mesh(T, new T.CylinderGeometry(0.075, 0.06, 0.2, 6, 1, true), new T.MeshStandardMaterial({ color: 0x212121, wireframe: true }));
-      muz.rotation.z = Math.PI / 2; muz.position.set(0.22, -0.03, 0); m.head.add(muz);
+      // 真賽狗的外套：貼合軀幹的背心（閘門顏色＋白底圓形號碼），取代普通背布
+      if (m.cloth) m.cloth.visible = false;
+      m.wrap({ f0: -0.8, f1: 0.74, a0: -2.25, a1: 2.25, pad: 0.022, map: K.blanketTex(T, i, true) });
+      // 口罩：依吻部長度套在嘴上
+      var mz = m.muzzle || { x: 0.22, len: 0.2, r: 0.075 };
+      var muz = K.mesh(T, new T.CylinderGeometry(mz.r * 1.15, mz.r * 0.85, mz.len, 8, 2, true), new T.MeshStandardMaterial({ color: 0x212121, wireframe: true }));
+      muz.rotation.z = Math.PI / 2; muz.position.set(mz.x, -0.03, 0); m.head.add(muz);
       scene.add(m.root);
       var tag = new T.Sprite(new T.SpriteMaterial({ map: K.numberTex(T, i, true), depthTest: false, transparent: true, sizeAttenuation: false }));
       tag.scale.set(0.033, 0.033, 1); tag.renderOrder = 10; scene.add(tag); m.tag = tag;

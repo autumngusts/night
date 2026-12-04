@@ -80,138 +80,570 @@
   }
 
   // ---------------- 狗的模型 ----------------
-  // 模型朝 +X，原點在地面。回傳 { root, parts }，parts 給動畫用
+  // 2026-12-04 改寫成較寫實的程序生成：每個部位都是「斷面沿路徑變化」的管狀網格（tubeGeo），
+  // 深胸、收腰、大腿肌肉、三節關節的腿（肩肘腕／髖膝跗）、有額段的頭與下顎；
+  // 花紋（白腹、斑點、鞍型、面罩、tan points）用頂點色畫，毛流用共用的貼圖（map＋bumpMap）。
+  // 模型朝 +X，原點在地面。回傳 { root, body, head, neck, legs, tail, ... }，給動畫與鏡頭用。
+
+  // 毛型：0 短毛、1 雙層中長毛（頸部毛領）、2 長毛（腿後、尾巴、耳朵飾毛）、3 蓬鬆
+  var COAT = {
+    shiba: 1, akita: 1, husky: 1, malamute: 1, gsd: 1, corgi: 1, kai: 1, hokkaido: 1, shikoku: 1, mix: 1, schnauzer: 1, basenji: 0,
+    golden: 2, border: 2, afghan: 2, saluki: 2, sheltie: 2, aussie: 2, bernese: 2, newfie: 2, stbernard: 2, maltese: 2, shihtzu: 2, yorkie: 2,
+    samoyed: 3, pomeranian: 3, chowchow: 3, poodle: 3, toypoodle: 3
+  };
+
+  function rng(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function hash3(i, j, k, s) { var h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 2147483647) ^ s; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  function sm(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  // 毛流貼圖（灰階、可平鋪）：沿 u 方向的細毛筆觸；同一種毛型共用
+  var furCache = {};
+  function furTex(T, kind) {
+    if (furCache[kind]) return furCache[kind];
+    var N = 256, c = document.createElement("canvas"); c.width = c.height = N;
+    var g = c.getContext("2d"), r = rng(911 + kind * 17);
+    g.fillStyle = "rgb(226,226,226)"; g.fillRect(0, 0, N, N);
+    var count = [1500, 1900, 2300, 2600][kind], len = [5, 9, 15, 9][kind], curl = kind === 3 ? 2.6 : kind === 2 ? 0.5 : 0.3;
+    g.lineCap = "round";
+    for (var i = 0; i < count; i++) {
+      var x = r() * N, y = r() * N, l = len * (0.5 + r()), a = (r() - 0.5) * curl;
+      var v = r() < 0.55 ? Math.floor(178 + r() * 40) : Math.floor(240 + r() * 15);
+      g.strokeStyle = "rgba(" + v + "," + v + "," + v + "," + (0.22 + r() * 0.35).toFixed(2) + ")";
+      g.lineWidth = 0.7 + r() * (kind === 0 ? 0.5 : 1.2);
+      var dx = Math.cos(a) * l, dy = Math.sin(a) * l * (kind === 3 ? 1 : 0.35);
+      for (var ox = -N; ox <= N; ox += N) for (var oy = -N; oy <= N; oy += N) {
+        if (x + ox + Math.max(dx, 0) < -2 || x + ox + Math.min(dx, 0) > N + 2 || y + oy + Math.max(dy, 0) < -2 || y + oy + Math.min(dy, 0) > N + 2) continue;
+        g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + dx, y + oy + dy); g.stroke();
+      }
+    }
+    var tx = new T.CanvasTexture(c);
+    tx.wrapS = tx.wrapT = T.RepeatWrapping;
+    furCache[kind] = tx;
+    return tx;
+  }
+
+  // 關鍵斷面 → 細分斷面：位置用 Catmull-Rom、半徑用 smoothstep
+  // key＝[x, y, top, bot, w]：top/bot＝路徑法線方向（上／下）的半徑，w＝側面（z）的半徑
+  function dense(keys, per) {
+    var out = [], n = keys.length;
+    function k(i) { return keys[clamp(i, 0, n - 1)]; }
+    for (var i = 0; i < n - 1; i++) {
+      for (var s = 0; s < per; s++) {
+        var t = s / per, t2 = t * t, t3 = t2 * t, e = t * t * (3 - 2 * t);
+        var p0 = k(i - 1), p1 = k(i), p2 = k(i + 1), p3 = k(i + 2), q = [];
+        for (var c = 0; c < 2; c++) q.push(0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3));
+        for (c = 2; c < 5; c++) q.push(lerp(p1[c], p2[c], e));
+        out.push(q);
+      }
+    }
+    out.push(keys[n - 1].slice());
+    return out;
+  }
+
+  // 管狀網格：secs＝細分後的斷面（路徑在 XY 平面），opt.paint(u, ca, sa, x, y, z) → [r,g,b]
+  // ca＝cos（+1＝路徑法線的「上」側），sa＝sin（+1＝+Z 側）；opt.a0/a1 只做一部分弧面（背布用）
+  function tubeGeo(T, secs, opt) {
+    opt = opt || {};
+    var M = opt.ring || 14, a0 = opt.a0 === undefined ? 0 : opt.a0, a1 = opt.a1 === undefined ? Math.PI * 2 : opt.a1;
+    var full = opt.a0 === undefined, n = secs.length, pos = [], col = [], uv = [], idx = [];
+    var arc = [0], i, j;
+    for (i = 1; i < n; i++) arc.push(arc[i - 1] + Math.hypot(secs[i][0] - secs[i - 1][0], secs[i][1] - secs[i - 1][1]));
+    var total = arc[n - 1] || 1, uvS = opt.uvScale || 0.16;
+    for (i = 0; i < n; i++) {
+      var pa = secs[Math.max(0, i - 1)], pb = secs[Math.min(n - 1, i + 1)];
+      var tx = pb[0] - pa[0], ty = pb[1] - pa[1], tl = Math.hypot(tx, ty) || 1;
+      tx /= tl; ty /= tl;
+      var nx = -ty, ny = tx, s = secs[i];
+      for (j = 0; j <= M; j++) {
+        var a = a0 + (a1 - a0) * j / M, ca = Math.cos(a), sa = Math.sin(a), r = ca >= 0 ? s[2] : s[3];
+        var x = s[0] + nx * r * ca, y = s[1] + ny * r * ca, z = s[4] * sa;
+        pos.push(x, y, z);
+        if (opt.unitUV) uv.push(arc[i] / total, j / M);
+        else uv.push(arc[i] / uvS, (a / (Math.PI * 2)) * (opt.perim || 0.9) / uvS);
+        var cc = opt.paint ? opt.paint(arc[i] / total, ca, sa, x, y, z) : [1, 1, 1];
+        col.push(cc[0], cc[1], cc[2]);
+      }
+    }
+    for (i = 0; i < n - 1; i++) for (j = 0; j < M; j++) {
+      var p = i * (M + 1) + j, q = p + M + 1;
+      idx.push(p, p + 1, q, p + 1, q + 1, q);
+    }
+    var g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    if (full) {
+      // 接縫兩側的頂點位置相同但 uv 不同：把法線平均，避免背上出現一條線
+      var nm = g.attributes.normal;
+      for (i = 0; i < n; i++) {
+        var p0 = i * (M + 1), p1 = p0 + M;
+        var ax = nm.getX(p0) + nm.getX(p1), ay = nm.getY(p0) + nm.getY(p1), az = nm.getZ(p0) + nm.getZ(p1), al = Math.hypot(ax, ay, az) || 1;
+        nm.setXYZ(p0, ax / al, ay / al, az / al); nm.setXYZ(p1, ax / al, ay / al, az / al);
+      }
+    }
+    return g;
+  }
+
+  // 犬種花紋：回傳 (部位, u, ca, sa, x, y, z) → c2 的比例（0＝主色 c1，1＝副色 c2）
+  function lumOf(c) { return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; }
+  function patternFn(b, C1, C2, bl) {
+    var pat = b.model.pat, diff = lumOf(C2) - lumOf(C1), seed = hashStr(b.id);
+    var p4 = pat !== 4 ? "" : diff > 0.42 ? "light" : diff < -0.15 ? "dark" : "tan";
+    function spot(x, y, z, cell) {
+      var best = 0, ix = Math.floor(x / cell), iy = Math.floor(y / cell), iz = Math.floor(z / cell);
+      for (var a = -1; a <= 1; a++) for (var c = -1; c <= 1; c++) for (var e = -1; e <= 1; e++) {
+        var I = ix + a, J = iy + c, K = iz + e;
+        if (hash3(I, J, K, seed) > 0.62) continue;
+        var cx = (I + hash3(I, J, K, seed + 1)) * cell, cy = (J + hash3(I, J, K, seed + 2)) * cell, cz = (K + hash3(I, J, K, seed + 3)) * cell;
+        var rad = cell * (0.22 + 0.2 * hash3(I, J, K, seed + 4)), d = Math.hypot(x - cx, y - cy, z - cz);
+        best = Math.max(best, sm(rad, rad * 0.7, d));
+      }
+      return best;
+    }
+    return function (part, u, ca, sa, x, y, z) {
+      var xf = x / (0.45 * bl);
+      if (pat === 2) {
+        if (part === "ear") return 0.55;
+        if (part === "paw") return 0;
+        return spot(x + (part === "head" ? 3 : part === "neck" ? 1.5 : 0), y, z, part === "torso" ? 0.085 : 0.06);
+      }
+      if (pat === 1 || p4 === "light") {
+        if (part === "torso") return Math.max(sm(-0.05, -0.5, ca), sm(0.55, 0.85, xf) * sm(0.3, -0.25, ca));
+        if (part === "neck") return sm(0.35, -0.35, ca);
+        if (part === "head") return Math.max(sm(0.06, 0.12, x) * sm(0.75, 0.2, ca), sm(-0.06, 0.02, x) * sm(0.05, -0.45, ca), p4 === "light" ? sm(-0.02, 0.06, x) * sm(0.55, 0.15, ca) : 0);
+        if (part === "jaw" || part === "paw") return 1;
+        if (part === "legF" || part === "legH") return sm(0.3, 0.6, u);
+        if (part === "tail") return Math.max(sm(0.05, -0.45, ca), p4 ? 0 : sm(0.8, 0.95, u));
+        return 0;
+      }
+      if (pat === 3) {
+        if (part === "torso") return sm(0.1, 0.45, ca) * sm(-0.98, -0.65, xf) * sm(0.8, 0.45, xf);
+        if (part === "neck") return sm(0.45, 0.85, ca) * sm(1, 0.3, u);
+        if (part === "tail") return sm(-0.1, 0.4, ca) * sm(0.9, 0.6, u);
+        return 0;
+      }
+      if (p4 === "dark") {
+        if (part === "head") return sm(0.04, 0.11, x);
+        if (part === "jaw" || part === "ear") return 1;
+        return 0;
+      }
+      if (p4 === "tan") {
+        if (part === "head") return Math.max(sm(0.08, 0.13, x) * sm(0.45, 0.0, ca), sm(0.02, 0.07, x) * sm(-0.1, -0.5, ca));
+        if (part === "jaw") return 1;
+        if (part === "torso") return sm(0.7, 0.9, xf) * sm(-0.35, -0.65, ca) * sm(0.02, 0.07, Math.abs(z));
+        if (part === "legF" || part === "legH") return sm(0.55, 0.72, u);
+        if (part === "paw") return 1;
+        return 0;
+      }
+      // 單色：腹側稍淡、背側稍深（毛色的自然漸層）
+      return 0;
+    };
+  }
+
   function buildDog(T, breedId, gate) {
     var b = D.BREED_BY_ID[breedId] || D.BREEDS[0], m = b.model;
-    var S = SIZE_SCALE[b.size];
-    var c1 = mat(T, m.c1), c2 = mat(T, m.c2), dark = mat(T, "#1a1512"), nose = mat(T, "#111");
+    var S = SIZE_SCALE[b.size], coat = COAT[b.id] || 0;
+    var C1 = new T.Color(m.c1), C2 = new T.Color(m.c2);
     var root = new T.Group(), body = new T.Group();
     root.add(body);
     var legLen = 0.5 * m.leg, bodyY = legLen + 0.18, bl = m.body;
     body.position.y = bodyY;
-    var torso = mesh(T, new T.SphereGeometry(1, 12, 8), c1, true); torso.scale.set(0.45 * bl, 0.2, 0.19); body.add(torso);
-    var chest = mesh(T, new T.SphereGeometry(1, 10, 8), m.pat === 1 || m.pat === 4 ? c2 : c1, true); chest.scale.set(0.2, 0.22, 0.2); chest.position.set(0.25 * bl, 0.02, 0); body.add(chest);
-    if (m.pat === 1) { var belly = mesh(T, new T.SphereGeometry(1, 10, 6), c2); belly.scale.set(0.36 * bl, 0.13, 0.15); belly.position.y = -0.08; body.add(belly); }
-    if (m.pat === 3) { var saddle = mesh(T, new T.SphereGeometry(1, 10, 6), c2); saddle.scale.set(0.3 * bl, 0.1, 0.175); saddle.position.set(-0.05 * bl, 0.11, 0); body.add(saddle); }
-    if (m.pat === 2) {
-      var sp = new T.SphereGeometry(0.035, 6, 4);
-      [[0.2, 0.12, 0.12], [-0.1, 0.16, 0.08], [-0.3, 0.1, -0.1], [0.05, 0.05, -0.17], [-0.2, -0.02, 0.17], [0.3, 0.1, -0.12], [-0.38, 0.0, 0.1], [0.12, 0.18, -0.04]].forEach(function (q) {
-        var s2 = mesh(T, sp, c2); s2.position.set(q[0] * bl, q[1], q[2]); body.add(s2);
-      });
+    // 體型：lean＝視線獵犬型（深胸、細腰、長腿），stocky＝短吻短腿的粗壯型
+    var lean = clamp((m.leg - 1) / 0.35, -1, 1), leanP = Math.max(0, lean);
+    var stocky = clamp((0.75 - m.snout) / 0.4, 0, 1) * 0.6 + clamp((0.8 - m.leg) / 0.3, 0, 1) * 0.4;
+    var fl = [0, 0.01, 0.016, 0.034][coat];
+    var wsc = (1 + 0.3 * stocky) * (1 - 0.15 * leanP);
+    var pattern = patternFn(b, C1, C2, bl), r0 = rng(hashStr(b.id) + 5);
+    var shadeSeed = hashStr(b.id) & 0xffff;
+    function paintFor(part, ox, oy) {
+      return function (u, ca, sa, x, y, z) {
+        var w = clamp(pattern(part, u, ca, sa, x + (ox || 0), y + (oy || 0), z), 0, 1);
+        // 毛色的自然深淺：背側略深、腹側略淡，再加一點低頻雜訊
+        var nz = hash3(Math.floor(x * 18), Math.floor(y * 18), Math.floor(z * 18), shadeSeed) - 0.5;
+        var sh = 1 + 0.06 * ca * (ca > 0 ? -1 : -0.6) + nz * 0.05;
+        return [(C1.r + (C2.r - C1.r) * w) * sh, (C1.g + (C2.g - C1.g) * w) * sh, (C1.b + (C2.b - C1.b) * w) * sh];
+      };
     }
-    // 號碼布：背上兩側
-    var bibTex = numberTex(T, gate, false), bibMat = new T.MeshStandardMaterial({ map: bibTex, roughness: 0.9 });
-    [-1, 1].forEach(function (sz) {
-      var bib = new T.Mesh(new T.PlaneGeometry(0.26, 0.16), bibMat);
-      bib.position.set(-0.04 * bl, 0.06, 0.196 * sz); if (sz < 0) bib.rotation.y = Math.PI; body.add(bib);
-    });
-    var strip = mesh(T, new T.BoxGeometry(0.26, 0.02, 0.4), mat(T, D.GATE_COLORS[gate])); strip.position.set(-0.04 * bl, 0.19, 0); body.add(strip);
+    var fur = furTex(T, coat);
+    var furM = new T.MeshStandardMaterial({ vertexColors: true, map: fur, bumpMap: fur, bumpScale: [0.04, 0.08, 0.1, 0.14][coat], roughness: coat === 0 ? 0.6 : 0.88, metalness: 0 });
+    function part(keys, per, name, opt) {
+      opt = opt || {};
+      var g = tubeGeo(T, dense(keys, per), { ring: opt.ring || 14, paint: paintFor(name, opt.ox, opt.oy), perim: opt.perim });
+      return mesh(T, g, furM, true);
+    }
 
-    // 頭
-    var neck = new T.Group(); neck.position.set(0.36 * bl, 0.12, 0); body.add(neck);
-    var head = new T.Group(); head.position.set(0.1, 0.12, 0); neck.add(head);
-    var skull = mesh(T, new T.SphereGeometry(0.15, 10, 8), c1, true); skull.scale.set(1.05, 0.95, 0.9); head.add(skull);
-    var snoutLen = 0.2 * m.snout + 0.03;
-    var snout = mesh(T, new T.BoxGeometry(snoutLen, 0.09, 0.1), m.pat === 4 || m.pat === 1 ? c2 : c1, true); snout.position.set(0.1 + snoutLen / 2, -0.04, 0); head.add(snout);
-    var nz = mesh(T, new T.SphereGeometry(0.028, 6, 4), nose); nz.position.set(0.1 + snoutLen, -0.01, 0); head.add(nz);
-    [-1, 1].forEach(function (sz) {
-      var eye = mesh(T, new T.SphereGeometry(0.021, 6, 4), dark); eye.position.set(0.11, 0.04, 0.065 * sz); head.add(eye);
-      if (m.pat === 4) { var brow = mesh(T, new T.SphereGeometry(0.02, 5, 4), c2); brow.position.set(0.11, 0.08, 0.06 * sz); head.add(brow); }
-      var ear;
-      if (m.ear === "prick" || m.ear === "bat") {
-        var r = m.ear === "bat" ? 0.075 : 0.055, h = m.ear === "bat" ? 0.17 : 0.14;
-        ear = mesh(T, new T.ConeGeometry(r, h, 4), c1, true); ear.position.set(-0.02, 0.15, 0.075 * sz); ear.rotation.x = 0.25 * sz * (m.ear === "bat" ? 2 : 1);
-      } else if (m.ear === "fold") {
-        ear = mesh(T, new T.ConeGeometry(0.05, 0.12, 4), c1, true); ear.position.set(0.0, 0.14, 0.075 * sz); ear.rotation.z = -0.9; ear.rotation.x = 0.3 * sz;
-      } else {
-        ear = mesh(T, new T.BoxGeometry(0.07, 0.17, 0.035), m.pat === 3 ? c2 : c1, true); ear.position.set(-0.02, -0.02, 0.135 * sz); ear.rotation.x = 0.15 * sz;
-      }
-      head.add(ear);
-    });
-    // 腿
-    function leg(x, z) {
-      var hip = new T.Group(); hip.position.set(x, -0.05, z); body.add(hip);
-      var up = mesh(T, new T.CylinderGeometry(0.048, 0.04, legLen / 2, 6), c1, true); up.position.y = -legLen / 4; hip.add(up);
-      var knee = new T.Group(); knee.position.y = -legLen / 2; hip.add(knee);
-      var lo = mesh(T, new T.CylinderGeometry(0.036, 0.032, legLen / 2, 6), m.pat === 1 ? c2 : c1, true); lo.position.y = -legLen / 4; knee.add(lo);
-      var paw = mesh(T, new T.SphereGeometry(0.042, 6, 4), m.pat === 1 ? c2 : c1); paw.position.set(0.02, -legLen / 2, 0); paw.scale.set(1.3, 0.7, 1); knee.add(paw);
-      return { hip: hip, knee: knee };
+    // 軀幹：f＝沿身長的位置（−1 臀〜+1 胸前）
+    var waistBot = 0.13 - 0.065 * leanP + 0.03 * stocky;
+    var TK = [
+      [-1.03, 0.03, 0.02, 0.02, 0.02],
+      [-0.95, 0.035, 0.1, 0.11, 0.11],
+      [-0.74, 0.04, 0.15, 0.15, 0.155],
+      [-0.4, 0.045, 0.142, waistBot, 0.138],
+      [0.06, 0.02, 0.16, 0.19 + 0.045 * leanP, 0.162],
+      [0.46, 0.02, 0.168, 0.205 + 0.035 * leanP, 0.168],
+      [0.8, 0.055, 0.155, 0.175, 0.148],
+      [0.97, 0.085, 0.1, 0.115, 0.1],
+      [1.04, 0.1, 0.02, 0.02, 0.02]
+    ];
+    function torsoKey(k, pad) {
+      var cap = Math.abs(k[0]) > 1;
+      return [k[0] * 0.45 * bl, k[1], k[2] + (cap ? 0 : fl + pad), k[3] + (cap ? 0 : fl + pad), (k[4] + (cap ? 0 : fl)) * wsc + (cap ? 0 : pad)];
     }
-    var legs = [leg(0.28 * bl, 0.1), leg(0.28 * bl, -0.1), leg(-0.3 * bl, 0.1), leg(-0.3 * bl, -0.1)];
-    // 尾巴
-    var tail = new T.Group(); tail.position.set(-0.44 * bl, 0.08, 0); body.add(tail);
-    if (m.tail === "curl") { var tc = mesh(T, new T.TorusGeometry(0.085, 0.035, 5, 10, Math.PI * 1.6), c1, true); tc.position.set(0.04, 0.1, 0); tc.rotation.y = Math.PI / 2; tc.rotation.x = Math.PI / 2; tail.add(tc); }
-    else if (m.tail === "bob") { tail.add(mesh(T, new T.SphereGeometry(0.05, 6, 4), c1)); }
-    else if (m.tail === "plume") { var pl = mesh(T, new T.ConeGeometry(0.07, 0.36, 6), m.pat === 4 ? c2 : c1, true); pl.position.y = 0.17; tail.add(pl); tail.rotation.z = 1.0; }
-    else { var ts = mesh(T, new T.CylinderGeometry(0.018, 0.03, 0.32, 5), c1, true); ts.position.y = 0.16; tail.add(ts); tail.rotation.z = 1.2; }
+    var torso = part(TK.map(function (k) { return torsoKey(k, 0); }), 6, "torso", { ring: 20, perim: 1.0 });
+    body.add(torso);
+    // 軀幹表面的一部分（號碼背布、真賽狗的外套）：f0〜f1、角度 a0〜a1（0＝背）
+    function wrap(o) {
+      var keys = [], n = 22;
+      for (var i = 0; i <= n; i++) {
+        var f = lerp(o.f0, o.f1, i / n), lo = 0;
+        while (lo < TK.length - 2 && TK[lo + 1][0] < f) lo++;
+        var A = TK[lo], B = TK[lo + 1], t = sm(A[0], B[0], f), k = [];
+        for (var c = 0; c < 5; c++) k.push(lerp(A[c], B[c], t));
+        k[0] = f;
+        keys.push(torsoKey(k, o.pad || 0.012));
+      }
+      var g = tubeGeo(T, keys, { ring: 18, a0: o.a0, a1: o.a1, unitUV: true });
+      var mm = new T.MeshStandardMaterial({ map: o.map || null, color: o.color || 0xffffff, roughness: 0.85, side: T.DoubleSide });
+      var w = mesh(T, g, mm, true);
+      body.add(w);
+      return w;
+    }
+    // 號碼背布（兩側都有號碼）
+    var cloth = wrap({ f0: -0.5, f1: 0.38, a0: -1.75, a1: 1.75, map: blanketTex(T, gate, false) });
+
+    // 脖子與頭：neck 是頸根的關節（動畫轉 rotation.z），head 在脖子前端
+    var nk = (1 + 0.25 * leanP - 0.35 * stocky);
+    var neck = new T.Group(); neck.position.set(0.37 * bl, 0.1, 0); body.add(neck);
+    var hx = 0.11 * nk, hy = 0.145 * nk;
+    var ruff = coat === 1 || coat === 3 ? 0.025 + fl : fl;
+    neck.add(part([
+      [-0.13, -0.1, 0.13 + ruff, 0.15 + ruff, (0.12 + ruff) * wsc],
+      [(hx - 0.13) * 0.45 - 0.07, hy * 0.45 - 0.05, 0.088 + ruff * 0.8, 0.1 + ruff, (0.088 + ruff * 0.8) * wsc],
+      [hx - 0.03, hy - 0.03, 0.074 + fl, 0.084 + fl, (0.074 + fl) * wsc],
+      [hx + 0.01, hy + 0.0, 0.03, 0.03, 0.03]
+    ], 5, "neck", { ring: 16 }));
+    var head = new T.Group(); head.position.set(hx, hy, 0); head.scale.setScalar(1.14 + 0.06 * stocky); neck.add(head);
+    var sk = 1 + 0.18 * stocky, sk2 = 1 + 0.35 * stocky, sn = 0.2 * m.snout + 0.03;
+    var my = -0.03 + 0.02 * leanP, hf = fl * 0.6;
+    head.add(part([
+      [-0.14, 0.01, 0.02, 0.02, 0.02],
+      [-0.118, 0.012, 0.078 + hf, 0.068 + hf, 0.074 * sk + hf],
+      [-0.05, 0.016, 0.108 + hf, 0.09 + hf, 0.1 * sk + hf],
+      [0.03, 0.008, 0.1 + hf, 0.088 + hf, 0.1 * sk + hf],
+      [0.085, my * 0.35 + 0.004, 0.074, 0.068, 0.078 * sk],
+      [0.09 + sn * 0.4, my, 0.054, 0.042, 0.058 * sk2],
+      [0.09 + sn * 0.86, my - 0.004, 0.046, 0.034, 0.048 * sk2],
+      [0.1 + sn, my - 0.004, 0.02, 0.018, 0.022 * sk2]
+    ], 5, "head", { ring: 16 }));
+    // 下顎（跑步時張嘴喘氣）
+    var jaw = new T.Group(); jaw.position.set(0.05, my - 0.04, 0); head.add(jaw);
+    jaw.add(part([
+      [-0.02, 0.0, 0.034, 0.036, 0.052 * sk2],
+      [(sn + 0.03) * 0.55, -0.004, 0.027, 0.026, 0.04 * sk2],
+      [sn + 0.03, -0.002, 0.013, 0.012, 0.017 * sk2]
+    ], 5, "jaw", { ring: 12 }));
+    var tongueM = new T.MeshStandardMaterial({ color: 0xd9667a, roughness: 0.45 });
+    var tongue = mesh(T, new T.SphereGeometry(1, 12, 8), tongueM); tongue.scale.set(sn * 0.45 + 0.02, 0.009, 0.028 * sk2); tongue.position.set(sn * 0.5, 0.02, 0); jaw.add(tongue);
+    var noseM = new T.MeshStandardMaterial({ color: 0x141110, roughness: 0.32 });
+    var nose = mesh(T, new T.SphereGeometry(0.026 * sk2, 12, 8), noseM); nose.scale.set(0.8, 0.72, 1.1); nose.position.set(0.097 + sn, my + 0.016, 0); head.add(nose);
+    var eyeM = new T.MeshStandardMaterial({ color: 0x24150c, roughness: 0.12 }), glintM = new T.MeshBasicMaterial({ color: 0xffffff });
+    var ears = [];
+    [-1, 1].forEach(function (sz) {
+      var eye = mesh(T, new T.SphereGeometry(0.017, 10, 8), eyeM); eye.position.set(0.078, 0.034, 0.066 * sk * sz); head.add(eye);
+      var gl = new T.Mesh(new T.SphereGeometry(0.0045, 6, 4), glintM); gl.position.set(0.09, 0.042, 0.075 * sk * sz); head.add(gl);
+      // 耳朵：ear 是耳根的關節（動畫用 rotation），內側另外一片深色
+      var ear = new T.Group(), earBase = { x: 0, z: 0 };
+      var inner = C1.clone().lerp(new T.Color(0xc58f85), 0.55);
+      var innerM = new T.MeshStandardMaterial({ color: inner, roughness: 0.8 });
+      if (m.ear === "prick" || m.ear === "bat") {
+        var bat = m.ear === "bat", er = bat ? 0.066 : 0.05, eh = (bat ? 0.15 : 0.125) + fl;
+        var eg = new T.ConeGeometry(er, eh, 12, 1); eg.translate(0, eh / 2, 0);
+        var em = mesh(T, eg, earMat(), true); em.scale.set(0.42, 1, 1); ear.add(em);
+        var ig = new T.ConeGeometry(er * 0.72, eh * 0.78, 10, 1); ig.translate(0, eh * 0.39, 0);
+        var im = mesh(T, ig, innerM); im.scale.set(0.2, 1, 1); im.position.set(0.012, 0.004, 0); ear.add(im);
+        ear.position.set(-0.04, 0.07, 0.06 * sk * sz);
+        earBase = { x: (bat ? 0.42 : 0.2) * sz, z: -0.12 };
+      } else if (m.ear === "fold") {
+        var fg = new T.ConeGeometry(0.048, 0.1, 10, 1); fg.translate(0, 0.05, 0);
+        var fm = mesh(T, fg, earMat(), true); fm.scale.set(0.35, 1, 1); ear.add(fm);
+        ear.position.set(-0.05, 0.075, 0.06 * sk * sz);
+        // 視線獵犬是往後貼的玫瑰耳，其他是往前折的半立耳
+        earBase = lean > 0.3 ? { x: 0.5 * sz, z: -1.75 } : { x: 0.75 * sz, z: 0.95 };
+      } else {
+        var eL = 0.15 + (coat === 2 ? 0.05 : 0) + 0.02 * stocky, ew = coat === 2 ? 0.012 : 0;
+        ear.add(part([
+          [0, 0.012, 0.025, 0.025, 0.012],
+          [0.004, -eL * 0.3, 0.042 + ew, 0.034 + ew, 0.013 + ew * 0.5],
+          [0.01, -eL * 0.75, 0.04 + ew, 0.034 + ew, 0.012 + ew * 0.5],
+          [0.014, -eL, 0.012, 0.012, 0.008]
+        ], 4, "ear", { ring: 10 }));
+        ear.position.set(-0.035, 0.06, 0.085 * sk * sz);
+        earBase = { x: 0.18 * sz, z: 0.05 };
+      }
+      ear.rotation.x = earBase.x; ear.rotation.z = earBase.z;
+      head.add(ear);
+      ears.push({ g: ear, x: earBase.x, z: earBase.z, type: m.ear, sz: sz });
+    });
+    function earMat() {
+      if (b.model.pat === 4 && lumOf(C2) < lumOf(C1) - 0.15) return new T.MeshStandardMaterial({ color: C2, roughness: 0.85 });
+      if (b.model.pat === 2) return new T.MeshStandardMaterial({ color: C1.clone().lerp(C2, 0.6), roughness: 0.85 });
+      return new T.MeshStandardMaterial({ color: C1, roughness: 0.85 });
+    }
+
+    // 腿：hip（肩／髖）→ knee（肘／膝）→ ankle（腕／跗）→ 腳掌；rest＝站立時的角度，動畫在上面加減
+    var segs = [], pawH = 0.026, th = (1 + 0.35 * stocky) * (1 - 0.12 * leanP);
+    function leg(front, side) {
+      var px = front ? 0.31 * bl : -0.29 * bl, py = front ? -0.01 : 0.035, pz = 0.088 * wsc * side;
+      var H = bodyY + py - pawH;
+      var A = front ? [-0.42, 0.0, 0.2] : [0.5 + 0.15 * leanP, -0.55 - 0.15 * leanP, 0.06];
+      var P = front ? [0.34, 0.5, 0.16] : [0.38, 0.4, 0.22];
+      var vert = P[0] * Math.cos(A[0]) + P[1] * Math.cos(A[1]) + P[2] * Math.cos(A[2]), f = H / vert;
+      var L = [P[0] * f, P[1] * f, P[2] * f];
+      var rest = [A[0], A[1] - A[0], A[2] - A[1]];
+      var name = front ? "legF" : "legH", u0 = [0, P[0], P[0] + P[1]], feath = coat === 2 ? 0.02 : 0;
+      // [前側半徑, 後側半徑, 側面半徑]（前＝路徑法線＝+X）
+      var R = front
+        ? [[0.062, 0.07, 0.056], [0.046, 0.05, 0.042], [0.034, 0.036 + feath, 0.03], [0.029, 0.03 + feath * 0.5, 0.026], [0.024, 0.025, 0.023], [0.022, 0.022, 0.021]]
+        : [[0.07, 0.1, 0.075], [0.056, 0.07, 0.052], [0.03, 0.05 + feath, 0.03], [0.022, 0.03 + feath * 0.5, 0.022], [0.022, 0.024, 0.021], [0.02, 0.021, 0.02]];
+      function seg(i, parent) {
+        var len = L[i], a = R[i * 2], c = R[i * 2 + 1], g = new T.Group(), sc = th + fl * 4;
+        var uA = u0[i] / 1, uB = (u0[i] + P[i]) / 1;
+        g.add(part([
+          [0, a[0] * sc * 0.9, 0.01, 0.01, 0.01],
+          [0, a[0] * sc * 0.3, a[0] * sc, a[1] * sc, a[2] * sc],
+          [0, -len * 0.45, lerp(a[0], c[0], 0.5) * sc, lerp(a[1], c[1], 0.45) * sc, lerp(a[2], c[2], 0.5) * sc],
+          [0, -len, c[0] * sc, c[1] * sc, c[2] * sc],
+          [0, -len - c[0] * sc * 0.8, 0.01, 0.01, 0.01]
+        ], 4, name, { ring: 12, ox: front ? 5 : 7, oy: 0 }));
+        // u（0＝腿根、1＝腳掌）給花紋用：建好後依整條腿的位置重新上色
+        segs.push({ mesh: g.children[0], u0: uA, u1: uB, name: name });
+        parent.add(g);
+        return { g: g, len: len };
+      }
+      var hip = new T.Group(); hip.position.set(px, py, pz); body.add(hip);
+      var s1 = seg(0, hip);
+      var knee = new T.Group(); knee.position.y = -L[0]; hip.add(knee);
+      var s2 = seg(1, knee);
+      var ankle = new T.Group(); ankle.position.y = -L[1]; knee.add(ankle);
+      var s3 = seg(2, ankle);
+      var pawM = mesh(T, new T.SphereGeometry(0.029 * th + fl * 0.6, 12, 8), furM, true);
+      pawM.geometry = recolor(pawM.geometry, "paw");
+      pawM.scale.set(1.3, 0.78, 1.0); pawM.position.set(0.012, -L[2] - 0.002, 0); ankle.add(pawM);
+      hip.rotation.z = rest[0]; knee.rotation.z = rest[1]; ankle.rotation.z = rest[2];
+      return { hip: hip, knee: knee, ankle: ankle, rest: rest, front: front, L: L };
+    }
+    // 球體（腳掌）用頂點色上色
+    function recolor(g, name) {
+      var p = g.attributes.position, cs = [], fn = paintFor(name);
+      for (var i = 0; i < p.count; i++) { var c = fn(1, p.getY(i) > 0 ? 1 : -1, 0, p.getX(i), p.getY(i), p.getZ(i)); cs.push(c[0], c[1], c[2]); }
+      g.setAttribute("color", new T.Float32BufferAttribute(cs, 3));
+      return g;
+    }
+    var legs = [leg(true, 1), leg(true, -1), leg(false, 1), leg(false, -1)];
+    // 腿的花紋 u 要用整條腿的位置：依各段的 u0/u1 重新上色
+    segs.forEach(function (sg) {
+      var g = sg.mesh.geometry, pp = g.attributes.position, cc = g.attributes.color, fn = paintFor(sg.name);
+      var miny = Infinity, maxy = -Infinity, i;
+      for (i = 0; i < pp.count; i++) { miny = Math.min(miny, pp.getY(i)); maxy = Math.max(maxy, pp.getY(i)); }
+      for (i = 0; i < pp.count; i++) {
+        var u = lerp(sg.u0, sg.u1, (maxy - pp.getY(i)) / ((maxy - miny) || 1));
+        var c = fn(u, 0, 0, pp.getX(i) + 5, pp.getY(i), pp.getZ(i));
+        cc.setXYZ(i, c[0], c[1], c[2]);
+      }
+      cc.needsUpdate = true;
+    });
+
+    // 尾巴：tail（左右搖，rotation.y）→ tailP（上下角度，rotation.z）→ 網格
+    var tail = new T.Group(); tail.position.set(-0.45 * bl, 0.085, 0); body.add(tail);
+    var tailP = new T.Group(); tail.add(tailP);
+    var tailRest = 0.45, tm, tf = coat === 2 ? 0.025 : 0;
+    if (m.tail === "curl") {
+      tm = part([
+        [0, -0.01, 0.04 + fl, 0.04 + fl, 0.04 + fl],
+        [-0.035, 0.07, 0.048 + fl * 1.4, 0.048 + fl * 1.4, 0.046 + fl * 1.4],
+        [0.0, 0.14, 0.046 + fl * 1.4, 0.046 + fl * 1.4, 0.044 + fl * 1.4],
+        [0.07, 0.13, 0.036 + fl, 0.036 + fl, 0.034 + fl],
+        [0.1, 0.08, 0.02, 0.02, 0.02],
+        [0.1, 0.06, 0.006, 0.006, 0.006]
+      ], 5, "tail", { ring: 12 });
+      tailRest = 0;
+    } else if (m.tail === "bob") {
+      tm = part([[-0.01, 0, 0.032, 0.032, 0.032], [0.05, 0.012, 0.03 + fl, 0.03 + fl, 0.03 + fl], [0.075, 0.018, 0.006, 0.006, 0.006]], 4, "tail", { ring: 10 });
+      tm.rotation.y = Math.PI; tailRest = -0.45;
+    } else if (m.tail === "plume") {
+      var pL = 0.36 + 0.04 * leanP;
+      tm = part([
+        [-0.01, 0, 0.042, 0.042, 0.04],
+        [pL * 0.3, 0.012, 0.05 + fl + tf * 0.4, 0.058 + fl + tf, 0.048 + fl],
+        [pL * 0.72, 0.04, 0.042 + fl, 0.05 + fl + tf, 0.04 + fl],
+        [pL, 0.07, 0.008, 0.008, 0.008]
+      ], 5, "tail", { ring: 12 });
+      tm.rotation.y = Math.PI; tailRest = b.cold >= 2 ? -0.35 : 0.55;
+    } else {
+      var sL = 0.32 + 0.12 * leanP;
+      tm = part([
+        [-0.01, 0, 0.034, 0.034, 0.032],
+        [sL * 0.35, -0.004, 0.026, 0.028 + tf, 0.025],
+        [sL * 0.75, -0.022, 0.016, 0.018 + tf, 0.015],
+        [sL, -0.04, 0.005, 0.005, 0.005]
+      ], 5, "tail", { ring: 10 });
+      tm.rotation.y = Math.PI; tailRest = 0.55;
+    }
+    tailP.add(tm);
+    tailP.rotation.z = tailRest;
 
     root.scale.setScalar(S);
-    return { root: root, body: body, head: head, neck: neck, legs: legs, tail: tail, S: S, legLen: legLen, bodyY: bodyY, phase: gate * 1.3 };
+    return {
+      root: root, body: body, head: head, neck: neck, jaw: jaw, ears: ears, legs: legs, tail: tail, tailP: tailP, tailRest: tailRest,
+      S: S, legLen: legLen, bodyY: bodyY, headY0: hy, phase: gate * 1.3, wrap: wrap, cloth: cloth,
+      muzzle: { x: 0.08 + sn * 0.55, len: sn + 0.07, r: 0.062 * sk2 }
+    };
   }
 
-  // 動畫：st＝{ v, mode }，span＝目前動作區段 { t0, t1, ev }，extra＝{ jumpH, climbPitch }
+  // 背布貼圖：閘門顏色＋兩側的號碼（round＝白底圓形號碼，給真賽狗的外套）
+  function blanketTex(T, gate, round) {
+    var W = 256, H = 128, c = document.createElement("canvas"); c.width = W; c.height = H;
+    var g = c.getContext("2d");
+    g.fillStyle = D.GATE_COLORS[gate]; g.fillRect(0, 0, W, H);
+    // 布邊
+    g.fillStyle = "rgba(255,255,255,0.85)"; g.fillRect(0, 0, W, 5); g.fillRect(0, H - 5, W, 5); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);
+    g.fillStyle = "rgba(0,0,0,0.12)"; g.fillRect(0, H / 2 - 2, W, 4);
+    // 貼圖的 v 沿著身體繞一圈：+Z 側在上半部、−Z 側在下半部，兩邊的文字方向不同
+    [[0.21, 1, -1], [0.79, -1, 1]].forEach(function (q) {
+      g.save();
+      g.translate(W / 2, q[0] * H);
+      g.scale(q[1], q[2]);
+      if (round) { g.fillStyle = "#fff"; g.beginPath(); g.arc(0, 0, 25, 0, Math.PI * 2); g.fill(); g.fillStyle = "#111"; }
+      else { g.fillStyle = D.GATE_TEXT[gate]; }
+      g.font = "bold 40px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(String(gate + 1), 0, 2);
+      g.restore();
+    });
+    var tx = new T.CanvasTexture(c);
+    tx.anisotropy = 4;
+    return tx;
+  }
+
+  // 動畫：v＝速度、mode＝動作、sp＝目前動作區段 { p（0〜1）, ev }
+  // 跑步：快時是旋轉襲步（rotary gallop，四腳錯開＋騰空），慢時是快步（trot，對角腳同步）
+  var GALLOP_OFF = [0.6, 0.5, 0.0, 0.12], TROT_OFF = [0.0, 0.5, 0.5, 0.0];
+  function frac(x) { return x - Math.floor(x); }
   function animateDog(d, v, mode, sp, t, dt) {
     var body = d.body, legs = d.legs;
     var stride = 1.5 * d.S;
     d.phase += (v / Math.max(0.4, stride)) * Math.PI * 2 * dt * 0.5;
-    var ph = d.phase, amp = 0.7 * clamp(v / 6, 0.15, 1);
-    var y = d.bodyY, pitch = 0, headPitch = 0, headY = 0.12, roll = 0;
-    var swing = [Math.sin(ph), Math.sin(ph + 0.5), Math.sin(ph + Math.PI), Math.sin(ph + Math.PI + 0.5)];
-    var knees = [0, 0, 0, 0], hips = [0, 0, 0, 0], k;
-    for (k = 0; k < 4; k++) { hips[k] = swing[k] * amp * (k < 2 ? -1 : 1); knees[k] = (k < 2 ? 1 : -1) * Math.max(0, Math.sin(ph + k * 0.5 + (k < 2 ? 0.8 : Math.PI + 0.8))) * amp * 1.1; }
-    y += Math.abs(Math.sin(ph)) * 0.05 * clamp(v / 6, 0, 1);
-    pitch = Math.sin(ph * 2) * 0.06 * clamp(v / 6, 0, 1);
-    if (v < 0.3 && mode === M.run) { for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; } }
+    var ph = d.phase, cyc = frac(ph / (Math.PI * 2)), sp6 = clamp(v / 6, 0, 1);
+    var gal = sm(2.6, 4.6, v), amp = clamp(v / 5, 0.15, 1);
+    var y = d.bodyY, pitch = 0, headPitch = 0, headY = 0, roll = 0, jawOpen = 0;
+    var hips = [0, 0, 0, 0], knees = [0, 0, 0, 0], ankles = [0, 0, 0, 0], k;
+    var duty = lerp(0.5, 0.36, gal);
+    for (k = 0; k < 4; k++) {
+      var front = k < 2, q = frac(cyc + lerp(TROT_OFF[k], GALLOP_OFF[k], gal));
+      var A = (front ? 0.55 : 0.5) * lerp(0.75, 1.25, gal) * amp;
+      if (q < duty) {
+        // 著地：腳從前往後推
+        var s = q / duty;
+        hips[k] = A * (1 - 2 * s);
+        if (!front) ankles[k] = -0.25 * Math.sin(Math.PI * s) * amp;
+        else ankles[k] = 0.15 * Math.sin(Math.PI * s) * amp;
+      } else {
+        // 擺盪：收腳往前送
+        var s2 = (q - duty) / (1 - duty), e = s2 * s2 * (3 - 2 * s2), fold = Math.sin(Math.PI * s2);
+        hips[k] = -A + 2 * A * e;
+        if (front) { knees[k] = 0.45 * fold * amp; ankles[k] = -1.5 * fold * amp; }
+        else { knees[k] = -0.55 * fold * amp; ankles[k] = 0.6 * fold * amp; }
+      }
+    }
+    // 襲步：背部伸縮（俯仰）、騰空的上下；快步：小幅上下
+    y += (Math.abs(Math.sin(ph)) * 0.04 * (1 - gal) + (0.5 + 0.5 * Math.sin(ph * 2 - 1.2)) * 0.06 * gal) * sp6;
+    pitch = (Math.sin(ph + 0.6) * 0.09 * gal + Math.sin(ph * 2) * 0.03 * (1 - gal)) * sp6;
+    headPitch = -Math.sin(ph + 0.6) * 0.07 * gal * sp6 - 0.12 * gal * sp6;
+    jawOpen = sm(3.5, 7, v) * (0.22 + 0.05 * Math.sin(t * 11));
+    if (v < 0.3 && mode === M.run) { for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; ankles[k] = 0; } jawOpen = 0.12 + 0.05 * Math.sin(t * 9); }
     if (mode === M.wade) {
       // 涉水：抬高腳步
-      for (k = 0; k < 4; k++) { hips[k] *= 0.8; knees[k] = (k < 2 ? 1 : -1) * (0.6 + Math.max(0, Math.sin(ph + k)) * 0.9); }
+      for (k = 0; k < 4; k++) { hips[k] *= 0.8; knees[k] = (k < 2 ? 0.6 : -0.6) * (0.5 + Math.max(0, Math.sin(ph + k)) * 0.8); ankles[k] = (k < 2 ? -0.8 : 0.6) * Math.max(0, Math.sin(ph + k)); }
       y += 0.04;
     } else if (mode === M.jump || mode === M.dive) {
-      for (k = 0; k < 4; k++) { hips[k] = k < 2 ? -0.9 : 0.9; knees[k] = k < 2 ? 0.3 : -0.3; }
-      pitch = sp ? (0.5 - sp.p) * 0.5 : 0;
+      // 跳躍：前腳收起、後腳往後伸直
+      hips = [0.75, 0.65, -0.7, -0.75]; knees = [0.5, 0.5, 0.25, 0.25]; ankles = [-1.5, -1.4, 0.2, 0.2];
+      pitch = sp ? (0.5 - sp.p) * 0.6 : 0; headPitch = -0.1; jawOpen = 0.05;
     } else if (mode === M.crawl) {
-      y = d.bodyY * 0.62; for (k = 0; k < 4; k++) { hips[k] *= 0.6; knees[k] = (k < 2 ? 1 : -1) * 0.9; }
-      headY = 0.06; headPitch = -0.15;
+      y = d.bodyY * 0.62; for (k = 0; k < 4; k++) { hips[k] *= 0.6; knees[k] = (k < 2 ? 1 : -1) * 0.9; ankles[k] = (k < 2 ? -0.6 : 0.6); }
+      headY = -0.06; headPitch = -0.2;
     } else if (mode === M.swim) {
-      y = ((d.wt || WATER_TOP) - 0.06) / d.S; for (k = 0; k < 4; k++) hips[k] = Math.sin(ph * 1.6 + k * 1.5) * 0.7;
-      headPitch = 0.35; pitch = -0.1;
+      // 狗爬式：前腳划水、後腳踢水
+      y = ((d.wt || WATER_TOP) - 0.06) / d.S;
+      for (k = 0; k < 4; k++) { hips[k] = Math.sin(ph * 1.6 + k * 1.5) * 0.7; knees[k] = (k < 2 ? 0.5 : -0.4) * (0.5 + 0.5 * Math.sin(ph * 1.6 + k * 1.5 + 1)); ankles[k] = k < 2 ? -0.6 : 0.3; }
+      headPitch = 0.45; pitch = -0.1; jawOpen = 0.04;
     } else if (mode === M.catch) {
-      for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; }
+      for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; ankles[k] = 0; }
       var p = sp ? sp.p : 0;
       headPitch = 0.4 + 0.4 * Math.sin(Math.PI * p);
-      if (sp && sp.ev !== "catchMiss" && p > 0.55 && p < 0.85) y += Math.sin((p - 0.55) / 0.3 * Math.PI) * 0.35;
+      jawOpen = p > 0.4 && p < 0.75 ? 0.35 : 0.05;
+      if (sp && sp.ev !== "catchMiss" && p > 0.55 && p < 0.85) {
+        var jp = Math.sin((p - 0.55) / 0.3 * Math.PI);
+        y += jp * 0.35; hips = [0.6 * jp, 0.6 * jp, -0.5 * jp, -0.5 * jp]; ankles = [-1.0 * jp, -1.0 * jp, 0.2, 0.2];
+      }
     } else if (mode === M.eat) {
-      for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; }
-      headPitch = -1.0; headY = 0.0; pitch = -0.12;
+      for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; ankles[k] = 0; }
+      hips[0] = hips[1] = 0.15; knees[0] = knees[1] = -0.1;
+      headPitch = -1.05; headY = -0.02; pitch = -0.12; jawOpen = 0.12 + 0.1 * Math.max(0, Math.sin(t * 14));
     } else if (mode === M.sit) {
-      hips = [0.1, 0.1, -1.1, -1.1]; knees = [0, 0, 2.1, 2.1];
-      pitch = 0.5; y = d.bodyY * 0.72; headPitch = 0.25;
+      // 坐下：後腳折起、前腳撐直、身體抬起
+      hips = [-0.45, -0.45, 1.15, 1.15]; knees = [0.1, 0.1, -1.35, -1.35]; ankles = [0, 0, 1.35, 1.35];
+      pitch = 0.62; y = d.bodyY * 0.66; headPitch = -0.3; jawOpen = 0.15 + 0.05 * Math.sin(t * 8);
     } else if (mode === M.stun) {
       roll = Math.sin(t * 18) * 0.15; pitch = -0.15;
+      for (k = 0; k < 4; k++) { hips[k] = (k < 2 ? 0.2 : -0.2); knees[k] = 0; ankles[k] = 0; }
     } else if (mode === M.mud) {
-      for (k = 0; k < 4; k++) knees[k] *= 1.4;
+      for (k = 0; k < 4; k++) { knees[k] *= 1.4; ankles[k] *= 1.3; }
     } else if (mode === M.wait) {
       // 停下來觀望：四腳站好、左右張望
-      for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; }
-      headPitch = 0.15; roll = Math.sin(t * 2.4) * 0.05;
+      for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; ankles[k] = 0; }
+      headPitch = 0.15; roll = Math.sin(t * 2.4) * 0.05; jawOpen = 0.1 + 0.05 * Math.sin(t * 9);
     } else if (mode === M.ride) {
       // 站在板子上：腳張開微蹲、身體左右平衡
-      hips = [-0.25, -0.25, 0.3, 0.3]; knees = [0.35, 0.35, -0.45, -0.45];
+      hips = [-0.25, -0.25, 0.3, 0.3]; knees = [0.35, 0.35, -0.45, -0.45]; ankles = [0, 0, 0.2, 0.2];
       y = d.bodyY * 0.9; roll = Math.sin(t * 3.1 + d.phase) * 0.12; headPitch = 0.1;
     } else if (mode === M.slide) {
       // 溜滑梯：前腳伸直、後腳收起
-      hips = [-0.7, -0.7, 1.0, 1.0]; knees = [0.2, 0.2, 1.4, 1.4];
-      y = d.bodyY * 0.78; headPitch = 0.2;
+      hips = [0.7, 0.7, 0.9, 0.9]; knees = [-0.2, -0.2, -1.2, -1.2]; ankles = [0, 0, 1.2, 1.2];
+      y = d.bodyY * 0.72; headPitch = 0.2; jawOpen = 0.2;
     } else if (mode === M.fin) {
       // 衝過終點後慢慢停下
     }
-    for (k = 0; k < 4; k++) { legs[k].hip.rotation.z = hips[k]; legs[k].knee.rotation.z = knees[k]; }
+    for (k = 0; k < 4; k++) {
+      var lg = legs[k];
+      lg.hip.rotation.z = lg.rest[0] + hips[k]; lg.knee.rotation.z = lg.rest[1] + knees[k]; lg.ankle.rotation.z = lg.rest[2] + ankles[k];
+    }
     body.position.y = y;
     body.rotation.z = pitch;
     body.rotation.x = roll;
     d.neck.rotation.z = headPitch;
-    d.head.position.y = headY;
-    d.tail.rotation.x = Math.sin(t * 9 + d.phase) * 0.35;
+    d.head.position.y = d.headY0 + headY;
+    if (d.jaw) d.jaw.rotation.z = -jawOpen;
+    // 尾巴：慢時搖、快時往後伸直
+    var wag = (1 - gal * 0.7) * 0.45;
+    d.tail.rotation.y = Math.sin(t * (9 - 3 * gal) + d.phase * 0.3) * wag;
+    if (d.tailP) d.tailP.rotation.z = d.tailRest + (d.tailRest > 0 ? -0.3 * gal * sp6 : 0.15 * gal * sp6) + Math.sin(ph * 2) * 0.06 * gal;
+    // 耳朵：跑步時隨步伐擺動、立耳往後貼
+    if (d.ears) d.ears.forEach(function (e) {
+      if (e.type === "floppy") { e.g.rotation.z = e.z + Math.sin(ph * 2 + 0.8) * 0.35 * gal * sp6 + 0.3 * gal * sp6; e.g.rotation.x = e.x + Math.sin(ph * 2) * 0.12 * sp6 * e.sz; }
+      else { e.g.rotation.z = e.z - 0.35 * gal * sp6; e.g.rotation.x = e.x + 0.1 * gal * sp6 * e.sz; }
+    });
   }
 
   // ---------------- 場景 ----------------
@@ -957,12 +1389,13 @@
   // opts：{ quality: "high" | "low" }
   // 真賽狗的裝備：枠色背心（兩側號碼）＋口罩（和 saigo_real3d.js 的橢圓跑道版相同）
   function dressRacer(T, m, i) {
-    var coat = mesh(T, new T.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), new T.MeshStandardMaterial({ color: D.GATE_COLORS[i], roughness: 0.8 }), true);
-    coat.scale.set(0.34, 0.24, 0.215); coat.position.set(-0.02, 0.0, 0); m.body.add(coat);
-    var numM = new T.MeshStandardMaterial({ map: numberTex(T, i, true), transparent: true, roughness: 0.8 });
-    [-1, 1].forEach(function (s2) { var num = new T.Mesh(new T.CircleGeometry(0.1, 16), numM); num.position.set(-0.04, 0.03, 0.217 * s2); if (s2 < 0) num.rotation.y = Math.PI; m.body.add(num); });
-    var muz = mesh(T, new T.CylinderGeometry(0.075, 0.06, 0.2, 6, 1, true), new T.MeshStandardMaterial({ color: 0x212121, wireframe: true }));
-    muz.rotation.z = Math.PI / 2; muz.position.set(0.22, -0.03, 0); m.head.add(muz);
+    // 真賽狗的外套：貼合軀幹的背心（閘門顏色＋白底圓形號碼），取代普通背布
+    if (m.cloth) m.cloth.visible = false;
+    m.wrap({ f0: -0.8, f1: 0.74, a0: -2.25, a1: 2.25, pad: 0.022, map: blanketTex(T, i, true) });
+    // 口罩：依吻部長度套在嘴上
+    var mz = m.muzzle || { x: 0.22, len: 0.2, r: 0.075 };
+    var muz = mesh(T, new T.CylinderGeometry(mz.r * 1.15, mz.r * 0.85, mz.len, 8, 2, true), new T.MeshStandardMaterial({ color: 0x212121, wireframe: true }));
+    muz.rotation.z = Math.PI / 2; muz.position.set(mz.x, -0.03, 0); m.head.add(muz);
   }
 
   function create(container, card, result, opts) {
@@ -1481,6 +1914,6 @@
   window.PriTestSaigo3D = {
     available: available, load: load, create: create, preview: preview, sizeScale: sizeScale,
     // 真賽狗的畫面（saigo_real3d.js）共用的建模工具
-    kit: { mat: mat, mesh: mesh, numberTex: numberTex, buildDog: buildDog, animateDog: animateDog, weatherLook: weatherLook, person: person, instanced: instanced, skillFx: skillFx, skillFxEvents: skillFxEvents }
+    kit: { mat: mat, mesh: mesh, numberTex: numberTex, blanketTex: blanketTex, buildDog: buildDog, animateDog: animateDog, weatherLook: weatherLook, person: person, instanced: instanced, skillFx: skillFx, skillFxEvents: skillFxEvents }
   };
 })();

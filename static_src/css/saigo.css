@@ -46,7 +46,7 @@
 .sg-x { border: 0; background: none; color: var(--sg-bad); font-weight: bold; padding: 0 0.4rem; }
 .sg-input { padding: 0.35rem 0.5rem; border: 1px solid var(--sg-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; max-width: 100%; }
 .sg-input option { color: #222; }
-.sg-stake { width: 7rem; }
+input.sg-stake { width: 7rem; }
 .sg-url { width: 100%; font-size: 0.85em; }
 .sg-seg { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.3rem 0; }
 .sg-seg-btn { padding: 0.35rem 0.8rem; border: 1px solid var(--sg-line); border-radius: 999px; background: transparent; color: inherit; }
@@ -359,3 +359,57 @@
 .sg-ln-code { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 0.8em; word-break: break-all; resize: vertical; }
 .sg-ln-input { flex: 1 1 240px; min-width: 0; font-family: monospace; }
 .sg-ln-borrowed { border-style: dashed; }
+
+/* ===================== 2026-12-04：UI 美化層（只改外觀，不動版面邏輯） ===================== */
+.sg-wrap { --sg-surface: #ffffff; --sg-surface-2: #f7f9f4; --sg-shadow: 0 1px 2px rgba(20, 40, 20, 0.06), 0 6px 18px rgba(20, 40, 20, 0.06); --sg-ring: 0 0 0 3px rgba(46, 125, 50, 0.28); }
+@media (prefers-color-scheme: dark) {
+  .sg-wrap { --sg-surface: #1c221d; --sg-surface-2: #222a23; --sg-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.25); --sg-ring: 0 0 0 3px rgba(102, 187, 106, 0.35); }
+}
+/* 頁首：草地賽道風格的橫幅 */
+.sg-top { padding: 0.9rem 1.1rem; border-radius: 16px; color: #fff; margin-bottom: 1rem;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 28px, transparent 28px 56px), linear-gradient(135deg, #1b5e20 0%, #2e7d32 55%, #558b2f 100%);
+  box-shadow: 0 8px 22px rgba(27, 94, 32, 0.28); }
+.sg-top .sg-title { font-size: 1.65em; letter-spacing: 0.04em; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.18); }
+.sg-top .sg-title::before { content: "🐕 "; }
+.sg-top .sg-wallet { padding: 0.2rem 0.75rem; border-radius: 999px; background: rgba(0, 0, 0, 0.22); }
+.sg-top .sg-wallet b { color: #ffe082; }
+.sg-top .sg-link { color: #fff; }
+.sg-top .sg-roomtag { background: rgba(255, 255, 255, 0.2); }
+/* 面板：卡片＋標題左側色條 */
+.sg-panel { background: var(--sg-surface); border-color: rgba(127, 127, 127, 0.2); border-radius: 14px; padding: 1rem 1.15rem; box-shadow: var(--sg-shadow); }
+.sg-panel > h2:first-child { display: flex; align-items: center; gap: 0.4rem; padding-left: 0.6rem; border-left: 4px solid var(--sg-accent); line-height: 1.3; }
+.sg-panel h3 { font-size: 0.92em; letter-spacing: 0.03em; opacity: 0.85; }
+.sg-hint { border-left: 4px solid var(--sg-accent); }
+/* 按鈕 */
+.sg-wrap button { transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.15s, filter 0.15s; }
+.sg-wrap button:focus-visible, .sg-input:focus-visible { outline: none; box-shadow: var(--sg-ring); }
+.sg-big { background: var(--sg-surface-2); font-weight: 600; border-color: rgba(127, 127, 127, 0.25); }
+.sg-big:hover:not(:disabled) { border-color: var(--sg-accent); transform: translateY(-2px); box-shadow: 0 6px 14px rgba(46, 125, 50, 0.16); }
+.sg-btn:hover:not(:disabled) { border-color: var(--sg-accent); }
+.sg-primary, .sg-big.sg-primary { background: linear-gradient(180deg, #43a047, #2e7d32); border-color: #2e7d32; color: #fff; box-shadow: 0 3px 10px rgba(46, 125, 50, 0.3); }
+.sg-primary:hover:not(:disabled) { background: linear-gradient(180deg, #4caf50, #2e7d32); }
+.sg-seg-btn:hover:not(.sg-on):not(:disabled) { border-color: var(--sg-accent); background: var(--sg-accent-soft); }
+.sg-seg-btn.sg-on { box-shadow: 0 2px 6px rgba(46, 125, 50, 0.3); }
+.sg-input { border-color: rgba(127, 127, 127, 0.4); background: var(--sg-surface); padding: 0.4rem 0.6rem; border-radius: 8px; }
+.sg-input:hover { border-color: var(--sg-accent); }
+/* 犬種／狗卡片 */
+.sg-breed, .sg-dog-card, .sg-pick, .sg-pool-item, .sg-entry-chk { background: var(--sg-surface-2); }
+.sg-breed:hover, .sg-dog-card:hover, .sg-pick:hover, .sg-pool-item:hover { border-color: var(--sg-accent); }
+.sg-preview { box-shadow: inset 0 -30px 40px rgba(76, 140, 60, 0.18); }
+/* 表格 */
+.sg-table th { background: var(--sg-surface-2); font-weight: 600; letter-spacing: 0.02em; }
+.sg-table tbody tr:hover td { background: var(--sg-accent-soft); }
+.sg-gate { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); border-radius: 5px; }
+/* 比賽畫面 */
+.sg-stage { border-radius: 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22); }
+.sg-hud-info, .sg-rank, .sg-ticker div { backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.sg-rank { border-radius: 10px; }
+.sg-hud-map { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.sg-cams { padding: 0.4rem 0.5rem; border-radius: 10px; background: var(--sg-surface-2); }
+/* 重賞賽程 */
+.sg-stakes { padding-left: 1.8rem; }
+li.sg-stake { background: var(--sg-surface-2); }
+@media (prefers-reduced-motion: reduce) {
+  .sg-wrap button { transition: none; }
+  .sg-big:hover:not(:disabled) { transform: none; }
+}
