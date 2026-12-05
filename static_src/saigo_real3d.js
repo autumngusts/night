@@ -146,14 +146,14 @@
     // 狗：背心（枠色＋號碼）與口罩
     var n = card.dogs.length;
     var dogs = card.dogs.map(function (d, i) {
-      var m = K.buildDog(T, d.breed, i);
+      var m = K.buildDog(T, d.breed, i, !hi);
       // 真賽狗的外套：貼合軀幹的背心（閘門顏色＋白底圓形號碼），取代普通背布
       if (m.cloth) m.cloth.visible = false;
       m.wrap({ f0: -0.8, f1: 0.74, a0: -2.25, a1: 2.25, pad: 0.022, map: K.blanketTex(T, i, true) });
       // 口罩：依吻部長度套在嘴上
       var mz = m.muzzle || { x: 0.22, len: 0.2, r: 0.075 };
       var muz = K.mesh(T, new T.CylinderGeometry(mz.r * 1.15, mz.r * 0.85, mz.len, 8, 2, true), new T.MeshStandardMaterial({ color: 0x212121, wireframe: true }));
-      muz.rotation.z = Math.PI / 2; muz.position.set(mz.x, -0.03, 0); m.head.add(muz);
+      muz.rotation.z = Math.PI / 2; muz.position.set(mz.x, -0.03, 0); (m.skull || m.head).add(muz);
       scene.add(m.root);
       var tag = new T.Sprite(new T.SpriteMaterial({ map: K.numberTex(T, i, true), depthTest: false, transparent: true, sizeAttenuation: false }));
       tag.scale.set(0.033, 0.033, 1); tag.renderOrder = 10; scene.add(tag); m.tag = tag;
@@ -306,8 +306,9 @@
       dispose: function () {
         window.removeEventListener("resize", resize);
         scene.traverse(function (o) {
-          if (o.geometry) o.geometry.dispose();
-          if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); }); }
+          // 犬種ごとにキャッシュした皮膚の形・素材・毛並み（userData.shared）は次のレースでも使うので破棄しない
+          if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+          if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (m.userData.shared) return; if (m.map && !m.map.userData.shared) m.map.dispose(); m.dispose(); }); }
         });
         renderer.dispose();
         if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);

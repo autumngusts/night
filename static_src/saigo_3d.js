@@ -92,6 +92,8 @@
     samoyed: 3, pomeranian: 3, chowchow: 3, poodle: 3, toypoodle: 3
   };
 
+  // three r149 的 bump 比 RMD（three 0.186）強約 10 倍，數值共用 RMD 的再乘上這個係數
+  var BUMP = 0.1, SKIN_BUMP = 0.025;   // 皮膚是三平面投影、用螢幕上的微分算 bump，r149 下要更弱
   function rng(seed) {
     var a = seed >>> 0;
     return function () {
@@ -128,6 +130,7 @@
     }
     var tx = new T.CanvasTexture(c);
     tx.wrapS = tx.wrapT = T.RepeatWrapping;
+    tx.userData.shared = true;
     furCache[kind] = tx;
     return tx;
   }
@@ -139,10 +142,11 @@
     function k(i) { return keys[clamp(i, 0, n - 1)]; }
     for (var i = 0; i < n - 1; i++) {
       for (var s = 0; s < per; s++) {
-        var t = s / per, t2 = t * t, t3 = t2 * t, e = t * t * (3 - 2 * t);
+        var t = s / per, t2 = t * t, t3 = t2 * t;
         var p0 = k(i - 1), p1 = k(i), p2 = k(i + 1), p3 = k(i + 2), q = [];
         for (var c = 0; c < 2; c++) q.push(0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3));
-        for (c = 2; c < 5; c++) q.push(lerp(p1[c], p2[c], e));
+        // 半徑も Catmull-Rom（smoothstep だと各キーで傾きが 0 になり、表面にキーごとの段の輪が出る）
+        for (c = 2; c < 5; c++) q.push(crR(p0[c], p1[c], p2[c], p3[c], t));
         out.push(q);
       }
     }
@@ -150,11 +154,76 @@
     return out;
   }
 
+  // 小さな部品（指・爪）を 1 つの網格に：{ g, s（拡大）, p（位置）, r（z 回転）, c（色） }
+  function mergeParts(T, parts) {
+    var pos = [], nrm = [], col = [], uvs = [], idx = [], m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler();
+    parts.forEach(function (o) {
+      var g = o.g;
+      m4.compose(new T.Vector3(o.p[0], o.p[1], o.p[2]), q.setFromEuler(e.set(0, 0, o.r || 0)), new T.Vector3(o.s[0], o.s[1], o.s[2]));
+      g.applyMatrix4(m4);
+      var base = pos.length / 3, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+      for (var i = 0; i < P.count; i++) { pos.push(P.getX(i), P.getY(i), P.getZ(i)); nrm.push(N.getX(i), N.getY(i), N.getZ(i)); col.push(o.c[0], o.c[1], o.c[2]); uvs.push(U ? U.getX(i) : 0, U ? U.getY(i) * 0.5 : 0); }
+      var I = g.index; for (var j = 0; j < I.count; j++) idx.push(base + I.getX(j));
+      g.dispose();
+    });
+    var out = new T.BufferGeometry();
+    out.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    out.setAttribute("normal", new T.Float32BufferAttribute(nrm, 3));
+    out.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+    out.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
+    out.setIndex(idx);
+    return out;
+  }
+
+  // 耳の殻：根元（u=0）から先（u=1）へ、幅は z、薄い方向は x（+x＝耳の内側）。中央が後ろに凹む（cup）。
+  // 表と裏の 2 枚は縁（v=±1）で厚さ 0 になって閉じる。shape "flap" は垂れ耳（中ほどが広く先が丸い）。
+  // inner=true なら内側だけの一回り小さい面（内耳の色）を返す。
+  function earShell(T, w, h, cup, th, shape, inner) {
+    var NU = 16, NV = 12, pos = [], uv = [], idx = [];
+    function hw(u) {
+      if (shape === "flap") return w * (0.55 + 0.45 * Math.sin(Math.min(1, u / 0.6) * Math.PI / 2)) * (u > 0.72 ? Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.72) / 0.28, 2))) : 1) + 0.002;
+      if (shape === "fold") return w * Math.pow(Math.max(0, 1 - u * 0.9), 0.55) + 0.003;
+      return w * Math.pow(Math.max(0, 1 - u * 0.97), 0.78) * (1 - 0.15 * u * u) + 0.0015;
+    }
+    function pt(u, v, side) {
+      var hwu = hw(u), t = th * (1 - 0.55 * u) * Math.sqrt(Math.max(0, 1 - v * v));
+      var xm = -cup * hwu * (1 - v * v) + (shape === "flap" ? 0 : 0.25 * cup * hwu * u);
+      var px = xm + side * t * 0.5, py = u * h;
+      // "fold"：半立耳。上 4 割を前（+x）へ折り返す
+      if (shape === "fold" && u > 0.5) {
+        var a = 1.5 * sm(0.5, 0.8, u), dy = py - 0.5 * h;
+        return [px * Math.cos(a) + dy * Math.sin(a), 0.5 * h - px * Math.sin(a) + dy * Math.cos(a), v * hwu];
+      }
+      return [px, py, v * hwu];
+    }
+    var sides = inner ? [1] : [-1, 1];
+    sides.forEach(function (side, si) {
+      var base = pos.length / 3;
+      for (var i = 0; i <= NU; i++) for (var j = 0; j <= NV; j++) {
+        var u = i / NU, v = j / NV * 2 - 1;
+        if (inner) { u = 0.06 + u * 0.78; v *= 0.68; }
+        var p = pt(u, v, side);
+        if (inner) p[0] += 0.0012;
+        pos.push(p[0], p[1], p[2]); uv.push(v * 1.5, u * 3);
+      }
+      for (var i2 = 0; i2 < NU; i2++) for (var j2 = 0; j2 < NV; j2++) {
+        var a = base + i2 * (NV + 1) + j2, b2 = a + 1, c = a + NV + 1, d = c + 1;
+        // 裏（side −1）は −x 向き、表（+1）は +x 向き
+        if ((side > 0) === (h > 0)) idx.push(a, c, b2, b2, c, d); else idx.push(a, b2, c, b2, d, c);
+      }
+    });
+    var g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  }
+
   // 管狀網格：secs＝細分後的斷面（路徑在 XY 平面），opt.paint(u, ca, sa, x, y, z) → [r,g,b]
   // ca＝cos（+1＝路徑法線的「上」側），sa＝sin（+1＝+Z 側）；opt.a0/a1 只做一部分弧面（背布用）
   function tubeGeo(T, secs, opt) {
     opt = opt || {};
-    var M = opt.ring || 14, a0 = opt.a0 === undefined ? 0 : opt.a0, a1 = opt.a1 === undefined ? Math.PI * 2 : opt.a1;
+    var M2 = opt.ring || 14, a0 = opt.a0 === undefined ? 0 : opt.a0, a1 = opt.a1 === undefined ? Math.PI * 2 : opt.a1;
     var full = opt.a0 === undefined, n = secs.length, pos = [], col = [], uv = [], idx = [];
     var arc = [0], i, j;
     for (i = 1; i < n; i++) arc.push(arc[i - 1] + Math.hypot(secs[i][0] - secs[i - 1][0], secs[i][1] - secs[i - 1][1]));
@@ -164,18 +233,18 @@
       var tx = pb[0] - pa[0], ty = pb[1] - pa[1], tl = Math.hypot(tx, ty) || 1;
       tx /= tl; ty /= tl;
       var nx = -ty, ny = tx, s = secs[i];
-      for (j = 0; j <= M; j++) {
-        var a = a0 + (a1 - a0) * j / M, ca = Math.cos(a), sa = Math.sin(a), r = ca >= 0 ? s[2] : s[3];
+      for (j = 0; j <= M2; j++) {
+        var a = a0 + (a1 - a0) * j / M2, ca = Math.cos(a), sa = Math.sin(a), r = ca >= 0 ? s[2] : s[3];
         var x = s[0] + nx * r * ca, y = s[1] + ny * r * ca, z = s[4] * sa;
         pos.push(x, y, z);
-        if (opt.unitUV) uv.push(arc[i] / total, j / M);
+        if (opt.unitUV) uv.push(arc[i] / total, j / M2);
         else uv.push(arc[i] / uvS, (a / (Math.PI * 2)) * (opt.perim || 0.9) / uvS);
         var cc = opt.paint ? opt.paint(arc[i] / total, ca, sa, x, y, z) : [1, 1, 1];
         col.push(cc[0], cc[1], cc[2]);
       }
     }
-    for (i = 0; i < n - 1; i++) for (j = 0; j < M; j++) {
-      var p = i * (M + 1) + j, q = p + M + 1;
+    for (i = 0; i < n - 1; i++) for (j = 0; j < M2; j++) {
+      var p = i * (M2 + 1) + j, q = p + M2 + 1;
       idx.push(p, p + 1, q, p + 1, q + 1, q);
     }
     var g = new T.BufferGeometry();
@@ -188,7 +257,7 @@
       // 接縫兩側的頂點位置相同但 uv 不同：把法線平均，避免背上出現一條線
       var nm = g.attributes.normal;
       for (i = 0; i < n; i++) {
-        var p0 = i * (M + 1), p1 = p0 + M;
+        var p0 = i * (M2 + 1), p1 = p0 + M2;
         var ax = nm.getX(p0) + nm.getX(p1), ay = nm.getY(p0) + nm.getY(p1), az = nm.getZ(p0) + nm.getZ(p1), al = Math.hypot(ax, ay, az) || 1;
         nm.setXYZ(p0, ax / al, ay / al, az / al); nm.setXYZ(p1, ax / al, ay / al, az / al);
       }
@@ -214,6 +283,7 @@
     }
     return function (part, u, ca, sa, x, y, z) {
       var xf = x / (0.45 * bl);
+      if (part === "mus") return pat === 2 ? spot(x + 9, y, z, 0.085) : 0;
       if (pat === 2) {
         if (part === "ear") return 0.55;
         if (part === "paw") return 0;
@@ -247,25 +317,312 @@
         if (part === "paw") return 1;
         return 0;
       }
-      // 單色：腹側稍淡、背側稍深（毛色的自然漸層）
       return 0;
     };
   }
 
-  function buildDog(T, breedId, gate) {
+  // 背布貼圖：閘門顏色＋兩側的號碼（round＝白底圓形號碼，給真賽狗的外套）
+  function blanketTex(T, gate, round) {
+    var W = 256, H = 128, c = document.createElement("canvas"); c.width = W; c.height = H;
+    var g = c.getContext("2d");
+    g.fillStyle = D.GATE_COLORS[gate]; g.fillRect(0, 0, W, H);
+    // 布邊
+    g.fillStyle = "rgba(255,255,255,0.85)"; g.fillRect(0, 0, W, 5); g.fillRect(0, H - 5, W, 5); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);
+    g.fillStyle = "rgba(0,0,0,0.12)"; g.fillRect(0, H / 2 - 2, W, 4);
+    // 貼圖的 v 沿著身體繞一圈：+Z 側在上半部、−Z 側在下半部，兩邊的文字方向不同
+    [[0.21, 1, -1], [0.79, -1, 1]].forEach(function (q) {
+      g.save();
+      g.translate(W / 2, q[0] * H);
+      g.scale(q[1], q[2]);
+      if (round) { g.fillStyle = "#fff"; g.beginPath(); g.arc(0, 0, 25, 0, Math.PI * 2); g.fill(); g.fillStyle = "#111"; }
+      else { g.fillStyle = D.GATE_TEXT[gate]; }
+      g.font = "bold 40px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(String(gate + 1), 0, 2);
+      g.restore();
+    });
+    var tx = new T.CanvasTexture(c);
+    tx.anisotropy = 4;
+    return tx;
+  }
+
+  // ---------------- 一枚の皮膚（ADR-241 第 2 段） ----------------
+  // 部位ごとの管（斷面が変わる楕円の掃引）を距離場にして滑らかに足し合わせ（smooth union）、
+  // Surface Nets で 1 枚のメッシュにする。肩と胸・腿と尻・首と胴の継ぎ目が消える。
+  // 頂点ごとに近い部位の骨へ重みを配り（SkinnedMesh）、模様も同じ重みで混ぜる。
+  // 毛並みは三平面投影（bind pose の座標）で貼るので UV の継ぎ目が無い。同じ犬種は形を使い回す。
+  function rMax(k) { return Math.max(k[2], k[3], k[4]); }
+  function smin(a, b, k) {
+    var m = a < b ? a : b;
+    if (k <= 0) return m;
+    var h = k - Math.abs(a - b);
+    return h <= 0 ? m : m - (h * h) / (4 * k);
+  }
+  // 部位の準備：bind pose での逆行列・拡大率・局所／全体の外接箱・弧長
+  function prepPrim(T, node) {
+    var p = node.userData.prim, secs = p.secs, n = secs.length, i;
+    var arc = [0];
+    for (i = 1; i < n; i++) arc.push(arc[i - 1] + Math.hypot(secs[i][0] - secs[i - 1][0], secs[i][1] - secs[i - 1][1]));
+    p.arc = arc; p.total = arc[n - 1] || 1;
+    var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (i = 0; i < n; i++) {
+      var s = secs[i], r = Math.max(s[2], s[3]);
+      lo[0] = Math.min(lo[0], s[0] - r); hi[0] = Math.max(hi[0], s[0] + r);
+      lo[1] = Math.min(lo[1], s[1] - r); hi[1] = Math.max(hi[1], s[1] + r);
+      lo[2] = Math.min(lo[2], -s[4]); hi[2] = Math.max(hi[2], s[4]);
+    }
+    var M = node.matrixWorld;
+    p.sc = M.getMaxScaleOnAxis();
+    var pad = (p.k + 0.03) / p.sc;
+    for (i = 0; i < 3; i++) { lo[i] -= pad; hi[i] += pad; }
+    p.inv = new T.Matrix4().copy(M).invert().elements;
+    var wlo = [Infinity, Infinity, Infinity], whi = [-Infinity, -Infinity, -Infinity], v = new T.Vector3();
+    for (i = 0; i < 8; i++) {
+      v.set(i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]).applyMatrix4(M);
+      wlo[0] = Math.min(wlo[0], v.x); wlo[1] = Math.min(wlo[1], v.y); wlo[2] = Math.min(wlo[2], v.z);
+      whi[0] = Math.max(whi[0], v.x); whi[1] = Math.max(whi[1], v.y); whi[2] = Math.max(whi[2], v.z);
+    }
+    p.lo = wlo; p.hi = whi;
+    return p;
+  }
+  // 部位までの符号付き距離（外が正）。o を渡すと模様用の値（u, ca, sa, 局所座標）も返す
+  function crR(a, b, c, d, t) {
+    var t2 = t * t, v = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (3 * b - a - 3 * c + d) * t2 * t);
+    var lo = Math.min(b, c), hi = Math.max(b, c);
+    return Math.max(lo - 0.25 * (hi - lo) - 1e-4, Math.min(hi + 0.25 * (hi - lo) + 1e-4, Math.max(v, 0.002)));
+  }
+  function primDist(p, x, y, z, o) {
+    var e = p.inv, secs = p.secs, n = secs.length;
+    var lx = e[0] * x + e[4] * y + e[8] * z + e[12], ly = e[1] * x + e[5] * y + e[9] * z + e[13], lz = e[2] * x + e[6] * y + e[10] * z + e[14];
+    var best = Infinity, bi = 0, bt = 0;
+    for (var i = 0; i < n - 1; i++) {
+      var a = secs[i], b = secs[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+      var t = l2 > 1e-12 ? ((lx - a[0]) * dx + (ly - a[1]) * dy) / l2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      var qx = lx - a[0] - dx * t, qy = ly - a[1] - dy * t, d2 = qx * qx + qy * qy;
+      if (d2 < best) { best = d2; bi = i; bt = t; }
+    }
+    var A = secs[bi], B = secs[bi + 1], tdx = B[0] - A[0], tdy = B[1] - A[1], tl = Math.hypot(tdx, tdy) || 1;
+    tdx /= tl; tdy /= tl;
+    var cx = A[0] + (B[0] - A[0]) * bt, cy = A[1] + (B[1] - A[1]) * bt;
+    // 半徑は前後の斷面も使った Catmull-Rom（直線補間だと斷面ごとに折れ目ができ、胸の前などに輪の段差が出る）
+    var P0 = secs[bi > 0 ? bi - 1 : 0], P3 = secs[bi + 2 < n ? bi + 2 : n - 1];
+    var top = crR(P0[2], A[2], B[2], P3[2], bt), bot = crR(P0[3], A[3], B[3], P3[3], bt), w = crR(P0[4], A[4], B[4], P3[4], bt);
+    var vx = lx - cx, vy = ly - cy, nn = -vx * tdy + vy * tdx;
+    // 軸の折れ目の外側（途中の頂点に吸着した点）は軸方向の成分も含めた距離にする（でないと場が不連続になり、表面に段の輪が出る）
+    if ((bt === 0 && bi > 0) || (bt === 1 && bi < n - 2)) nn = (nn >= 0 ? 1 : -1) * Math.hypot(vx, vy);
+    var aa = (bi === 0 && bt === 0) || (bi === n - 2 && bt === 1) ? vx * tdx + vy * tdy : 0;
+    var rn = nn >= 0 ? top : bot, rm = Math.min(top, bot, w) * (p.cap || 1);   // cap：端の丸めの深さ（胴の前後は平たく）
+    var qn = nn / rn, qz = lz / w, qa = aa / rm;
+    var ee = Math.sqrt(qn * qn + qz * qz + qa * qa), d;
+    if (ee < 1e-6) d = -rm;
+    else {
+      var gn = qn / rn, gz = qz / w, ga = qa / rm, g = Math.sqrt(gn * gn + gz * gz + ga * ga) / ee;
+      d = (ee - 1) / Math.max(g, 1e-6);
+    }
+    if (o) {
+      o.u = (p.arc[bi] + bt * (p.arc[bi + 1] - p.arc[bi])) / p.total;
+      o.ca = ee > 1e-6 ? qn / ee : 1; o.sa = ee > 1e-6 ? qz / ee : 0;
+      o.x = lx; o.y = ly; o.z = lz;
+    }
+    return d * p.sc;
+  }
+  function fieldAt(prims, x, y, z) {
+    var v = 1;
+    for (var i = 0; i < prims.length; i++) {
+      var p = prims[i];
+      if (x < p.lo[0] || x > p.hi[0] || y < p.lo[1] || y > p.hi[1] || z < p.lo[2] || z > p.hi[2]) continue;
+      v = smin(v, primDist(p, x, y, z), p.k);
+    }
+    return v;
+  }
+
+  // Surface Nets：符号の変わるセルに 1 頂点（辺の交点の平均）、符号の変わる辺ごとに 4 セルで四角形
+  function surfaceNets(prims, cell) {
+    var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, j, k, a;
+    prims.forEach(function (p) { for (var q = 0; q < 3; q++) { lo[q] = Math.min(lo[q], p.lo[q]); hi[q] = Math.max(hi[q], p.hi[q]); } });
+    var C = 4, nx = Math.ceil((hi[0] - lo[0]) / cell / C) * C + 1, ny = Math.ceil((hi[1] - lo[1]) / cell / C) * C + 1, nz = Math.ceil((hi[2] - lo[2]) / cell / C) * C + 1;
+    var F = new Float32Array(nx * ny * nz), sxy = nx * ny, done = new Uint8Array(nx * ny * nz);
+    // 粗い格子で全体を評価 → 細かい格子は三線形補間、表面の近くだけ正確に評価し直す
+    var cx = (nx - 1) / C + 1, cy = (ny - 1) / C + 1, cz = (nz - 1) / C + 1, G = new Float32Array(cx * cy * cz);
+    for (k = 0; k < cz; k++) for (j = 0; j < cy; j++) for (i = 0; i < cx; i++)
+      G[i + cx * (j + cy * k)] = fieldAt(prims, lo[0] + i * C * cell, lo[1] + j * C * cell, lo[2] + k * C * cell);
+    var thr = C * cell * 1.9;
+    for (k = 0; k < cz - 1; k++) for (j = 0; j < cy - 1; j++) for (i = 0; i < cx - 1; i++) {
+      var g000 = G[i + cx * (j + cy * k)], g100 = G[i + 1 + cx * (j + cy * k)], g010 = G[i + cx * (j + 1 + cy * k)], g110 = G[i + 1 + cx * (j + 1 + cy * k)];
+      var g001 = G[i + cx * (j + cy * (k + 1))], g101 = G[i + 1 + cx * (j + cy * (k + 1))], g011 = G[i + cx * (j + 1 + cy * (k + 1))], g111 = G[i + 1 + cx * (j + 1 + cy * (k + 1))];
+      var near = Math.min(Math.abs(g000), Math.abs(g100), Math.abs(g010), Math.abs(g110), Math.abs(g001), Math.abs(g101), Math.abs(g011), Math.abs(g111)) < thr;
+      for (var kk = 0; kk <= C; kk++) for (var jj = 0; jj <= C; jj++) for (var ii = 0; ii <= C; ii++) {
+        var X = i * C + ii, Y = j * C + jj, Z = k * C + kk, id = X + nx * Y + sxy * Z;
+        if (done[id]) continue;
+        if (near) { F[id] = fieldAt(prims, lo[0] + X * cell, lo[1] + Y * cell, lo[2] + Z * cell); done[id] = 1; }
+        else {
+          var u = ii / C, v = jj / C, w = kk / C;
+          F[id] = ((g000 * (1 - u) + g100 * u) * (1 - v) + (g010 * (1 - u) + g110 * u) * v) * (1 - w) + ((g001 * (1 - u) + g101 * u) * (1 - v) + (g011 * (1 - u) + g111 * u) * v) * w;
+        }
+      }
+    }
+    // 頂点
+    var vid = new Int32Array(nx * ny * nz).fill(-1), pos = [];
+    var EDGES = [];
+    for (a = 0; a < 8; a++) [1, 2, 4].forEach(function (bit) { if (!(a & bit)) EDGES.push([a, a | bit]); });
+    var cv = new Float32Array(8);
+    for (k = 0; k < nz - 1; k++) for (j = 0; j < ny - 1; j++) for (i = 0; i < nx - 1; i++) {
+      var mask = 0;
+      for (a = 0; a < 8; a++) { cv[a] = F[(i + (a & 1)) + nx * (j + ((a >> 1) & 1)) + sxy * (k + ((a >> 2) & 1))]; if (cv[a] < 0) mask |= 1 << a; }
+      if (mask === 0 || mask === 255) continue;
+      var px = 0, py = 0, pz = 0, cnt = 0;
+      for (var e = 0; e < 12; e++) {
+        var e0 = EDGES[e][0], e1 = EDGES[e][1], v0 = cv[e0], v1 = cv[e1];
+        if ((v0 < 0) === (v1 < 0)) continue;
+        var t = v0 / (v0 - v1);
+        px += (e0 & 1) + ((e1 & 1) - (e0 & 1)) * t;
+        py += ((e0 >> 1) & 1) + (((e1 >> 1) & 1) - ((e0 >> 1) & 1)) * t;
+        pz += ((e0 >> 2) & 1) + (((e1 >> 2) & 1) - ((e0 >> 2) & 1)) * t;
+        cnt++;
+      }
+      vid[i + nx * j + sxy * k] = pos.length / 3;
+      pos.push(lo[0] + (i + px / cnt) * cell, lo[1] + (j + py / cnt) * cell, lo[2] + (k + pz / cnt) * cell);
+    }
+    // 面
+    var idx = [];
+    function quad(c0, c1, c2, c3, axis, inside) {
+      var q = [vid[c0], vid[c1], vid[c2], vid[c3]];
+      if (q[0] < 0 || q[1] < 0 || q[2] < 0 || q[3] < 0) return;
+      // 対角線の外積の向きを、内（負）→外の方向に合わせる
+      var A0 = q[0] * 3, A1 = q[1] * 3, A2 = q[2] * 3, A3 = q[3] * 3;
+      var ux = pos[A2] - pos[A0], uy = pos[A2 + 1] - pos[A0 + 1], uz = pos[A2 + 2] - pos[A0 + 2];
+      var wx = pos[A3] - pos[A1], wy = pos[A3 + 1] - pos[A1 + 1], wz = pos[A3 + 2] - pos[A1 + 2];
+      var n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx][axis];
+      if ((n > 0) !== inside) q.reverse();
+      idx.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+    }
+    for (k = 0; k < nz; k++) for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
+      var id0 = i + nx * j + sxy * k, in0 = F[id0] < 0;
+      if (i < nx - 1 && j > 0 && k > 0 && in0 !== (F[id0 + 1] < 0)) quad(id0 - nx - sxy, id0 - sxy, id0, id0 - nx, 0, in0);
+      if (j < ny - 1 && i > 0 && k > 0 && in0 !== (F[id0 + nx] < 0)) quad(id0 - 1 - sxy, id0 - sxy, id0, id0 - 1, 1, in0);
+      if (k < nz - 1 && i > 0 && j > 0 && in0 !== (F[id0 + sxy] < 0)) quad(id0 - 1 - nx, id0 - nx, id0, id0 - 1, 2, in0);
+    }
+    return { pos: pos, idx: idx };
+  }
+
+  // Taubin 平滑化（縮まない平滑化）：λ で寄せて μ で戻す
+  function taubin(P, idx, nv, iters) {
+    var nb = new Array(nv), i, a;
+    for (i = 0; i < nv; i++) nb[i] = [];
+    for (i = 0; i < idx.length; i += 3) for (a = 0; a < 3; a++) {
+      var p0 = idx[i + a], p1 = idx[i + (a + 1) % 3];
+      if (nb[p0].indexOf(p1) < 0) nb[p0].push(p1);
+      if (nb[p1].indexOf(p0) < 0) nb[p1].push(p0);
+    }
+    var Q = new Float32Array(P.length);
+    for (var it = 0; it < iters * 2; it++) {
+      var f = it % 2 ? -0.53 : 0.5;
+      for (i = 0; i < nv; i++) {
+        var n = nb[i], sx = 0, sy = 0, sz = 0;
+        if (!n.length) { Q[i * 3] = P[i * 3]; Q[i * 3 + 1] = P[i * 3 + 1]; Q[i * 3 + 2] = P[i * 3 + 2]; continue; }
+        for (a = 0; a < n.length; a++) { sx += P[n[a] * 3]; sy += P[n[a] * 3 + 1]; sz += P[n[a] * 3 + 2]; }
+        Q[i * 3] = P[i * 3] + f * (sx / n.length - P[i * 3]);
+        Q[i * 3 + 1] = P[i * 3 + 1] + f * (sy / n.length - P[i * 3 + 1]);
+        Q[i * 3 + 2] = P[i * 3 + 2] + f * (sz / n.length - P[i * 3 + 2]);
+      }
+      for (i = 0; i < P.length; i++) P[i] = Q[i];
+    }
+  }
+  var skinCache = {}, skinMatCache = {};
+  function skinMaterial(T, coat, fur) {
+    if (skinMatCache[coat] && skinMatCache[coat].map === fur) return skinMatCache[coat];
+    var m = new T.MeshStandardMaterial({ vertexColors: true, map: fur, bumpMap: fur, bumpScale: SKIN_BUMP * [0.5, 0.9, 1.1, 1.5][coat], roughness: coat === 0 ? 0.62 : 0.88, metalness: 0 });
+    m.onBeforeCompile = function (sh) {
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vRestP;\nvarying vec3 vRestN;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRestP = position;\nvRestN = normal;");
+      var tri = "varying vec3 vRestP;\nvarying vec3 vRestN;\n" +
+        "vec4 dogTri(sampler2D t) { vec3 w = pow(abs(normalize(vRestN)), vec3(4.0)); w /= (w.x + w.y + w.z); vec3 p = vRestP * 6.0;" +
+        " return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }\n";
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\n" + tri)
+        .replace("#include <map_fragment>", "diffuseColor *= dogTri(map);")
+        // include はこの後で展開されるので、bump のチャンクは中身を入れてから差し替える
+        .replace("#include <bumpmap_pars_fragment>", T.ShaderChunk.bumpmap_pars_fragment.replace(/vec2 dHdxy_fwd\(\) \{[\s\S]*?return vec2\( dBx, dBy \);\s*\}/, "vec2 dHdxy_fwd() { float H = bumpScale * dogTri(bumpMap).x; return vec2(dFdx(H), dFdy(H)); }"));
+    };
+    m.customProgramCacheKey = function () { return "saigo-dog-skin"; };
+    m.userData.shared = true;
+    skinMatCache[coat] = m;
+    return m;
+  }
+
+  function buildSkin(T, root, key, lite, coat, fur) {
+    root.updateMatrixWorld(true);
+    var bones = [], prims = [];
+    root.traverse(function (o) {
+      if (o.isBone) { o.userData.bi = bones.length; bones.push(o); }
+      if (o.userData.prim) { prepPrim(T, o); o.userData.prim.bone = o.userData.bi; prims.push(o.userData.prim); }
+    });
+    var geo = skinCache[key];
+    if (!geo) {
+      var cell = lite ? 0.018 : 0.0125, sigma = 0.014, net = surfaceNets(prims, cell);
+      var nv = net.pos.length / 3, P = net.pos, nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
+      var sIdx = new Uint16Array(nv * 4), sW = new Float32Array(nv * 4), o = {};
+      var ds = new Float32Array(prims.length);
+      for (var vi = 0; vi < nv; vi++) {
+        var x = P[vi * 3], y = P[vi * 3 + 1], z = P[vi * 3 + 2];
+        // 重みと色：表面に近い部位ほど強く
+        var dmin = Infinity, pi;
+        for (pi = 0; pi < prims.length; pi++) {
+          var p = prims[pi];
+          ds[pi] = x < p.lo[0] || x > p.hi[0] || y < p.lo[1] || y > p.hi[1] || z < p.lo[2] || z > p.hi[2] ? Infinity : primDist(p, x, y, z);
+          if (ds[pi] < dmin) dmin = ds[pi];
+        }
+        if (!isFinite(dmin)) for (pi = 0; pi < prims.length; pi++) { ds[pi] = primDist(prims[pi], x, y, z); if (ds[pi] < dmin) dmin = ds[pi]; }
+        var bw = {}, cr = 0, cg = 0, cb = 0, ws = 0;
+        for (pi = 0; pi < prims.length; pi++) {
+          if (ds[pi] - dmin > sigma * 5) continue;
+          var pr = prims[pi], w = Math.exp(-(ds[pi] - dmin) / sigma);
+          bw[pr.bone] = (bw[pr.bone] || 0) + w;
+          primDist(pr, x, y, z, o);
+          var c = pr.legU ? pr.paint(lerp(pr.legU[0], pr.legU[1], o.u), 0, 0, o.x, o.y, o.z) : pr.paint(o.u, o.ca, o.sa, o.x, o.y, o.z);
+          cr += c[0] * w; cg += c[1] * w; cb += c[2] * w; ws += w;
+        }
+        col[vi * 3] = cr / ws; col[vi * 3 + 1] = cg / ws; col[vi * 3 + 2] = cb / ws;
+        var top = Object.keys(bw).map(function (k2) { return [+k2, bw[k2]]; }).sort(function (a2, b2) { return b2[1] - a2[1]; }).slice(0, 4);
+        var tw = top.reduce(function (s2, q) { return s2 + q[1]; }, 0);
+        for (var q = 0; q < 4; q++) { sIdx[vi * 4 + q] = top[q] ? top[q][0] : 0; sW[vi * 4 + q] = top[q] ? top[q][1] / tw : 0; }
+      }
+      taubin(P, net.idx, nv, lite ? 2 : 4);
+      geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.Float32BufferAttribute(P, 3));
+      geo.setAttribute("normal", new T.BufferAttribute(nrm, 3));
+      geo.setAttribute("color", new T.BufferAttribute(col, 3));
+      geo.setAttribute("uv", new T.BufferAttribute(new Float32Array(nv * 2), 2));
+      geo.setAttribute("skinIndex", new T.Uint16BufferAttribute(sIdx, 4));
+      geo.setAttribute("skinWeight", new T.BufferAttribute(sW, 4));
+      geo.setIndex(net.idx);
+      geo.computeVertexNormals();
+      geo.userData.shared = true;
+      skinCache[key] = geo;
+    }
+    var sm2 = new T.SkinnedMesh(geo, skinMaterial(T, coat, fur));
+    sm2.castShadow = true; sm2.frustumCulled = false;
+    root.add(sm2);
+    sm2.bind(new T.Skeleton(bones));
+    return sm2;
+  }
+
+  function buildDog(T, breedId, gate, lite) {
     var b = D.BREED_BY_ID[breedId] || D.BREEDS[0], m = b.model;
     var S = SIZE_SCALE[b.size], coat = COAT[b.id] || 0;
     var C1 = new T.Color(m.c1), C2 = new T.Color(m.c2);
-    var root = new T.Group(), body = new T.Group();
+    var root = new T.Group(), body = new T.Bone();
     root.add(body);
     var legLen = 0.5 * m.leg, bodyY = legLen + 0.18, bl = m.body;
     body.position.y = bodyY;
+    var RQ = lite ? 0.6 : 1;   // 斷面の分割数の倍率
     // 體型：lean＝視線獵犬型（深胸、細腰、長腿），stocky＝短吻短腿的粗壯型
     var lean = clamp((m.leg - 1) / 0.35, -1, 1), leanP = Math.max(0, lean);
     var stocky = clamp((0.75 - m.snout) / 0.4, 0, 1) * 0.6 + clamp((0.8 - m.leg) / 0.3, 0, 1) * 0.4;
     var fl = [0, 0.01, 0.016, 0.034][coat];
     var wsc = (1 + 0.3 * stocky) * (1 - 0.15 * leanP);
-    var pattern = patternFn(b, C1, C2, bl), r0 = rng(hashStr(b.id) + 5);
+    var pattern = patternFn(b, C1, C2, bl);
     var shadeSeed = hashStr(b.id) & 0xffff;
     function paintFor(part, ox, oy) {
       return function (u, ca, sa, x, y, z) {
@@ -277,197 +634,280 @@
       };
     }
     var fur = furTex(T, coat);
-    var furM = new T.MeshStandardMaterial({ vertexColors: true, map: fur, bumpMap: fur, bumpScale: [0.04, 0.08, 0.1, 0.14][coat], roughness: coat === 0 ? 0.6 : 0.88, metalness: 0 });
+    // 部位：皮膚の素材として Bone に登録する（opt.keepEnds なら両端を太らせない＝頭の小さな部品の先細りを残す）
     function part(keys, per, name, opt) {
       opt = opt || {};
-      var g = tubeGeo(T, dense(keys, per), { ring: opt.ring || 14, paint: paintFor(name, opt.ox, opt.oy), perim: opt.perim });
-      return mesh(T, g, furM, true);
+      // 管の両端の細い蓋は距離場では欠ける（格子より細い）ので、隣の斷面の 4 割・格子 1.5 個分までは太らせる
+      if (!opt.keepEnds) keys = keys.map(function (k2, i2) {
+        var nb = keys[i2 === 0 ? 1 : i2 === keys.length - 1 ? keys.length - 2 : i2], fl2 = Math.max(0.4 * rMax(nb), 0.016);
+        if (i2 !== 0 && i2 !== keys.length - 1) return k2;
+        return [k2[0], k2[1], Math.max(k2[2], Math.min(fl2, nb[2])), Math.max(k2[3], Math.min(fl2, nb[3])), Math.max(k2[4], Math.min(fl2, nb[4]))];
+      });
+      var bn = new T.Bone();
+      bn.userData.prim = { secs: dense(keys, opt.sub || Math.min(3, Math.max(2, per - 1))), k: opt.k === undefined ? 0.035 : opt.k, cap: opt.cap, legU: opt.legU, paint: opt.paint || paintFor(name, opt.ox, opt.oy) };
+      return bn;
     }
 
-    // 軀幹：f＝沿身長的位置（−1 臀〜+1 胸前）
-    var waistBot = 0.13 - 0.065 * leanP + 0.03 * stocky;
-    var TK = [
-      [-1.03, 0.03, 0.02, 0.02, 0.02],
-      [-0.95, 0.035, 0.1, 0.11, 0.11],
-      [-0.74, 0.04, 0.15, 0.15, 0.155],
-      [-0.4, 0.045, 0.142, waistBot, 0.138],
-      [0.06, 0.02, 0.16, 0.19 + 0.045 * leanP, 0.162],
-      [0.46, 0.02, 0.168, 0.205 + 0.035 * leanP, 0.168],
-      [0.8, 0.055, 0.155, 0.175, 0.148],
-      [0.97, 0.085, 0.1, 0.115, 0.1],
-      [1.04, 0.1, 0.02, 0.02, 0.02]
+    // ---------- 軀幹 ----------
+    // 實物照片（側面站姿）に合わせた輪郭：背線（top）・腹線（bot）・半幅（w）を身長方向の位置 f（−1 臀端〜+1 前胸）ごとに指定。
+    // き甲（肩の頂点）が一番高く、背は水平、腰（loin）は視線獵犬だけ弓なり、尻（croup）は尾の付け根へ下がる。
+    // 胸は肘の高さまで深く、肘のすぐ後ろが最も低い。腹は後ろへ巻き上がる（視線獵犬は強く）。前胸（胸骨）は前へ張り出す。
+    var BL = 0.5 * bl;   // f＝±1 の x
+    var deep = 0.05 * leanP + 0.02 * stocky, tuck = 0.03 + 0.075 * leanP - 0.02 * stocky, arch = 0.03 * leanP;
+    var wB = (1 + 0.28 * stocky) * (1 - 0.12 * leanP);
+    // [f, top, bot, w]
+    var PROF = [
+      [-1.06, 0.075, 0.03, 0.025],
+      [-1.0, 0.11, -0.02, 0.08],
+      [-0.9, 0.14, -0.09, 0.125],
+      [-0.74, 0.158, -0.11, 0.142],
+      [-0.52, 0.163 + arch * 0.6, -0.12 + tuck, 0.13],
+      [-0.3, 0.165 + arch, -0.15 + tuck * 0.8, 0.128],
+      [-0.05, 0.168 + arch * 0.4, -0.2 - deep * 0.5, 0.15],
+      [0.22, 0.175, -0.22 - deep, 0.16],
+      [0.44, 0.19, -0.23 - deep, 0.162],
+      [0.62, 0.2, -0.212 - deep * 0.8, 0.152],
+      [0.8, 0.17, -0.19 - deep * 0.5, 0.135],
+      [0.93, 0.11, -0.15 - deep * 0.3, 0.105],
+      [1.0, 0.065, -0.132, 0.088]
     ];
-    function torsoKey(k, pad) {
-      var cap = Math.abs(k[0]) > 1;
-      return [k[0] * 0.45 * bl, k[1], k[2] + (cap ? 0 : fl + pad), k[3] + (cap ? 0 : fl + pad), (k[4] + (cap ? 0 : fl)) * wsc + (cap ? 0 : pad)];
+    function profAt(f) {
+      var lo = 0;
+      while (lo < PROF.length - 2 && PROF[lo + 1][0] < f) lo++;
+      var A = PROF[lo], B = PROF[lo + 1], t = clamp((f - A[0]) / (B[0] - A[0]), 0, 1), e = t * t * (3 - 2 * t);
+      return [f, lerp(A[1], B[1], e), lerp(A[2], B[2], e), lerp(A[3], B[3], e)];
     }
-    var torso = part(TK.map(function (k) { return torsoKey(k, 0); }), 6, "torso", { ring: 20, perim: 1.0 });
+    // 輪郭 → 管の斷面 [x, 中心 y, 上半徑, 下半徑, 側半徑]
+    function torsoKey(p, pad) {
+      var cap = Math.abs(p[0]) > 1.02, add = cap ? 0 : fl + pad, cy = (p[1] + p[2]) / 2, r = (p[1] - p[2]) / 2;
+      return [p[0] * BL, cy, r + add, r + add, p[3] * wB + add];
+    }
+    var torso = part(PROF.map(function (p) { return torsoKey(p, 0); }), 5, "torso", { cap: 0.4 });
     body.add(torso);
-    // 軀幹表面的一部分（號碼背布、真賽狗的外套）：f0〜f1、角度 a0〜a1（0＝背）
+    // 軀幹表面的一部分（號碼背布）：f0〜f1、角度 a0〜a1（0＝背）
     function wrap(o) {
       var keys = [], n = 22;
-      for (var i = 0; i <= n; i++) {
-        var f = lerp(o.f0, o.f1, i / n), lo = 0;
-        while (lo < TK.length - 2 && TK[lo + 1][0] < f) lo++;
-        var A = TK[lo], B = TK[lo + 1], t = sm(A[0], B[0], f), k = [];
-        for (var c = 0; c < 5; c++) k.push(lerp(A[c], B[c], t));
-        k[0] = f;
-        keys.push(torsoKey(k, o.pad || 0.012));
-      }
+      for (var i = 0; i <= n; i++) keys.push(torsoKey(profAt(lerp(o.f0, o.f1, i / n)), o.pad || 0.022));
       var g = tubeGeo(T, keys, { ring: 18, a0: o.a0, a1: o.a1, unitUV: true });
       var mm = new T.MeshStandardMaterial({ map: o.map || null, color: o.color || 0xffffff, roughness: 0.85, side: T.DoubleSide });
       var w = mesh(T, g, mm, true);
       body.add(w);
       return w;
     }
-    // 號碼背布（兩側都有號碼）
-    var cloth = wrap({ f0: -0.5, f1: 0.38, a0: -1.75, a1: 1.75, map: blanketTex(T, gate, false) });
+    var cloth = wrap({ f0: -0.55, f1: 0.42, a0: -1.6, a1: 1.6, map: blanketTex(T, gate) });
 
-    // 脖子與頭：neck 是頸根的關節（動畫轉 rotation.z），head 在脖子前端
-    var nk = (1 + 0.25 * leanP - 0.35 * stocky);
-    var neck = new T.Group(); neck.position.set(0.37 * bl, 0.1, 0); body.add(neck);
-    var hx = 0.11 * nk, hy = 0.145 * nk;
-    var ruff = coat === 1 || coat === 3 ? 0.025 + fl : fl;
+    // ---------- 首と頭 ----------
+    // 首は き甲の前から 45〜55° で立ち上がり、付け根は肩と胸に埋もれるほど太い。頭は き甲より高く持つ。
+    var nl = 0.25 * (1 + 0.25 * leanP - 0.45 * stocky), na = 0.88 - 0.22 * leanP - 0.15 * stocky;
+    var neck = new T.Bone(); neck.position.set(0.74 * BL, 0.11, 0); body.add(neck);
+    var hx = Math.cos(na) * nl, hy = Math.sin(na) * nl;
+    var ruff = coat === 1 || coat === 3 ? 0.03 + fl : fl;
     neck.add(part([
-      [-0.13, -0.1, 0.13 + ruff, 0.15 + ruff, (0.12 + ruff) * wsc],
-      [(hx - 0.13) * 0.45 - 0.07, hy * 0.45 - 0.05, 0.088 + ruff * 0.8, 0.1 + ruff, (0.088 + ruff * 0.8) * wsc],
-      [hx - 0.03, hy - 0.03, 0.074 + fl, 0.084 + fl, (0.074 + fl) * wsc],
-      [hx + 0.01, hy + 0.0, 0.03, 0.03, 0.03]
-    ], 5, "neck", { ring: 16 }));
-    var head = new T.Group(); head.position.set(hx, hy, 0); head.scale.setScalar(1.14 + 0.06 * stocky); neck.add(head);
-    var sk = 1 + 0.18 * stocky, sk2 = 1 + 0.35 * stocky, sn = 0.2 * m.snout + 0.03;
-    var my = -0.03 + 0.02 * leanP, hf = fl * 0.6;
-    head.add(part([
-      [-0.14, 0.01, 0.02, 0.02, 0.02],
-      [-0.118, 0.012, 0.078 + hf, 0.068 + hf, 0.074 * sk + hf],
-      [-0.05, 0.016, 0.108 + hf, 0.09 + hf, 0.1 * sk + hf],
-      [0.03, 0.008, 0.1 + hf, 0.088 + hf, 0.1 * sk + hf],
-      [0.085, my * 0.35 + 0.004, 0.074, 0.068, 0.078 * sk],
-      [0.09 + sn * 0.4, my, 0.054, 0.042, 0.058 * sk2],
-      [0.09 + sn * 0.86, my - 0.004, 0.046, 0.034, 0.048 * sk2],
-      [0.1 + sn, my - 0.004, 0.02, 0.018, 0.022 * sk2]
-    ], 5, "head", { ring: 16 }));
+      [-0.15, -0.16, 0.13 + ruff, 0.11 + ruff, (0.11 + ruff) * wB],
+      [hx * 0.25 - 0.03, hy * 0.25 - 0.04, 0.115 + ruff, 0.125 + ruff * 0.8, (0.105 + ruff) * wB],
+      [hx * 0.55 + 0.02 * leanP, hy * 0.66 + 0.012 + 0.02 * leanP, 0.082 + ruff * 0.7, 0.088 + ruff * 0.6, (0.075 + ruff * 0.7) * wB],
+      [hx * 0.95, hy * 0.95, 0.07 + fl, 0.075 + fl, (0.066 + fl) * wB],
+      [hx * 1.1, hy * 1.08, 0.03, 0.03, 0.03]
+    ], 5, "neck", { ring: 18 }));
+    // 頭：小型犬ほど体に対して頭が大きい
+    var head = new T.Bone(); head.position.set(hx, hy, 0); neck.add(head);
+    var hs = [1, 1.35, 1.2, 1.06, 1.02, 0.98][b.size] * (1 + 0.08 * stocky);
+    var skull = new T.Bone(); skull.rotation.z = -0.22 + 0.08 * stocky; skull.scale.setScalar(hs); head.add(skull);
+    var sk = (1 + 0.22 * stocky) * (1 - 0.14 * leanP), sk2 = 1 + 0.45 * stocky;
+    var ml = 0.17 * m.snout + 0.005, mx = 0.065, hf = fl * 0.5;
+    var stop = 0.022 * (1 - leanP) + 0.01 * stocky;   // 額段：視線獵犬はほぼ無い
+    // 頭の色：目の周り（まぶたの縁）は暗く。sub-prim の局所座標は (ox, oy, oz) を足して skull 座標に戻す
+    var headBase = paintFor("head", 0, 0), lidC = new T.Color(0x1f1612);
+    var EX = mx - 0.026, EY = 0.028, EZ = 0.054 * sk;
+    function headPaint(ox, oy, oz, lip) {
+      return function (u, ca, sa, x, y, z) {
+        var X = x + (ox || 0), Y = y + (oy || 0), Z = z + (oz || 0);
+        var c = headBase(u, ca, sa, X, Y, Z);
+        var d = Math.hypot((X - EX) * 0.75, Y - EY, (Math.abs(Z) - EZ) * 1.3), w = sm(0.021, 0.012, d) * 0.85;
+        if (lip) w = Math.max(w, sm(0.0, -0.009, y) * 0.95);
+        return [c[0] + (lidC.r - c[0]) * w, c[1] + (lidC.g - c[1]) * w, c[2] + (lidC.b - c[2]) * w];
+      };
+    }
+    skull.add(part([
+      [-0.115, 0.012, 0.02, 0.02, 0.02],
+      [-0.1, 0.012, 0.05 + hf, 0.045 + hf, 0.048 * sk + hf],
+      [-0.055, 0.014, 0.072 + hf, 0.062 + hf, 0.077 * sk + hf],
+      [0.0, 0.006, 0.068 + hf, 0.066 + hf, 0.081 * sk + hf],
+      [mx - 0.012, -0.012, 0.06 - stop, 0.064, 0.062 * sk],
+      [mx + ml * 0.3, -0.024 + stop * 0.2, 0.046 - 0.008 * leanP, 0.052 - 0.01 * leanP, 0.047 * sk2],
+      [mx + ml * 0.82, -0.027, 0.039 - 0.008 * leanP, 0.043 - 0.01 * leanP, 0.04 * sk2],
+      [mx + ml, -0.027, 0.03 - 0.006 * leanP, 0.034 - 0.008 * leanP, 0.032 * sk2],
+      [mx + ml + 0.01, -0.027, 0.012, 0.012, 0.012]
+    ], 5, "head", { ring: 18, paint: headPaint(0, 0, 0) }));
+    // 頭の細部（左右）：眉弓（目の上の張り）、頬骨〜咬筋（目の後ろ下）、上唇（口角で下顎にかぶさる。垂れ耳の犬種ほど垂れる）
+    var flew = (m.ear === "floppy" ? 0.008 : 0.002) + 0.007 * stocky;
+    function headSub(x, y, z, keys, opt) { var p = part(keys, 4, "head", opt); p.position.set(x, y, z); skull.add(p); }
+    [-1, 1].forEach(function (sz) {
+      var bz = (0.047 * sk) * sz, br = 0.011 + 0.003 * stocky - 0.003 * leanP;
+      headSub(EX - 0.004, EY + 0.019, bz, [
+        [-0.03, -0.004, 0.006, 0.006, 0.006], [-0.008, 0, br, br * 0.7, br * 0.9], [0.014, -0.004, br * 0.8, br * 0.6, br * 0.7], [0.028, -0.012, 0.005, 0.005, 0.005]
+      ], { k: 0.02, keepEnds: true, paint: headPaint(EX - 0.004, EY + 0.019, bz) });
+      var cz = (0.058 * sk + 0.004 * stocky) * sz, cr = 0.021 + 0.006 * stocky - 0.004 * leanP;
+      headSub(EX - 0.03, -0.022, cz, [
+        [-0.04, 0.01, 0.01, 0.01, 0.008], [-0.012, 0.004, cr, cr * 0.9, cr * 0.7], [0.02, 0.0, cr * 0.8, cr * 0.7, cr * 0.55], [0.045, 0.004, 0.008, 0.008, 0.006]
+      ], { k: 0.03, keepEnds: true, paint: headPaint(EX - 0.03, -0.022, cz) });
+      var lz = 0.041 * sk2 * sz;
+      headSub(mx, -0.06, lz, [
+        [-0.012, 0.004, 0.012, 0.01, 0.009],
+        [ml * 0.2, -0.002 - flew * 0.6, 0.018, 0.015 + flew, 0.016],
+        [ml * 0.62, 0.0 - flew * 0.3, 0.018, 0.013 + flew * 0.5, 0.015],
+        [ml * 0.95, 0.006, 0.012, 0.008, 0.009]
+      ], { k: 0.015, keepEnds: true, paint: headPaint(mx, -0.06, lz, true) });
+    });
     // 下顎（跑步時張嘴喘氣）
-    var jaw = new T.Group(); jaw.position.set(0.05, my - 0.04, 0); head.add(jaw);
+    var jaw = new T.Bone(); jaw.position.set(0.0, -0.05, 0); skull.add(jaw);
     jaw.add(part([
-      [-0.02, 0.0, 0.034, 0.036, 0.052 * sk2],
-      [(sn + 0.03) * 0.55, -0.004, 0.027, 0.026, 0.04 * sk2],
-      [sn + 0.03, -0.002, 0.013, 0.012, 0.017 * sk2]
-    ], 5, "jaw", { ring: 12 }));
+      [-0.03, 0.0, 0.03, 0.034, 0.05 * sk],
+      [(mx + ml) * 0.55, -0.012, 0.024, 0.024, 0.04 * sk2],
+      [mx + ml * 0.9, -0.012, 0.015, 0.014, 0.027 * sk2]
+    ], 5, "jaw", { k: 0.005 }));
     var tongueM = new T.MeshStandardMaterial({ color: 0xd9667a, roughness: 0.45 });
-    var tongue = mesh(T, new T.SphereGeometry(1, 12, 8), tongueM); tongue.scale.set(sn * 0.45 + 0.02, 0.009, 0.028 * sk2); tongue.position.set(sn * 0.5, 0.02, 0); jaw.add(tongue);
-    var noseM = new T.MeshStandardMaterial({ color: 0x141110, roughness: 0.32 });
-    var nose = mesh(T, new T.SphereGeometry(0.026 * sk2, 12, 8), noseM); nose.scale.set(0.8, 0.72, 1.1); nose.position.set(0.097 + sn, my + 0.016, 0); head.add(nose);
-    var eyeM = new T.MeshStandardMaterial({ color: 0x24150c, roughness: 0.12 }), glintM = new T.MeshBasicMaterial({ color: 0xffffff });
+    var tongue = mesh(T, new T.SphereGeometry(1, 12, 8), tongueM); tongue.scale.set(ml * 0.42 + 0.02, 0.008, 0.026 * sk2); tongue.position.set(mx * 0.6 + ml * 0.45, 0.014, 0); jaw.add(tongue);
+    // 鼻：上が平らで前に少し突き出た鼻鏡、細かい凹凸と 2 つの鼻孔
+    var noseM = new T.MeshStandardMaterial({ color: 0x1b1715, roughness: 0.42, bumpMap: furTex(T, 0), bumpScale: BUMP * 1.6 });
+    var nr = 0.022 * sk2;
+    var nose = mesh(T, new T.SphereGeometry(nr, 16, 12), noseM); nose.scale.set(0.78, 0.66, 1.15); nose.position.set(mx + ml + 0.004, -0.007, 0); nose.rotation.z = -0.25; skull.add(nose);
+    var nostM = new T.MeshBasicMaterial({ color: 0x050403 });
+    if (!lite) [-1, 1].forEach(function (sz) {
+      var ns = mesh(T, new T.SphereGeometry(nr * 0.3, 8, 6), nostM); ns.scale.set(0.35, 0.7, 1); ns.rotation.x = 0.5 * sz;
+      ns.position.set(mx + ml + 0.004 + nr * 0.72, -0.011, nr * 0.42 * sz); skull.add(ns);
+    });
+    // 目：濡れた暗褐色のアーモンド形。真横から 24° ほど前を向く
+    var eyeM = new T.MeshStandardMaterial({ color: 0x2a170b, roughness: 0.06, metalness: 0.1 });
     var ears = [];
     [-1, 1].forEach(function (sz) {
-      var eye = mesh(T, new T.SphereGeometry(0.017, 10, 8), eyeM); eye.position.set(0.078, 0.034, 0.066 * sk * sz); head.add(eye);
-      var gl = new T.Mesh(new T.SphereGeometry(0.0045, 6, 4), glintM); gl.position.set(0.09, 0.042, 0.075 * sk * sz); head.add(gl);
-      // 耳朵：ear 是耳根的關節（動畫用 rotation），內側另外一片深色
+      var eye = mesh(T, new T.SphereGeometry(0.0135, 14, 10), eyeM); eye.scale.set(1.25, 0.78, 0.55); eye.rotation.y = 0.42 * sz; eye.rotation.x = -0.12 * sz;
+      eye.position.set(EX, EY, EZ * sz); skull.add(eye);
+      // 耳朵：ear 是耳根的關節（動畫用 rotation）。外は毛の殻、内側は明るい内耳の面
       var ear = new T.Group(), earBase = { x: 0, z: 0 };
-      var inner = C1.clone().lerp(new T.Color(0xc58f85), 0.55);
-      var innerM = new T.MeshStandardMaterial({ color: inner, roughness: 0.8 });
+      var inner = C1.clone().lerp(new T.Color(0xd7aaa0), 0.5);
+      var innerM = m.ear === "floppy" ? null : new T.MeshStandardMaterial({ color: inner, roughness: 0.75, side: T.DoubleSide });
       if (m.ear === "prick" || m.ear === "bat") {
-        var bat = m.ear === "bat", er = bat ? 0.066 : 0.05, eh = (bat ? 0.15 : 0.125) + fl;
-        var eg = new T.ConeGeometry(er, eh, 12, 1); eg.translate(0, eh / 2, 0);
-        var em = mesh(T, eg, earMat(), true); em.scale.set(0.42, 1, 1); ear.add(em);
-        var ig = new T.ConeGeometry(er * 0.72, eh * 0.78, 10, 1); ig.translate(0, eh * 0.39, 0);
-        var im = mesh(T, ig, innerM); im.scale.set(0.2, 1, 1); im.position.set(0.012, 0.004, 0); ear.add(im);
-        ear.position.set(-0.04, 0.07, 0.06 * sk * sz);
-        earBase = { x: (bat ? 0.42 : 0.2) * sz, z: -0.12 };
+        var bat = m.ear === "bat", er = bat ? 0.06 : 0.045, eh = (bat ? 0.13 : 0.1 + 0.015 * (1 - stocky)) + fl;
+        // 開口は前やや外向き
+        var pg = earShell(T, er * 1.1, eh, 0.75, 0.016 + fl * 0.3), pi = earShell(T, er * 1.1, eh, 0.75, 0.016 + fl * 0.3, "", true);
+        pg.rotateY(-0.75 * sz); pi.rotateY(-0.75 * sz);
+        ear.add(mesh(T, pg, earMat(), true)); ear.add(mesh(T, pi, innerM));
+        ear.position.set(-0.035, 0.064, 0.045 * sk * sz);
+        earBase = { x: (bat ? 0.4 : 0.22) * sz, z: 0.05 };
       } else if (m.ear === "fold") {
-        var fg = new T.ConeGeometry(0.048, 0.1, 10, 1); fg.translate(0, 0.05, 0);
-        var fm = mesh(T, fg, earMat(), true); fm.scale.set(0.35, 1, 1); ear.add(fm);
-        ear.position.set(-0.05, 0.075, 0.06 * sk * sz);
-        // 視線獵犬是往後貼的玫瑰耳，其他是往前折的半立耳
-        earBase = lean > 0.3 ? { x: 0.5 * sz, z: -1.75 } : { x: 0.75 * sz, z: 0.95 };
+        // 視線獵犬は小さな玫瑰耳を後ろへ寝かせる、他は先を前へ折る半立耳
+        var rose = lean > 0.3, fsh = rose ? "" : "fold", fh = rose ? 0.075 : 0.095;
+        var og = earShell(T, 0.04, fh, 0.35, 0.012, fsh), oi = earShell(T, 0.04, fh, 0.35, 0.012, fsh, true);
+        og.rotateY(-0.35 * sz); oi.rotateY(-0.35 * sz);
+        ear.add(mesh(T, og, earMat(), true)); ear.add(mesh(T, oi, innerM));
+        ear.position.set(-0.05, 0.062, 0.05 * sk * sz);
+        earBase = rose ? { x: -0.6 * sz, z: 1.9 } : { x: 0.3 * sz, z: 0.0 };
       } else {
-        var eL = 0.15 + (coat === 2 ? 0.05 : 0) + 0.02 * stocky, ew = coat === 2 ? 0.012 : 0;
-        ear.add(part([
-          [0, 0.012, 0.025, 0.025, 0.012],
-          [0.004, -eL * 0.3, 0.042 + ew, 0.034 + ew, 0.013 + ew * 0.5],
-          [0.01, -eL * 0.75, 0.04 + ew, 0.034 + ew, 0.012 + ew * 0.5],
-          [0.014, -eL, 0.012, 0.012, 0.008]
-        ], 4, "ear", { ring: 10 }));
-        ear.position.set(-0.035, 0.06, 0.085 * sk * sz);
-        earBase = { x: 0.18 * sz, z: 0.05 };
+        var eL = 0.15 + (coat === 2 ? 0.05 : 0) + 0.03 * stocky, ew = coat === 2 ? 0.012 : 0;
+        var fg = earShell(T, 0.042 + ew, -eL, 0.35, 0.012 + ew * 0.6, "flap"); fg.rotateY(sz * Math.PI / 2);
+        ear.add(mesh(T, fg, earMat(), !(lite)));
+        // 耳根は頭頂の横、頬の外側に沿って垂れる
+        ear.position.set(-0.035, 0.046, (0.064 * sk + 0.006 * stocky + hf) * sz);
+        earBase = { x: -0.3 * sz, z: 0.12 };
       }
       ear.rotation.x = earBase.x; ear.rotation.z = earBase.z;
-      head.add(ear);
+      skull.add(ear);
       ears.push({ g: ear, x: earBase.x, z: earBase.z, type: m.ear, sz: sz });
     });
+    var toeM;
+    function toeMat() { return toeM || (toeM = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, map: fur, bumpMap: fur, bumpScale: BUMP * [0.4, 0.8, 1.0, 1.4][coat] })); }
     function earMat() {
-      if (b.model.pat === 4 && lumOf(C2) < lumOf(C1) - 0.15) return new T.MeshStandardMaterial({ color: C2, roughness: 0.85 });
-      if (b.model.pat === 2) return new T.MeshStandardMaterial({ color: C1.clone().lerp(C2, 0.6), roughness: 0.85 });
-      return new T.MeshStandardMaterial({ color: C1, roughness: 0.85 });
+      var c = b.model.pat === 4 && lumOf(C2) < lumOf(C1) - 0.15 ? C2 : b.model.pat === 2 ? C1.clone().lerp(C2, 0.6) : C1;
+      return new T.MeshStandardMaterial({ color: c, roughness: 0.85, map: fur, bumpMap: fur, bumpScale: BUMP * [0.4, 0.8, 1.0, 1.4][coat], side: T.DoubleSide });
     }
 
-    // 腿：hip（肩／髖）→ knee（肘／膝）→ ankle（腕／跗）→ 腳掌；rest＝站立時的角度，動畫在上面加減
-    var segs = [], pawH = 0.026, th = (1 + 0.35 * stocky) * (1 - 0.12 * leanP);
+    // ---------- 腿 ----------
+    // hip（肩／股関節）→ knee（肘／膝）→ ankle（手根／飛節）→ 足。rest＝立ち姿の角度で、動畫はその上に加減する。
+    // 実物と同じく上腕と大腿は胴の皮膚の内側に収め、外に見えるのは肘・膝から下。
+    // 肩甲骨（前）と尻〜腿の筋肉（後）は hip に付けた大きな塊で、脚と一緒に動く。
+    var pawH = 0.024, th = (1 + 0.22 * stocky) * (1.16 - 0.3 * leanP), feath = coat === 2 ? 0.022 : 0;
+    // 各節の斷面：[位置（0＝上端〜1＝下端）, 前, 後, 側]（th を掛ける）
+    var SEGF = [
+      [[0, 0.036, 0.042, 0.034], [0.3, 0.044, 0.05, 0.038], [0.8, 0.036, 0.042, 0.031], [1, 0.031, 0.037, 0.028]],                       // 上腕（下端の後ろ＝肘頭）
+      [[0, 0.034, 0.042, 0.032], [0.15, 0.033, 0.036 + feath * 0.5, 0.031], [0.7, 0.026, 0.028 + feath, 0.025], [1, 0.022, 0.024 + feath * 0.6, 0.022]],   // 前腕
+      [[0, 0.024, 0.025, 0.023], [0.5, 0.019, 0.021, 0.02], [1, 0.019, 0.02, 0.02]]                                                      // 中手
+    ];
+    var SEGH = [
+      [[0, 0.05, 0.08, 0.06], [0.3, 0.085, 0.14, 0.08], [0.62, 0.07, 0.115, 0.066], [0.88, 0.058, 0.08, 0.05], [1, 0.052, 0.06, 0.046]], // 大腿（後ろ側＝尻〜ハムストリングの張り、側面から見て尻の輪郭になる）
+      [[0, 0.052, 0.068, 0.046], [0.3, 0.042, 0.065 + feath * 0.5, 0.04], [0.55, 0.03, 0.045 + feath * 0.7, 0.03], [0.8, 0.022, 0.03 + feath, 0.022], [1, 0.021, 0.03, 0.021]],   // 下腿（下端の後ろ＝飛節の突起）
+      [[0, 0.022, 0.03, 0.022], [0.25, 0.02, 0.023, 0.02], [0.6, 0.018, 0.019, 0.019], [1, 0.019, 0.019, 0.019]]                                // 中足
+    ];
     function leg(front, side) {
-      var px = front ? 0.31 * bl : -0.29 * bl, py = front ? -0.01 : 0.035, pz = 0.088 * wsc * side;
+      var hf2 = front ? 0.8 : -0.8, hp = profAt(hf2);
+      var px = hf2 * BL, py = front ? lerp(hp[2], hp[1], 0.45) : lerp(hp[2], hp[1], 0.55);
+      var pz = (hp[3] * wB - (front ? 0.08 : 0.06)) * side;   // 前脚：肘は胸の下で内側に（胴の楕円の下端は細い）
       var H = bodyY + py - pawH;
-      var A = front ? [-0.42, 0.0, 0.2] : [0.5 + 0.15 * leanP, -0.55 - 0.15 * leanP, 0.06];
-      var P = front ? [0.34, 0.5, 0.16] : [0.38, 0.4, 0.22];
+      // 骨の角度（鉛直から、正＝足先が前）と長さの比
+      var ang = clamp((bl - 1.05) * 1.2, 0, 0.18) + 0.1 * leanP;   // 後躯の角度（シェパード・視線獵犬は深い）
+      var A = front ? [-0.62, 0.02, 0.3] : [0.5 + ang, -0.6 - ang, 0.0];
+      var P = front ? [0.3, 0.46, 0.14] : [0.36, 0.38, 0.26];
       var vert = P[0] * Math.cos(A[0]) + P[1] * Math.cos(A[1]) + P[2] * Math.cos(A[2]), f = H / vert;
       var L = [P[0] * f, P[1] * f, P[2] * f];
       var rest = [A[0], A[1] - A[0], A[2] - A[1]];
-      var name = front ? "legF" : "legH", u0 = [0, P[0], P[0] + P[1]], feath = coat === 2 ? 0.02 : 0;
-      // [前側半徑, 後側半徑, 側面半徑]（前＝路徑法線＝+X）
-      var R = front
-        ? [[0.062, 0.07, 0.056], [0.046, 0.05, 0.042], [0.034, 0.036 + feath, 0.03], [0.029, 0.03 + feath * 0.5, 0.026], [0.024, 0.025, 0.023], [0.022, 0.022, 0.021]]
-        : [[0.07, 0.1, 0.075], [0.056, 0.07, 0.052], [0.03, 0.05 + feath, 0.03], [0.022, 0.03 + feath * 0.5, 0.022], [0.022, 0.024, 0.021], [0.02, 0.021, 0.02]];
+      var name = front ? "legF" : "legH", u0 = [0, P[0], P[0] + P[1]], SG = front ? SEGF : SEGH;
+      var sc = th + fl * 3;
       function seg(i, parent) {
-        var len = L[i], a = R[i * 2], c = R[i * 2 + 1], g = new T.Group(), sc = th + fl * 4;
-        var uA = u0[i] / 1, uB = (u0[i] + P[i]) / 1;
-        g.add(part([
-          [0, a[0] * sc * 0.9, 0.01, 0.01, 0.01],
-          [0, a[0] * sc * 0.3, a[0] * sc, a[1] * sc, a[2] * sc],
-          [0, -len * 0.45, lerp(a[0], c[0], 0.5) * sc, lerp(a[1], c[1], 0.45) * sc, lerp(a[2], c[2], 0.5) * sc],
-          [0, -len, c[0] * sc, c[1] * sc, c[2] * sc],
-          [0, -len - c[0] * sc * 0.8, 0.01, 0.01, 0.01]
-        ], 4, name, { ring: 12, ox: front ? 5 : 7, oy: 0 }));
-        // u（0＝腿根、1＝腳掌）給花紋用：建好後依整條腿的位置重新上色
-        segs.push({ mesh: g.children[0], u0: uA, u1: uB, name: name });
-        parent.add(g);
-        return { g: g, len: len };
+        var len = L[i], keys = [], sc2 = !front && i === 0 ? sc * (1 + 0.32 * leanP) * lerp(0.72, 1, clamp(m.leg / 0.9, 0, 1)) : sc;
+        var s0 = SG[i][0], s1 = SG[i][SG[i].length - 1];
+        // 上端は親の関節へ少し食い込ませ、下端は子の節と重なる程度に（関節が細くくびれないように）
+        if (i > 0) keys.push([0, s0[1] * sc2 * 0.4, s0[1] * sc2 * 0.75, s0[2] * sc2 * 0.75, s0[3] * sc2 * 0.75]);
+        SG[i].forEach(function (q) { keys.push([0, -len * q[0], q[1] * sc2, q[2] * sc2, q[3] * sc2]); });
+        parent.add(part(keys, 4, name, { legU: [u0[i], u0[i] + P[i]], ox: (front ? 5 : 7) + (side > 0 ? 0 : 2.3), k: 0.03 }));
       }
-      var hip = new T.Group(); hip.position.set(px, py, pz); body.add(hip);
-      var s1 = seg(0, hip);
-      var knee = new T.Group(); knee.position.y = -L[0]; hip.add(knee);
-      var s2 = seg(1, knee);
-      var ankle = new T.Group(); ankle.position.y = -L[1]; knee.add(ankle);
-      var s3 = seg(2, ankle);
-      var pawM = mesh(T, new T.SphereGeometry(0.029 * th + fl * 0.6, 12, 8), furM, true);
-      pawM.geometry = recolor(pawM.geometry, "paw");
-      pawM.scale.set(1.3, 0.78, 1.0); pawM.position.set(0.012, -L[2] - 0.002, 0); ankle.add(pawM);
+      var hip = new T.Bone(); hip.position.set(px, py, pz); body.add(hip);
+      seg(0, hip);
+      if (front) {
+        // 肩甲骨：肩の関節から き甲へ斜め後ろ上に伸びる平たい塊（肩の張り）
+        var sca = new T.Bone(); sca.rotation.z = Math.PI + 0.42 - A[0]; hip.add(sca);
+        sca.add(part([
+          [0, 0.03, 0.01, 0.01, 0.01],
+          [0, -0.05, 0.034, 0.034, 0.026],
+          [0, -0.11, 0.036, 0.032, 0.026],
+          [0, -0.17, 0.024, 0.024, 0.018],
+          [0, -0.2, 0.008, 0.008, 0.008]
+        ], 4, "mus", { k: 0.03 }));
+      }
+      var knee = new T.Bone(); knee.position.y = -L[0]; hip.add(knee);
+      seg(1, knee);
+      var ankle = new T.Bone(); ankle.position.y = -L[1]; knee.add(ankle);
+      seg(2, ankle);
+      // 足：楕円の足先（指の膨らみ）＋肉球。立ち姿で地面と平行になるよう ankle までの角度を打ち消す
+      var foot = new T.Bone(); foot.position.y = -L[2]; foot.rotation.z = -A[2]; ankle.add(foot);
+      var fs = (1.15 + 0.2 * stocky) * (1 - 0.1 * leanP) + fl * 2;
+      foot.add(part([
+        [-0.022 * fs, -0.004, 0.012, 0.012, 0.012],
+        [-0.012 * fs, -0.006, 0.022 * fs, 0.014 * fs, 0.022 * fs],
+        [0.018 * fs, -0.012, 0.02 * fs, 0.011 * fs, 0.026 * fs],
+        [0.04 * fs, -0.016, 0.012 * fs, 0.008 * fs, 0.02 * fs],
+        [0.05 * fs, -0.018, 0.004, 0.004, 0.006]
+      ], 4, "paw", { k: 0.02 }));
+      // 指：足先の前に 4 本の指の膨らみと爪（皮膚の格子より細かいので別の網格、足ごとに 1 つにまとめる）
+      if (!lite) {
+        var pc = paintFor("paw", front ? 5 : 7, 0)(1, 0, 0, 0.03, -0.012, 0), nc = [0.11, 0.09, 0.08];
+        var TO = [[0.029, -0.008, 0.0118], [0.034, -0.0026, 0.0122], [0.034, 0.0026, 0.0122], [0.029, 0.008, 0.0118]];
+        var parts = [];
+        TO.forEach(function (q) {
+          var tz = q[1] * fs * 2.4, tx = q[0] * fs + (Math.abs(q[1]) > 0.005 ? 0 : 0.002), r = q[2] * fs;
+          parts.push({ g: new T.SphereGeometry(1, 10, 7), s: [r * 1.2, r * 0.82, r * 0.88], p: [tx, -0.024 + r * 0.8, tz], r: -0.15, c: pc });
+          parts.push({ g: new T.ConeGeometry(1, 1, 6), s: [0.0032 * fs, 0.01 * fs, 0.0028 * fs], p: [tx + r * 1.1, -0.024 + r * 0.4, tz], r: -2.1, c: nc });
+        });
+        var tg = mergeParts(T, parts);
+        foot.add(mesh(T, tg, toeMat(), true));
+      }
       hip.rotation.z = rest[0]; knee.rotation.z = rest[1]; ankle.rotation.z = rest[2];
       return { hip: hip, knee: knee, ankle: ankle, rest: rest, front: front, L: L };
     }
-    // 球體（腳掌）用頂點色上色
-    function recolor(g, name) {
-      var p = g.attributes.position, cs = [], fn = paintFor(name);
-      for (var i = 0; i < p.count; i++) { var c = fn(1, p.getY(i) > 0 ? 1 : -1, 0, p.getX(i), p.getY(i), p.getZ(i)); cs.push(c[0], c[1], c[2]); }
-      g.setAttribute("color", new T.Float32BufferAttribute(cs, 3));
-      return g;
-    }
     var legs = [leg(true, 1), leg(true, -1), leg(false, 1), leg(false, -1)];
-    // 腿的花紋 u 要用整條腿的位置：依各段的 u0/u1 重新上色
-    segs.forEach(function (sg) {
-      var g = sg.mesh.geometry, pp = g.attributes.position, cc = g.attributes.color, fn = paintFor(sg.name);
-      var miny = Infinity, maxy = -Infinity, i;
-      for (i = 0; i < pp.count; i++) { miny = Math.min(miny, pp.getY(i)); maxy = Math.max(maxy, pp.getY(i)); }
-      for (i = 0; i < pp.count; i++) {
-        var u = lerp(sg.u0, sg.u1, (maxy - pp.getY(i)) / ((maxy - miny) || 1));
-        var c = fn(u, 0, 0, pp.getX(i) + 5, pp.getY(i), pp.getZ(i));
-        cc.setXYZ(i, c[0], c[1], c[2]);
-      }
-      cc.needsUpdate = true;
-    });
 
     // 尾巴：tail（左右搖，rotation.y）→ tailP（上下角度，rotation.z）→ 網格
-    var tail = new T.Group(); tail.position.set(-0.45 * bl, 0.085, 0); body.add(tail);
-    var tailP = new T.Group(); tail.add(tailP);
+    var tail = new T.Bone(); tail.position.set(-0.99 * BL, 0.085, 0); body.add(tail);
+    var tailP = new T.Bone(); tail.add(tailP);
     var tailRest = 0.45, tm, tf = coat === 2 ? 0.025 : 0;
     if (m.tail === "curl") {
       tm = part([
@@ -504,36 +944,13 @@
     tailP.add(tm);
     tailP.rotation.z = tailRest;
 
+    var skin = buildSkin(T, root, b.id + (lite ? ":lo" : ":hi"), lite, coat, fur);
     root.scale.setScalar(S);
     return {
       root: root, body: body, head: head, neck: neck, jaw: jaw, ears: ears, legs: legs, tail: tail, tailP: tailP, tailRest: tailRest,
-      S: S, legLen: legLen, bodyY: bodyY, headY0: hy, phase: gate * 1.3, wrap: wrap, cloth: cloth,
-      muzzle: { x: 0.08 + sn * 0.55, len: sn + 0.07, r: 0.062 * sk2 }
+      S: S, legLen: legLen, bodyY: bodyY, headY0: hy, phase: gate * 1.3, wrap: wrap, cloth: cloth, skin: skin,
+      skull: skull, muzzle: { x: mx + ml * 0.5, len: ml + 0.05, r: 0.052 * sk2 }
     };
-  }
-
-  // 背布貼圖：閘門顏色＋兩側的號碼（round＝白底圓形號碼，給真賽狗的外套）
-  function blanketTex(T, gate, round) {
-    var W = 256, H = 128, c = document.createElement("canvas"); c.width = W; c.height = H;
-    var g = c.getContext("2d");
-    g.fillStyle = D.GATE_COLORS[gate]; g.fillRect(0, 0, W, H);
-    // 布邊
-    g.fillStyle = "rgba(255,255,255,0.85)"; g.fillRect(0, 0, W, 5); g.fillRect(0, H - 5, W, 5); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);
-    g.fillStyle = "rgba(0,0,0,0.12)"; g.fillRect(0, H / 2 - 2, W, 4);
-    // 貼圖的 v 沿著身體繞一圈：+Z 側在上半部、−Z 側在下半部，兩邊的文字方向不同
-    [[0.21, 1, -1], [0.79, -1, 1]].forEach(function (q) {
-      g.save();
-      g.translate(W / 2, q[0] * H);
-      g.scale(q[1], q[2]);
-      if (round) { g.fillStyle = "#fff"; g.beginPath(); g.arc(0, 0, 25, 0, Math.PI * 2); g.fill(); g.fillStyle = "#111"; }
-      else { g.fillStyle = D.GATE_TEXT[gate]; }
-      g.font = "bold 40px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillText(String(gate + 1), 0, 2);
-      g.restore();
-    });
-    var tx = new T.CanvasTexture(c);
-    tx.anisotropy = 4;
-    return tx;
   }
 
   // 動畫：v＝速度、mode＝動作、sp＝目前動作區段 { p（0〜1）, ev }
@@ -573,18 +990,15 @@
     jawOpen = sm(3.5, 7, v) * (0.22 + 0.05 * Math.sin(t * 11));
     if (v < 0.3 && mode === M.run) { for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; ankles[k] = 0; } jawOpen = 0.12 + 0.05 * Math.sin(t * 9); }
     if (mode === M.wade) {
-      // 涉水：抬高腳步
       for (k = 0; k < 4; k++) { hips[k] *= 0.8; knees[k] = (k < 2 ? 0.6 : -0.6) * (0.5 + Math.max(0, Math.sin(ph + k)) * 0.8); ankles[k] = (k < 2 ? -0.8 : 0.6) * Math.max(0, Math.sin(ph + k)); }
       y += 0.04;
     } else if (mode === M.jump || mode === M.dive) {
-      // 跳躍：前腳收起、後腳往後伸直
       hips = [0.75, 0.65, -0.7, -0.75]; knees = [0.5, 0.5, 0.25, 0.25]; ankles = [-1.5, -1.4, 0.2, 0.2];
       pitch = sp ? (0.5 - sp.p) * 0.6 : 0; headPitch = -0.1; jawOpen = 0.05;
     } else if (mode === M.crawl) {
       y = d.bodyY * 0.62; for (k = 0; k < 4; k++) { hips[k] *= 0.6; knees[k] = (k < 2 ? 1 : -1) * 0.9; ankles[k] = (k < 2 ? -0.6 : 0.6); }
       headY = -0.06; headPitch = -0.2;
     } else if (mode === M.swim) {
-      // 狗爬式：前腳划水、後腳踢水
       y = ((d.wt || WATER_TOP) - 0.06) / d.S;
       for (k = 0; k < 4; k++) { hips[k] = Math.sin(ph * 1.6 + k * 1.5) * 0.7; knees[k] = (k < 2 ? 0.5 : -0.4) * (0.5 + 0.5 * Math.sin(ph * 1.6 + k * 1.5 + 1)); ankles[k] = k < 2 ? -0.6 : 0.3; }
       headPitch = 0.45; pitch = -0.1; jawOpen = 0.04;
@@ -602,7 +1016,6 @@
       hips[0] = hips[1] = 0.15; knees[0] = knees[1] = -0.1;
       headPitch = -1.05; headY = -0.02; pitch = -0.12; jawOpen = 0.12 + 0.1 * Math.max(0, Math.sin(t * 14));
     } else if (mode === M.sit) {
-      // 坐下：後腳折起、前腳撐直、身體抬起
       hips = [-0.45, -0.45, 1.15, 1.15]; knees = [0.1, 0.1, -1.35, -1.35]; ankles = [0, 0, 1.35, 1.35];
       pitch = 0.62; y = d.bodyY * 0.66; headPitch = -0.3; jawOpen = 0.15 + 0.05 * Math.sin(t * 8);
     } else if (mode === M.stun) {
@@ -611,19 +1024,14 @@
     } else if (mode === M.mud) {
       for (k = 0; k < 4; k++) { knees[k] *= 1.4; ankles[k] *= 1.3; }
     } else if (mode === M.wait) {
-      // 停下來觀望：四腳站好、左右張望
       for (k = 0; k < 4; k++) { hips[k] = 0; knees[k] = 0; ankles[k] = 0; }
       headPitch = 0.15; roll = Math.sin(t * 2.4) * 0.05; jawOpen = 0.1 + 0.05 * Math.sin(t * 9);
     } else if (mode === M.ride) {
-      // 站在板子上：腳張開微蹲、身體左右平衡
       hips = [-0.25, -0.25, 0.3, 0.3]; knees = [0.35, 0.35, -0.45, -0.45]; ankles = [0, 0, 0.2, 0.2];
       y = d.bodyY * 0.9; roll = Math.sin(t * 3.1 + d.phase) * 0.12; headPitch = 0.1;
     } else if (mode === M.slide) {
-      // 溜滑梯：前腳伸直、後腳收起
       hips = [0.7, 0.7, 0.9, 0.9]; knees = [-0.2, -0.2, -1.2, -1.2]; ankles = [0, 0, 1.2, 1.2];
       y = d.bodyY * 0.72; headPitch = 0.2; jawOpen = 0.2;
-    } else if (mode === M.fin) {
-      // 衝過終點後慢慢停下
     }
     for (k = 0; k < 4; k++) {
       var lg = legs[k];
@@ -641,13 +1049,11 @@
     if (d.tailP) d.tailP.rotation.z = d.tailRest + (d.tailRest > 0 ? -0.3 * gal * sp6 : 0.15 * gal * sp6) + Math.sin(ph * 2) * 0.06 * gal;
     // 耳朵：跑步時隨步伐擺動、立耳往後貼
     if (d.ears) d.ears.forEach(function (e) {
-      if (e.type === "floppy") { e.g.rotation.z = e.z + Math.sin(ph * 2 + 0.8) * 0.35 * gal * sp6 + 0.3 * gal * sp6; e.g.rotation.x = e.x + Math.sin(ph * 2) * 0.12 * sp6 * e.sz; }
-      else { e.g.rotation.z = e.z - 0.35 * gal * sp6; e.g.rotation.x = e.x + 0.1 * gal * sp6 * e.sz; }
+      if (e.type === "floppy") { e.g.rotation.z = e.z + Math.sin(ph * 2 + 0.8) * 0.3 * gal * sp6 - 0.55 * gal * sp6; e.g.rotation.x = e.x + Math.sin(ph * 2) * 0.12 * sp6 * e.sz; }
+      else { e.g.rotation.z = e.z + 0.35 * gal * sp6; e.g.rotation.x = e.x + 0.1 * gal * sp6 * e.sz; }
     });
   }
 
-  // ---------------- 場景 ----------------
-  // 天空／霧／光線依天氣；地面與跑道顏色依地形（下雪時非雪山地形的地面也會積雪）
   var WX_LOOK = {
     sunny: { sky: 0x86c1ee, fog: [120, 450], sun: 1.0 }, cloudy: { sky: 0xa9b8c6, fog: [90, 330], sun: 0.7 },
     hot: { sky: 0x9fd0f5, fog: [110, 420], sun: 1.15 }, rain: { sky: 0x8a96a2, fog: [60, 240], sun: 0.55 },
@@ -1395,7 +1801,7 @@
     // 口罩：依吻部長度套在嘴上
     var mz = m.muzzle || { x: 0.22, len: 0.2, r: 0.075 };
     var muz = mesh(T, new T.CylinderGeometry(mz.r * 1.15, mz.r * 0.85, mz.len, 8, 2, true), new T.MeshStandardMaterial({ color: 0x212121, wireframe: true }));
-    muz.rotation.z = Math.PI / 2; muz.position.set(mz.x, -0.03, 0); m.head.add(muz);
+    muz.rotation.z = Math.PI / 2; muz.position.set(mz.x, -0.03, 0); (m.skull || m.head).add(muz);
   }
 
   function create(container, card, result, opts) {
@@ -1428,7 +1834,7 @@
 
     var n = card.dogs.length;
     var dogs = card.dogs.map(function (d, i) {
-      var m = buildDog(T, d.breed, i);
+      var m = buildDog(T, d.breed, i, !hi);
       if (CROWD) {
         dressRacer(T, m, i);
         // 喊「賽狗」成功：腳下亮一圈粉紅
@@ -1769,8 +2175,9 @@
       dispose: function () {
         window.removeEventListener("resize", onResize);
         scene.traverse(function (o) {
-          if (o.geometry) o.geometry.dispose();
-          if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); }); }
+          // 犬種ごとにキャッシュした皮膚の形・素材・毛並み（userData.shared）は次のレースでも使うので破棄しない
+          if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+          if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (m.userData.shared) return; if (m.map && !m.map.userData.shared) m.map.dispose(); m.dispose(); }); }
         });
         renderer.dispose();
         if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
@@ -1904,7 +2311,7 @@
     return {
       dispose: function () {
         dead = true; cancelAnimationFrame(raf);
-        scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+        scene.traverse(function (o) { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); if (o.material && !o.material.userData.shared) { if (o.material.map && !o.material.map.userData.shared) o.material.map.dispose(); o.material.dispose(); } });
         renderer.dispose();
         if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
       }
