@@ -1851,6 +1851,90 @@
     return cv;
   }
 
+  // 陀螺本體（使用者指定 2026-12-05「優化戰鬥陀螺本體 更精緻」）：刀身底下的一顆真的陀螺。
+  // 由下而上：接地影 → 金屬外輪（固定光源的漸層、上緣高光、齒紋）→ 玩家色漆盤（同心刻線）→ 金色三つ巴 → 中心軸蓋。
+  // 轉得快時紋樣糊成同心光帶；勢い低時歲差晃動（盤面壓扁、往一側偏、影子變大）；退場時倒下（壓扁、偏移、變暗）。
+  // 只在陀螺模式畫（試合的刀不自轉）。t＝場上時間（秒）。
+  function drawTop(ctx, f, s, dpr, t, dead) {
+    var R0 = f.prof.radius * s * 0.46, spin = dead ? 0 : Math.max(0, Math.min(1, f.spin || 0)), dir = f.dir || 1;
+    var n = parseInt(String(f.color).slice(1), 16);
+    if (isNaN(n) || String(f.color).length !== 7) n = 0x9aa0a6;   // 不是 6 位 hex 的顏色就畫成灰色
+    var cr = (n >> 16) & 255, cg = (n >> 8) & 255, cb = n & 255;
+    function rgb(k, a) { return "rgba(" + Math.round(Math.min(255, cr * k)) + "," + Math.round(Math.min(255, cg * k)) + "," + Math.round(Math.min(255, cb * k)) + "," + (a === undefined ? 1 : a) + ")"; }
+    // 歲差：勢い 0.35 以下開始晃，退場時完全倒下
+    var wob = dead ? 1 : Math.max(0, Math.min(1, (0.35 - spin) / 0.35)), ph = dead ? (f.rot || 0) : t * (3 + 5 * spin) * dir;
+    var ox = Math.cos(ph) * R0 * 0.2 * wob, oy = Math.sin(ph) * R0 * 0.2 * wob, sq = 1 - (dead ? 0.42 : 0.22 * wob);
+    ctx.save();
+    if (dead) ctx.globalAlpha *= 0.5;   // 倒下的陀螺和刀身（0.35）一樣暗
+    // 接地影（光源在左上）
+    var sg = ctx.createRadialGradient(R0 * 0.16, R0 * 0.24, R0 * 0.2, R0 * 0.16, R0 * 0.24, R0 * (1.15 + 0.25 * wob));
+    sg.addColorStop(0, "rgba(0,0,0,0.45)"); sg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(R0 * 0.16, R0 * 0.24, R0 * (1.15 + 0.25 * wob), 0, Math.PI * 2); ctx.fill();
+    ctx.translate(ox, oy);
+    ctx.rotate(ph); ctx.scale(sq, 1); ctx.rotate(-ph);
+    // 側面的厚度：往右下錯開一點的暗色金屬
+    ctx.fillStyle = "#1c1f24"; ctx.beginPath(); ctx.arc(R0 * 0.05, R0 * 0.09, R0, 0, Math.PI * 2); ctx.fill();
+    // 金屬外輪
+    var mg = ctx.createLinearGradient(-R0, -R0, R0, R0);
+    mg.addColorStop(0, "#f4f1ea"); mg.addColorStop(0.35, "#a9adb3"); mg.addColorStop(0.62, "#5b6068"); mg.addColorStop(1, "#2a2d33");
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(0, 0, R0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(10,12,16,0.7)"; ctx.lineWidth = Math.max(1, 1.2 * dpr); ctx.stroke();
+    // 齒紋：隨刀轉，快時糊成一圈
+    var rot = f.rot || 0, blur = spin > 0.45 && !dead;
+    ctx.strokeStyle = "rgba(20,22,26," + (blur ? 0.25 : 0.55) + ")"; ctx.lineWidth = Math.max(1, R0 * 0.05);
+    if (blur) { ctx.beginPath(); ctx.arc(0, 0, R0 * 0.91, 0, Math.PI * 2); ctx.stroke(); }
+    else for (var i = 0; i < 16; i++) { var ga = rot + i * Math.PI / 8; ctx.beginPath(); ctx.moveTo(Math.cos(ga) * R0 * 0.84, Math.sin(ga) * R0 * 0.84); ctx.lineTo(Math.cos(ga) * R0 * 0.97, Math.sin(ga) * R0 * 0.97); ctx.stroke(); }
+    // 外輪上緣的高光（固定光源）
+    ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = Math.max(1, R0 * 0.06);
+    ctx.beginPath(); ctx.arc(0, 0, R0 * 0.93, Math.PI * 1.05, Math.PI * 1.55); ctx.stroke();
+    // 漆盤
+    var R1 = R0 * 0.8, lg = ctx.createRadialGradient(-R1 * 0.35, -R1 * 0.4, R1 * 0.1, 0, 0, R1);
+    lg.addColorStop(0, rgb(1.35)); lg.addColorStop(0.55, rgb(0.95)); lg.addColorStop(1, rgb(0.45));
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(0, 0, R1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = Math.max(1, dpr); ctx.stroke();
+    // 同心刻線（暗線＋錯開的亮線＝刻下去的溝）
+    [0.62, 0.44].forEach(function (k) {
+      ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = Math.max(1, 0.9 * dpr);
+      ctx.beginPath(); ctx.arc(0, 0, R1 * k, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.beginPath(); ctx.arc(0, 0, R1 * k + Math.max(1, 0.9 * dpr), Math.PI * 0.9, Math.PI * 1.7); ctx.stroke();
+    });
+    // 金色三つ巴：隨刀轉；快時畫成幾道錯開的殘影，再快就糊成金色光帶
+    function tomoe(a0, alpha) {
+      ctx.save(); ctx.rotate(a0); ctx.globalAlpha *= alpha;
+      for (var k = 0; k < 3; k++) {
+        ctx.rotate(Math.PI * 2 / 3);
+        ctx.beginPath();
+        ctx.arc(R1 * 0.36, 0, R1 * 0.13, 0, Math.PI * 2);
+        ctx.moveTo(R1 * 0.49, 0);
+        ctx.quadraticCurveTo(R1 * 0.5, R1 * 0.34 * dir, R1 * 0.12, R1 * 0.5 * dir);
+        ctx.quadraticCurveTo(R1 * 0.36, R1 * 0.22 * dir, R1 * 0.23, 0);
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.strokeStyle = "rgba(60,38,8,0.85)"; ctx.lineWidth = Math.max(1, 0.8 * dpr);
+    ctx.fillStyle = "#d8b45a";
+    if (spin > 0.75 && !dead) {
+      var bg = ctx.createRadialGradient(0, 0, R1 * 0.2, 0, 0, R1 * 0.62);
+      bg.addColorStop(0, "rgba(216,180,90,0)"); bg.addColorStop(0.55, "rgba(216,180,90,0.45)"); bg.addColorStop(1, "rgba(216,180,90,0)");
+      ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(0, 0, R1 * 0.62, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#d8b45a"; tomoe(rot, 0.25);
+    } else if (blur) {
+      for (var b = 0; b < 4; b++) tomoe(rot - dir * b * 0.18, b ? 0.22 : 0.7);
+    } else tomoe(rot, 1);
+    // 固定光源的漆面高光
+    var hg = ctx.createRadialGradient(-R1 * 0.38, -R1 * 0.42, 0, -R1 * 0.38, -R1 * 0.42, R1 * 0.55);
+    hg.addColorStop(0, "rgba(255,255,255,0.45)"); hg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(0, 0, R1, 0, Math.PI * 2); ctx.fill();
+    // 中心軸蓋
+    var R2 = R0 * 0.2, cg2 = ctx.createRadialGradient(-R2 * 0.4, -R2 * 0.4, R2 * 0.1, 0, 0, R2);
+    cg2.addColorStop(0, "#fff6d8"); cg2.addColorStop(0.5, "#c99a3c"); cg2.addColorStop(1, "#5e4416");
+    ctx.fillStyle = cg2; ctx.beginPath(); ctx.arc(0, 0, R2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(40,28,8,0.8)"; ctx.lineWidth = Math.max(1, 0.8 * dpr); ctx.stroke();
+    ctx.restore();
+  }
+
   function drawBlade(ctx, f, s) {
     var r = f.prof.radius * s, gl = glyphOf(f), px1 = (window.devicePixelRatio || 1) / r;
     var art = f.noArt ? null : artTopId(f), artCv = art ? artTopTinted(art, f.color) : null;
@@ -2250,8 +2334,9 @@
       a.fighters.forEach(function (f) {
         if (f.alive) return;
         ctx.save();
-        ctx.globalAlpha = 0.35;
         ctx.translate(f.x * s, f.y * s);
+        if (a.mode !== "shiai") drawTop(ctx, f, s, dpr, a.time, true);
+        ctx.globalAlpha = 0.35;
         drawBlade(ctx, f, s);
         ctx.restore();
       });
@@ -2328,6 +2413,7 @@
           ctx.restore();
         }
         var keepA = ctx.globalAlpha;
+        if (a.mode !== "shiai") drawTop(ctx, f, s, dpr, a.time, false);
         tr.forEach(function (gp, gi) {
           ctx.save();
           ctx.translate((gp.x - f.x) * s, (gp.y - f.y) * s);
