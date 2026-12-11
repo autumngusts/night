@@ -151,7 +151,9 @@ prompt 時，成員一覽仍包含已有專屬圖的敵人。
 2. 在外部服務生成，用 `sprite_sheet_relay.js` 切成規格 sheet（見下）
 3. `node tools/sprite_check/sprite_verify.js` 檢查檔名在登錄表內、為合法 PNG、寬高可整除為 6×8 的正方格
 4. `node tools/sprite_check/sprite_pack.js --write` 把登錄表的 `available` 更新為 true
-5. `py -3 generate.py` 重新建置
+5. `py -3 tools/sprite_check/sprite_shrink.py --write` 把新 sheet 量化成 256 色 PNG（約減 70〜75% 容量；已縮過的會跳過）。
+   **commit 前一定要跑**：RGBA 原檔一張約 2 MB，commit 進去就會永久留在 git 歷史裡（2026-12-08 曾因此累積 186 MB）
+6. `py -3 generate.py` 重新建置
 
 ### 取材（`sprite_sheet_relay.js`）的預設與例外
 

@@ -13,15 +13,21 @@ function decode(file) {
   // ctype 6 = RGBA、2 = RGB（アルファ無し）。生成サービスは後者を返すことがあり、
   // その場合「透過」は市松模様として画素に焼き込まれている。読めないと判別もできないので
   // どちらも受ける。RGB は読み込み時に alpha=255 を足して RGBA に揃える。
-  if (depth !== 8 || (ctype !== 6 && ctype !== 2) || interlace !== 0) {
-    throw new Error("only 8bit RGB/RGBA non-interlaced supported (got depth=" + depth + " ctype=" + ctype + ")");
+  // ctype 3 = 8bit 調色盤（PLTE＋tRNS）。2026-12-08 起 static_src/images/sprites/ 的成品
+  // 會用 tools/sprite_check/sprite_shrink.py 量化成 256 色以縮小容量，verify 的格子檢查要讀得到。
+  if (depth !== 8 || (ctype !== 6 && ctype !== 2 && ctype !== 3) || interlace !== 0) {
+    throw new Error("only 8bit RGB/RGBA/palette non-interlaced supported (got depth=" + depth + " ctype=" + ctype + ")");
   }
-  const srcBpp = ctype === 6 ? 4 : 3;
+  const srcBpp = ctype === 6 ? 4 : ctype === 3 ? 1 : 3;
   let off = 8;
   const idat = [];
+  let plte = null;
+  let trns = null;
   while (off < b.length - 8) {
     const len = b.readUInt32BE(off);
     const type = b.toString("ascii", off + 4, off + 8);
+    if (type === "PLTE") plte = b.subarray(off + 8, off + 8 + len);
+    if (type === "tRNS") trns = b.subarray(off + 8, off + 8 + len);
     if (type === "IDAT") idat.push(b.subarray(off + 8, off + 8 + len));
     if (type === "IEND") break;
     off += 12 + len;
@@ -54,6 +60,18 @@ function decode(file) {
     }
   }
   if (srcBpp === 4) return { width: w, height: h, data: px, hadAlpha: true };
+  if (ctype === 3) {
+    if (!plte) throw new Error("palette PNG without PLTE");
+    const out = Buffer.alloc(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const k = px[i];
+      out[i * 4] = plte[k * 3];
+      out[i * 4 + 1] = plte[k * 3 + 1];
+      out[i * 4 + 2] = plte[k * 3 + 2];
+      out[i * 4 + 3] = trns && k < trns.length ? trns[k] : 255;
+    }
+    return { width: w, height: h, data: out, hadAlpha: !!trns };
+  }
   // RGB → RGBA（alpha は全て 255）。呼び出し側が「元からアルファが無かった」ことを
   // 判別できるよう hadAlpha を返す。
   const rgba = Buffer.alloc(w * h * 4);
