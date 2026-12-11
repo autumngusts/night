@@ -15,7 +15,7 @@ var passed = 0;
 function test(name, fn) { fn(); passed++; console.log("ok - " + name); }
 
 var defs = [];
-[0, 1, 2, 3].forEach(function (n) {
+[0, 1, 2, 3, 4].forEach(function (n) {
   var d = require(path.join(CASES, "yakushi_case_" + n + ".js"));
   if (d && d.id) defs.push(d);
 });

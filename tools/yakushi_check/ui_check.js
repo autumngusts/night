@@ -233,6 +233,37 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await page.locator('[data-ys-case="case0"]').count(), 1);
   assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), false);   // 案 0 已結案 → 案 1 已解鎖，壞 run 被丟棄
 
+  // 案 4：一開始未解鎖；解鎖後開場 →「開場後」小劇場 → 追問時本案配角（【人物】宣告）的名字顯示成說話者
+  assert.strictEqual(await page.locator('[data-ys-case="case4"]').isDisabled(), true, "案 4 一開始要鎖住");
+  await page.evaluate(function () {
+    var s = JSON.parse(localStorage.getItem("pritest-yakushi-save"));
+    s.unlocked.push("case4");
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap('[data-ys-case="case4"]');
+  await tap("#ys-story-skip");                       // 開場
+  assert.ok((await page.textContent("#ys-skit-title")).indexOf("小劇場") >= 0, "案 4「開場後」的小劇場");
+  await tap("#ys-story-skip");
+  r = await run();
+  assert.strictEqual(r.caseId, "case4"); assert.strictEqual(r.phase, "investigate");
+  await tap('[data-ys-spot="pav_tea"]');
+  await tap('[data-ys-spot="pav_qiuwen"]');
+  await tap('#ys-press [data-ys-press="ev_tea"]');
+  await tap("#ys-story-next");                       // 第 2 行是秋紋
+  var who4 = await page.textContent("#ys-story .ys-who");
+  assert.strictEqual(who4, "秋紋", "本案配角的名字要顯示成說話者，實際：" + who4);
+  await tap("#ys-story-skip");
+  // 沒寫「藥材」但有專屬【試藥】的證物（菊花茶）：試藥看得到、能試；鑑定看不到
+  await tap("#ys-open-lab");
+  await tap('[data-ys-lab="test"]');
+  await tap('[data-ys-evidence="ev_tea"]');
+  await tap('[data-ys-test="silver"]');
+  r = await run();
+  assert.ok(r.cards.indexOf("re_tea_silver") >= 0, "菊花茶的銀針結果卡要拿得到");
+  await tap('[data-ys-lab="identify"]');
+  assert.strictEqual(await page.locator('[data-ys-evidence="ev_tea"]').count(), 0, "沒有藥材的證物不能鑑定");
+
   var noScroll = await page.evaluate(function () { return document.documentElement.scrollWidth <= window.innerWidth; });
   assert.ok(noScroll, "手機寬度出現橫向捲動");
   assert.deepStrictEqual(errors, []);

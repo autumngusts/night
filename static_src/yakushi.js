@@ -457,10 +457,14 @@
   // ===== 工作台（鑑定／試藥／調藥）=====
   var Herbs = window.PriTestYakushiHerbs;
   function herbName(id) { var h = Herbs && Herbs.get(id); return h ? h.name : id; }
+  // 鑑定：有「藥材」的證物；試藥：另外加上劇本寫了專屬【試藥】結果的證物（Core.testable）
   function evidenceList() {
-    var run = curRun(), def = curDef(), out = [];
+    var run = curRun(), def = curDef(), out = [], forTest = ui.lab === "test";
     if (!run || !def) return out;
-    run.cards.forEach(function (c) { var d = def.cards[c]; if (d && d.herb && d.kind === "evidence") out.push(c); });
+    run.cards.forEach(function (c) {
+      var d = def.cards[c];
+      if (d && d.kind === "evidence" && (d.herb || (forTest && Core.testable(def, c)))) out.push(c);
+    });
     return out;
   }
   function labEvidence() {

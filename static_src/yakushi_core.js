@@ -10,7 +10,7 @@
   var COLLAPSE_HOURS = 2;     // 體力歸零休息消耗的時辰
   var START_TRUST = 3;        // 指認時的信任
   var REMEDY_MAX_LEVEL = 3;   // 調藥錯誤惡化到這一級就被太醫接手
-  var CASE_ORDER = ["case0", "case1", "case2", "case3"];
+  var CASE_ORDER = ["case0", "case1", "case2", "case3", "case4"];
   var SLOTS = ["who", "what", "how", "why"];
 
   // 用沒有原型的物件，"__proto__"、"toString" 之類的鍵永遠查不到東西
@@ -238,16 +238,18 @@
     return { ok: true };
   }
 
+  function testable(def, evidenceId) { return (def.tests || []).some(function (t) { return t.evidence === evidenceId; }); }
   function runTest(run, evidenceId, method) {
     if (run.phase !== "investigate") return { error: "phase" };
     if (H().METHODS.indexOf(method) < 0) return { error: "method" };
     var def = getCase(run.caseId), c = cardDef(def, evidenceId);
-    if (!c || !c.herb) return { error: "evidence" };
+    // 能試藥的證物：有「藥材」的，或劇本為它寫了專屬【試藥】結果的（例：驗證一杯茶其實無毒，2026-12-11）
+    if (!c || !(c.herb || testable(def, evidenceId))) return { error: "evidence" };
     if (!has(run, evidenceId)) return { error: "missing" };
     var key = evidenceId + "|" + method;
     if (key in run.tested) return { ok: true, text: run.tested[key], gives: null, collapsed: false, repeat: true };
     var entry = (def.tests || []).filter(function (t) { return t.evidence === evidenceId && t.method === method; })[0];
-    var herb = H().get(c.herb);
+    var herb = c.herb ? H().get(c.herb) : null;
     var text = entry ? entry.text : (herb && herb.tests && herb.tests[method]) || null;
     run.tested[key] = text;
     spend(run, 1);
@@ -382,7 +384,7 @@
     toBoard: toBoard, backToInvestigate: backToInvestigate,
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
     canPress: canPress, press: press,
-    evidenceTags: evidenceTags, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy,
+    evidenceTags: evidenceTags, testable: testable, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy,
     placeCard: placeCard, submit: submit, currentRebuttal: currentRebuttal, present: present,
     rating: rating, deepOption: deepOption, finish: finish
   };

@@ -32,6 +32,7 @@ CASE_FILES: tuple[tuple[str, str], ...] = (
     ("case1.txt", "yakushi_case_1.js"),
     ("case2.txt", "yakushi_case_2.js"),
     ("case3.txt", "yakushi_case_3.js"),
+    ("case4.txt", "yakushi_case_4.js"),
 )
 
 SPOT_KINDS = {"查看": "look", "問話": "talk"}
