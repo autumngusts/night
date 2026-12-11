@@ -1,5 +1,5 @@
 // 少女藥師的獨語（yakushi）：規則核心。不碰 DOM、不讀寫 localStorage；畫面（yakushi.js）只呼叫這裡。
-// 規則依據 docs/yakushi_game_design.md。案件資料由 yakushi_case_*.js 用 registerCase() 登記。
+// 規則依據 docs/yakushi_game_design.md。案件資料由 yakushi_case_*.js（建置時從 site_src/yakushi_story/*.txt 劇本檔產生）用 registerCase() 登記。
 (function () {
   "use strict";
   var root = typeof window !== "undefined" ? window : globalThis;
@@ -57,6 +57,7 @@
       caseId: caseId, hours: def.hours, stamina: START_STAMINA, trust: START_TRUST, place: def.startPlace,
       cards: (def.startCards || []).slice(), done: {}, identified: {}, tested: {}, patients: {},
       board: { who: null, what: null, how: null, why: null, deep: null },
+      solved: {}, qtries: {}, skits: {}, pressed: {},
       submits: 0, mispresent: 0, accuseFails: 0, accuseStep: 0, phase: "investigate", result: null
     };
     (def.patients || []).forEach(function (p) { run.patients[p.id] = { level: 0, cured: false, lost: false }; });
@@ -86,17 +87,117 @@
   }
   function visit(run, spotId) {
     if (run.phase !== "investigate") return { error: "phase" };
-    var f = findSpot(getCase(run.caseId), spotId);
+    var def = getCase(run.caseId), f = findSpot(def, spotId);
     if (!f) return { error: "spot" };
     if (f.place.id !== run.place) return { error: "place" };
     if (run.done[spotId]) return { error: "done" };
     if (!spotOpen(run, f.spot)) return { error: "locked" };
     run.done[spotId] = true;
+    // 時機「查看 X 前」的小劇場：在描述之前播（畫面負責播放順序）
+    var before = (def.skits || []).filter(function (sk) { return sk.when.type === "spot" && sk.when.ref === spotId && !run.skits[sk.id]; });
+    before.forEach(function (sk) { run.skits[sk.id] = true; });
     f.spot.gives.forEach(function (c) { addCard(run, c); });
     spend(run, f.spot.cost == null ? 1 : f.spot.cost);
-    return { ok: true, text: f.spot.text, gives: f.spot.gives.slice() };
+    return { ok: true, text: f.spot.text, gives: f.spot.gives.slice(), skits: before };
   }
-  function toBoard(run) { if (run.phase === "investigate") run.phase = "board"; }
+
+  // ---- 疑點、推論卡（擴張計畫 M1，docs/yakushi_expansion_plan.md §3.3）----
+  //   疑點＝「哪幾張卡對不上／連起來」：玩家從手上的卡選出答案（順序不拘），對了得到「獲得」的卡（通常是推論卡）。
+  //   答錯不扣時辰、不影響評價（只記次數）。調查中與推理板上都能作答（時辰用完被迫進推理板時也不會卡死）。
+  //   案件的 requiredPuzzles 全部解開前，不能「自願」進推理板（時辰用完仍會強制進入）。
+  function findPuzzle(def, id) {
+    var list = (def && def.puzzles) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function puzzleVisible(run, q) { return (q.requires || []).every(function (c) { return has(run, c); }); }
+  // puzzleList(run) → [{id, question, hint, slots, required, solved, tries, gives}]（只列已出現的）
+  function puzzleList(run) {
+    var def = getCase(run.caseId), req = def.requiredPuzzles || [];
+    return (def.puzzles || []).filter(function (q) { return puzzleVisible(run, q); }).map(function (q) {
+      return { id: q.id, question: q.question, hint: q.hint || "", slots: q.answer.length, required: req.indexOf(q.id) >= 0,
+        solved: !!run.solved[q.id], tries: run.qtries[q.id] || 0, answer: run.solved[q.id] ? q.answer.slice() : null, gives: q.gives.slice() };
+    });
+  }
+  function requiredLeft(run) {
+    var def = getCase(run.caseId);
+    return (def.requiredPuzzles || []).filter(function (id) { return !run.solved[id]; });
+  }
+  // answerPuzzle(run, qid, cardIds) → {ok, hit, gives, lines} | {ok, hit:false, miss} | {error}
+  function answerPuzzle(run, qid, cardIds) {
+    if (run.phase !== "investigate" && run.phase !== "board") return { error: "phase" };
+    var q = findPuzzle(getCase(run.caseId), qid);
+    if (!q || !puzzleVisible(run, q)) return { error: "puzzle" };
+    if (run.solved[qid]) return { error: "done" };
+    if (!Array.isArray(cardIds) || cardIds.length !== q.answer.length) return { error: "count" };
+    if (cardIds.some(function (c, i) { return !has(run, c) || cardIds.indexOf(c) !== i; })) return { error: "card" };
+    if (sameSet(cardIds, q.answer)) {
+      run.solved[qid] = true;
+      q.gives.forEach(function (c) { addCard(run, c); });
+      return { ok: true, hit: true, gives: q.gives.slice(), lines: q.lines || [] };
+    }
+    run.qtries[qid] = (run.qtries[qid] || 0) + 1;
+    return { ok: true, hit: false, miss: q.miss || null };
+  }
+
+  // ---- 小劇場（§3.4）：條件成立就播一次。「查看 X 前」由 visit() 回傳，其餘由畫面在每次重繪前呼叫 takeSkits() ----
+  function skitDue(run, sk) {
+    var w = sk.when;
+    switch (w.type) {
+      case "start": return true;
+      case "card": return has(run, w.ref);
+      case "solved": return !!run.solved[w.ref];
+      case "missed": return (run.qtries[w.ref] || 0) > 0;
+      case "board": return run.phase !== "investigate";
+      default: return false;
+    }
+  }
+  function takeSkits(run) {
+    if (run.phase !== "investigate" && run.phase !== "board") return [];
+    var out = [];
+    (getCase(run.caseId).skits || []).forEach(function (sk) {
+      if (sk.when.type === "spot" || run.skits[sk.id] || !skitDue(run, sk)) return;
+      run.skits[sk.id] = true;
+      out.push(sk);
+    });
+    return out;
+  }
+
+  // ---- 追問（§3.5）：問過的人，出示手上的卡再問一次 ----
+  function pressList(def, spotId) { return ((def && def.presses) || []).filter(function (p) { return p.spot === spotId; }); }
+  function canPress(run, spotId) {
+    var def = getCase(run.caseId), f = findSpot(def, spotId);
+    return !!f && run.phase === "investigate" && f.place.id === run.place && !!run.done[spotId] && pressList(def, spotId).some(function (p) { return p.card; });
+  }
+  // press(run, spotId, cardId) → {ok, hit, repeat, lines, gives} | {error}
+  //   出示對的卡：得到「獲得」、花「時辰」（不寫＝0）；同一張再出示只重播對白。
+  //   出示其他卡：播【追問 X】其他 的對白（沒寫就沒有對白），花它的時辰（不寫＝1）。
+  function press(run, spotId, cardId) {
+    if (run.phase !== "investigate") return { error: "phase" };
+    if (!canPress(run, spotId)) return { error: "spot" };
+    if (!has(run, cardId)) return { error: "card" };
+    var list = pressList(getCase(run.caseId), spotId), key = spotId + "|" + cardId;
+    var hit = list.filter(function (p) { return p.card === cardId; })[0];
+    if (hit) {
+      if (run.pressed[key]) return { ok: true, hit: true, repeat: true, lines: hit.lines, gives: [] };
+      run.pressed[key] = true;
+      hit.gives.forEach(function (c) { addCard(run, c); });
+      spend(run, hit.cost == null ? 0 : hit.cost);
+      return { ok: true, hit: true, repeat: false, lines: hit.lines, gives: hit.gives.slice() };
+    }
+    var other = list.filter(function (p) { return p.card === null; })[0];
+    spend(run, other ? (other.cost == null ? 1 : other.cost) : 1);
+    return { ok: true, hit: false, repeat: false, lines: other ? other.lines : null, gives: [] };
+  }
+
+  // toBoard(run) → {ok:true} | {error:"phase"} | {error:"puzzles", left:[疑點id]}
+  function toBoard(run) {
+    if (run.phase !== "investigate") return { error: "phase" };
+    var left = requiredLeft(run);
+    if (left.length) return { error: "puzzles", left: left };
+    run.phase = "board";
+    return { ok: true };
+  }
   // backToInvestigate(run) → {ok:true}|{error:"phase"|"hours"}
   //   自願進推理板（phase "board"）且時辰還沒用完（hours>0）才能回去調查；時辰用完、指認中、結案都不行。
   function backToInvestigate(run) {
@@ -266,6 +367,9 @@
       if (typeof st.level !== "number" || !(st.level >= 0)) st.level = 0;
       st.cured = st.cured === true; st.lost = st.lost === true;
     });
+    ["solved", "qtries", "skits", "pressed"].forEach(function (k) {   // M1 以前的存檔沒有這些欄位
+      if (!run[k] || typeof run[k] !== "object" || Array.isArray(run[k])) run[k] = {};
+    });
     if (!run.board || typeof run.board !== "object" || Array.isArray(run.board)) run.board = {};
     SLOTS.concat(["deep"]).forEach(function (k) { if (!own(run.board, k) || run.board[k] === undefined) run.board[k] = null; });
     return run;
@@ -276,6 +380,8 @@
     registerCase: registerCase, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
     startCase: startCase, normalizeRun: normalizeRun, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
     toBoard: toBoard, backToInvestigate: backToInvestigate,
+    puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
+    canPress: canPress, press: press,
     evidenceTags: evidenceTags, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy,
     placeCard: placeCard, submit: submit, currentRebuttal: currentRebuttal, present: present,
     rating: rating, deepOption: deepOption, finish: finish

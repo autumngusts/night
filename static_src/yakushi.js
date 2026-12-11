@@ -44,7 +44,8 @@
   var ui = { screen: "title", caseId: null, story: null, spotText: "", hoursOutShown: false,
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
-    selCard: null, boardFeedback: "", accuseReply: "", ending: null };
+    selCard: null, boardFeedback: "", accuseReply: "", ending: null,
+    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null };
   var appEl = null;
 
   function curRun() { return ui.caseId && state.cases[ui.caseId] ? state.cases[ui.caseId].run || null : null; }
@@ -52,11 +53,17 @@
   function done() { save(); render(); }
 
   // ===== 劇情播放器 =====
-  function playLines(lines, doneCb) {
+  function playLines(lines, doneCb, title) {
     if (!lines || !lines.length) { doneCb(); return; }
-    ui.story = { lines: lines, i: 0, done: doneCb };
+    ui.story = { lines: lines, i: 0, done: doneCb, title: title || "" };
     ui.screen = "story";
     render();
+  }
+  // 小劇場：一段一段播，每段開頭顯示標題
+  function playSkits(list, doneCb) {
+    if (!list || !list.length) { doneCb(); return; }
+    var sk = list[0];
+    playLines(sk.lines, function () { playSkits(list.slice(1), doneCb); }, t("ys_skit", { title: sk.title }));
   }
   function storyAdvance() {
     var s = ui.story; if (!s) return;
@@ -98,7 +105,8 @@
     // ln.name：顯示名稱（例如以卡片名稱稱呼的犯人）；否則用人物名；都沒有就是旁白，絕不外露 id
     var named = ln.name || (ln.who && Cast.get(ln.who) ? Cast.get(ln.who).name : "");
     var who = named || t("ys_narrator");
-    return '<div class="ys-story-box"><div id="ys-story"><span class="ys-who' + (named ? "" : " ys-who-narr") + '">' + esc(who) + "</span>" +
+    return '<div class="ys-story-box">' + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
+      '<div id="ys-story"><span class="ys-who' + (named ? "" : " ys-who-narr") + '">' + esc(who) + "</span>" +
       '<p class="ys-line">' + esc(ln.text) + "</p></div>" +
       '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-story-next">' + esc(t("ys_next")) + "</button>" +
       '<button type="button" class="ys-btn ys-btn-quiet" id="ys-story-skip">' + esc(t("ys_skip")) + "</button></div></div>";
@@ -110,6 +118,77 @@
       esc(t("ys_kind_" + info.kind)) + '</span><b class="ys-card-name">' + esc(info.name) + '</b><span class="ys-card-text">' + esc(info.text) + "</span></li>";
   }
 
+  // ===== 點選式場景（2026-12-08）=====
+  // 劇本檔的「位置：左 上 寬 高」（畫面百分比）→ 熱點擺在場景上；沒寫位置的調查點列在場景下方。
+  // 「背景：key」→ static/images/yakushi/scenes/<key>.webp；沒有插圖時顯示水墨底色與場所名。
+  // 網址加 ?ysedit=1：顯示格線與調查點 id，在場景上拖曳會顯示可貼進劇本的「位置：」。
+  var EDIT = /[?&]ysedit=1\b/.test(location.search);
+  var SCENE_BASE = "../static/images/yakushi/scenes/";
+  function spotState(run, sp) { return run.done[sp.id] ? "done" : Core.spotOpen(run, sp) ? "open" : "locked"; }
+  function hotspotHtml(run, sp) {
+    var st = spotState(run, sp), p = sp.pos;
+    var style = "left:" + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + "%";
+    var mark = st === "locked" ? "？" : sp.kind === "talk" ? "問" : "看";
+    var label = st === "locked" ? t("ys_spot_locked") : sp.label;
+    return '<button type="button" class="ys-hot ys-hot-' + st + " ys-hot-" + esc(sp.kind) + '" data-ys-spot="' + esc(sp.id) + '" style="' + style + '"' +
+      (st === "locked" ? " disabled" : "") + ' aria-label="' + esc(label) + '"><span class="ys-hot-mark">' + mark +
+      '</span><span class="ys-hot-label">' + esc(label) + (EDIT ? " <code>" + esc(sp.id) + "</code>" : "") + "</span></button>";
+  }
+  function sceneHtml(run, place) {
+    if (!place) return "";
+    var spots = place.spots || [], placed = spots.filter(function (sp) { return sp.pos; }), loose = spots.filter(function (sp) { return !sp.pos; });
+    var h = "";
+    if (placed.length || place.bg) {
+      var bg = place.bg ? ' style="background-image:url(' + esc(SCENE_BASE + place.bg + ".webp") + ')"' : "";
+      h += '<div id="ys-scene" class="ys-scene' + (place.bg ? " ys-scene-art" : "") + (EDIT ? " ys-scene-edit" : "") + '"' + bg + ">" +
+        '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>";
+      placed.forEach(function (sp) { h += hotspotHtml(run, sp); });
+      if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
+      h += "</div>";
+      if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
+    }
+    if (loose.length) {
+      h += '<div class="ys-spots">';
+      loose.forEach(function (sp) {
+        var st = spotState(run, sp);
+        h += '<button type="button" class="ys-btn ys-spot' + (st === "done" ? " ys-done" : "") + '" data-ys-spot="' + esc(sp.id) + '"' + (st === "locked" ? " disabled" : "") + ">" + esc(sp.label) + "</button>";
+      });
+      h += "</div>";
+    }
+    return h;
+  }
+  // 編輯模式：在場景上拖曳出方框，顯示「位置：左 上 寬 高」
+  var drag = null;
+  function scenePct(scene, e) {
+    var r = scene.getBoundingClientRect();
+    return [Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100)), Math.max(0, Math.min(100, (e.clientY - r.top) / r.height * 100))];
+  }
+  function editRect(a, b) {
+    return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])].map(Math.round);
+  }
+  function bindSceneEdit() {
+    if (!EDIT) return;
+    appEl.addEventListener("pointerdown", function (e) {
+      var scene = e.target && e.target.id === "ys-scene" ? e.target : null;
+      if (!scene) return;
+      drag = { scene: scene, from: scenePct(scene, e) };
+      e.preventDefault();
+    });
+    window.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      var box = document.getElementById("ys-edit-box"), r = editRect(drag.from, scenePct(drag.scene, e));
+      if (!box) return;
+      box.hidden = false;
+      box.style.cssText = "left:" + r[0] + "%;top:" + r[1] + "%;width:" + r[2] + "%;height:" + r[3] + "%";
+    });
+    window.addEventListener("pointerup", function (e) {
+      if (!drag) return;
+      var r = editRect(drag.from, scenePct(drag.scene, e)), out = document.getElementById("ys-edit-out");
+      drag = null;
+      if (out) out.textContent = "位置：" + r.join(" ");
+    });
+  }
+
   function screenInvestigate() {
     var run = curRun(), def = curDef();
     if (!run || !def) { ui.screen = "title"; return screenTitle(); }
@@ -118,21 +197,109 @@
     def.places.forEach(function (p) {
       h += '<button type="button" class="ys-tab' + (p.id === run.place ? " ys-on" : "") + '" data-ys-place="' + esc(p.id) + '">' + esc(p.name) + "</button>";
     });
-    h += '</div><div class="ys-spots">';
+    h += "</div>";
     var place = null;
     def.places.forEach(function (p) { if (p.id === run.place) place = p; });
-    (place ? place.spots : []).forEach(function (sp) {
-      var isDone = !!run.done[sp.id], open = Core.spotOpen(run, sp);
-      h += '<button type="button" class="ys-btn ys-spot' + (isDone ? " ys-done" : "") + '" data-ys-spot="' + esc(sp.id) + '"' + (open || isDone ? "" : " disabled") + ">" + esc(sp.label) + "</button>";
-    });
-    h += '</div><p id="ys-spot-text" class="ys-spot-text">' + esc(ui.spotText) + "</p>";
+    h += sceneHtml(run, place);
+    h += '<p id="ys-spot-text" class="ys-spot-text">' + esc(ui.spotText) + "</p>";
+    h += pressHtml(run, def);
     h += '<h3 class="ys-sub">' + esc(t("ys_cards")) + '</h3><ul id="ys-cards" class="ys-cards">';
     run.cards.forEach(function (c) { h += cardHtml(def, c); });
     h += "</ul>";
-    h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-open-lab">' + esc(t("ys_lab")) + "</button>" +
+    h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-open-lab">' + esc(t("ys_lab")) + "</button>" + notesBtn(run, def) +
       '<button type="button" class="ys-btn ys-btn-main" id="ys-to-board">' + esc(t("ys_to_board")) + "</button>" +
       '<button type="button" class="ys-btn ys-btn-quiet" id="ys-back-title">' + esc(t("ys_back_title")) + "</button></div>";
     return h;
+  }
+
+  // ===== 追問（M1）=====
+  // 問過的人（問話調查點）有【追問】時，點他之後下方出現「出示卡片追問」。
+  function pressHtml(run, def) {
+    var sp = ui.pressSpot;
+    if (!sp || !Core.canPress(run, sp)) return "";
+    var label = "";
+    def.places.forEach(function (p) { p.spots.forEach(function (x) { if (x.id === sp) label = x.label; }); });
+    var h = '<div id="ys-press" class="ys-press"><p class="ys-note">' + esc(t("ys_press_to", { name: label })) + '</p><div class="ys-tabs">';
+    run.cards.forEach(function (c) {
+      h += '<button type="button" class="ys-btn ys-board-card' + (run.pressed[sp + "|" + c] ? " ys-used" : "") + '" data-ys-press="' + esc(c) + '">' + esc(cardName(def, c)) + "</button>";
+    });
+    return h + '</div><div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-press-close">' + esc(t("ys_close")) + "</button></div></div>";
+  }
+
+  // ===== 疑點（M1）=====
+  function notesBtn(run, def) {
+    if (!def.puzzles || !def.puzzles.length) return "";
+    var open = Core.puzzleList(run).filter(function (q) { return !q.solved; }).length;
+    return '<button type="button" class="ys-btn' + (open ? " ys-btn-notes" : "") + '" id="ys-open-notes">' + esc(t("ys_notes_n", { n: open })) + "</button>";
+  }
+  function speakerName(ln) { return ln && ln.who && Cast.get(ln.who) ? Cast.get(ln.who).name : ""; }
+  function screenNotes() {
+    var run = curRun(), def = curDef();
+    if (!run || !def || (run.phase !== "investigate" && run.phase !== "board")) { ui.screen = "title"; return screenTitle(); }
+    var list = Core.puzzleList(run), left = Core.requiredLeft(run).length;
+    var h = '<h2 class="ys-sub">' + esc(t("ys_notes")) + '</h2><p id="ys-notes-left" class="ys-note">' +
+      esc(left ? t("ys_notes_left", { n: left }) : t("ys_notes_clear")) + "</p>";
+    if (!list.length) h += '<p class="ys-note">' + esc(t("ys_q_none")) + "</p>";
+    h += '<div id="ys-q-list" class="ys-q-list">';
+    list.forEach(function (q) {
+      h += '<button type="button" class="ys-btn ys-q' + (q.solved ? " ys-done" : "") + (ui.q === q.id ? " ys-on" : "") + '" data-ys-q="' + esc(q.id) + '">' +
+        (q.required ? '<span class="ys-q-req">' + esc(t("ys_q_required")) + "</span>" : "") + esc(q.question) +
+        (q.solved ? ' <small class="ys-small">' + esc(t("ys_q_solved")) + "</small>" : "") + "</button>";
+    });
+    h += "</div>";
+    var cur = null;
+    list.forEach(function (q) { if (q.id === ui.q) cur = q; });
+    if (cur) {
+      h += '<div id="ys-q-detail" class="ys-q-detail"><p class="ys-line"><b>' + esc(cur.question) + "</b></p>";
+      if (cur.hint) h += '<p class="ys-note">' + esc(cur.hint) + "</p>";
+      if (cur.solved) {
+        h += '<p class="ys-note">' + esc(cur.answer.map(function (c) { return cardName(def, c); }).join(" ＋ ")) + " → " +
+          esc(cur.gives.map(function (c) { return cardName(def, c); }).join("、")) + "</p>";
+      } else {
+        h += '<div class="ys-q-slots">';
+        for (var i = 0; i < cur.slots; i++) {
+          var c = ui.qPick[i];
+          h += '<span class="ys-q-slot' + (c ? " ys-filled" : "") + '">' + esc(c ? cardName(def, c) : "？") + "</span>";
+        }
+        h += '</div><p class="ys-note">' + esc(t("ys_q_pick", { n: cur.slots })) + '</p><div class="ys-tabs">';
+        run.cards.forEach(function (c) {
+          h += '<button type="button" class="ys-btn ys-board-card' + (ui.qPick.indexOf(c) >= 0 ? " ys-selected" : "") + '" data-ys-q-card="' + esc(c) + '">' + esc(cardName(def, c)) + "</button>";
+        });
+        h += '</div><p id="ys-q-feedback" class="ys-spot-text">' + (ui.qFeedback ? (speakerName(ui.qFeedback) ? "<b>" + esc(speakerName(ui.qFeedback)) + "</b>　" : "") + esc(ui.qFeedback.text) : "") + "</p>" +
+          '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-q-submit"' + (ui.qPick.length === cur.slots ? "" : " disabled") + ">" + esc(t("ys_q_submit")) + "</button>" +
+          '<button type="button" class="ys-btn ys-btn-quiet" id="ys-q-clear">' + esc(t("ys_q_clear")) + "</button></div>";
+      }
+      h += "</div>";
+    }
+    return h + '<div class="ys-row"><button type="button" class="ys-btn" id="ys-notes-close">' + esc(t("ys_close")) + "</button></div>";
+  }
+  function notesClick(d, run, def) {
+    if (!run || !def) return false;
+    if (d.ysQ) { if (ui.q !== d.ysQ) { ui.qPick = []; ui.qFeedback = null; } ui.q = d.ysQ; render(); return true; }
+    if (d.ysQCard) {
+      var cur = Core.puzzleList(run).filter(function (q) { return q.id === ui.q; })[0];
+      if (!cur || cur.solved) return true;
+      var i = ui.qPick.indexOf(d.ysQCard);
+      if (i >= 0) ui.qPick.splice(i, 1); else if (ui.qPick.length < cur.slots) ui.qPick.push(d.ysQCard);
+      ui.qFeedback = null; render(); return true;
+    }
+    return false;
+  }
+  function submitPuzzle(run, def) {
+    var r = Core.answerPuzzle(run, ui.q, ui.qPick.slice());
+    if (!r.ok) { render(); return; }
+    ui.qPick = [];
+    if (r.hit) {
+      ui.qFeedback = null; save();
+      var gain = r.gives.map(function (c) {
+        var info = Core.cardInfo(def, c);
+        return { who: null, text: t(info && info.kind === "inference" ? "ys_q_gain" : "ys_q_gain_card", { name: cardName(def, c) }) };
+      });
+      playLines((r.lines || []).concat(gain), function () { ui.screen = "notes"; render(); });
+      return;
+    }
+    ui.qFeedback = r.miss || { who: null, text: t("ys_q_miss") };
+    done();
   }
 
   // ===== 推理板／指認 =====
@@ -164,6 +331,7 @@
     h += '</div><p id="ys-board-feedback" class="ys-spot-text">' + esc(ui.boardFeedback) + "</p>" +
       '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-submit">' + esc(t("ys_submit")) + "</button>" +
       (run.phase === "board" && run.hours > 0 ? '<button type="button" class="ys-btn" id="ys-board-back">' + esc(t("ys_board_back")) + "</button>" : "") +
+      notesBtn(run, def) +
       '<button type="button" class="ys-btn ys-btn-quiet" id="ys-restart">' + esc(t("ys_restart")) + "</button>" +
       '<button type="button" class="ys-btn ys-btn-quiet" id="ys-back-title">' + esc(t("ys_back_title")) + "</button></div></div>";
     return h;
@@ -414,7 +582,7 @@
   }
 
   var SCREENS = { title: screenTitle, story: screenStory, investigate: screenInvestigate, board: screenBoard, lab: screenLab, book: screenBook,
-    ending: screenEnding, journal: screenJournal, cast: screenCast };
+    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes };
 
   function render() {
     if (!appEl) return;
@@ -427,6 +595,16 @@
         return;
       }
       ui.screen = "board";
+    }
+    // 小劇場：條件成立就先播，播完回到原本的畫面
+    if ((ui.screen === "investigate" || ui.screen === "board" || ui.screen === "lab" || ui.screen === "notes") && run) {
+      var due = Core.takeSkits(run);
+      if (due.length) {
+        var back = ui.screen;
+        save();
+        playSkits(due, function () { ui.screen = back; render(); });
+        return;
+      }
     }
     var html;
     try { html = (SCREENS[ui.screen] || screenTitle)(); } catch (e) {
@@ -446,8 +624,10 @@
     ui.lab = "identify"; ui.evidence = null; ui.tagsOff = {}; ui.pickHerb = null; ui.testResult = null;
     ui.patient = null; ui.meds = []; ui.remedyResult = "";
   }
+  function resetNotesUi() { ui.q = null; ui.qPick = []; ui.qFeedback = null; ui.pressSpot = null; }
   function openCase(id) {
     ui.caseId = id; ui.spotText = ""; ui.hoursOutShown = false;
+    resetNotesUi();
     resetLabUi();
     var c = state.cases[id], run = c && c.run;
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
@@ -470,6 +650,7 @@
   function restartCase(id) {
     if (!id || !Core.getCase(id) || !window.confirm(t("ys_restart_confirm"))) return;
     ui.caseId = id; ui.spotText = ""; ui.hoursOutShown = false;
+    resetNotesUi();
     resetLabUi();
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
     beginCase(id);
@@ -527,18 +708,33 @@
     var d = el.dataset, run = curRun();
     if (d.ysCase) { openCase(d.ysCase); return; }
     if (d.ysRestart) { restartCase(d.ysRestart); return; }
-    if (d.ysPlace && run) { Core.move(run, d.ysPlace); ui.spotText = ""; done(); return; }
+    if (d.ysPlace && run) { Core.move(run, d.ysPlace); ui.spotText = ""; ui.pressSpot = null; done(); return; }
     if (d.ysSpot && run) {
       var r = Core.visit(run, d.ysSpot);
       if (r.ok) ui.spotText = r.text;
       else if (r.error === "done") ui.spotText = spotTextOf(d.ysSpot);
-      if (r.ok && run.phase === "board" && run.hours === 0) { // 先看完這一處的描述，再顯示時辰用完
+      ui.pressSpot = (r.ok || r.error === "done") && Core.canPress(run, d.ysSpot) ? d.ysSpot : null;
+      var outNow = r.ok && run.phase === "board" && run.hours === 0;
+      if (r.ok && (r.skits.length || outNow)) {   // 「查看 X 前」的小劇場 → 描述；用完時辰時先看完描述再顯示時辰到了
         save();
-        playLines([{ who: null, text: r.text }], function () { ui.screen = "investigate"; render(); });
+        playSkits(r.skits, function () {
+          if (outNow) playLines([{ who: null, text: r.text }], function () { ui.screen = "investigate"; render(); });
+          else { ui.screen = "investigate"; render(); }
+        });
         return;
       }
       done(); return;
     }
+    if (d.ysPress && run && ui.pressSpot) {
+      var pr = Core.press(run, ui.pressSpot, d.ysPress);
+      if (!pr.ok) { render(); return; }
+      save();
+      var lines = (pr.lines && pr.lines.length ? pr.lines : [{ who: null, text: t("ys_press_miss") }]).concat(
+        pr.gives.map(function (c) { return { who: null, text: t("ys_q_gain_card", { name: cardName(curDef(), c) }) }; }));
+      playLines(lines, function () { ui.screen = "investigate"; render(); });
+      return;
+    }
+    if (ui.screen === "notes" && notesClick(d, run, curDef())) return;
     if (ui.screen === "lab" && labClick(d, run)) return;
     if (ui.screen === "book" && bookClick(d)) return;
     if (ui.screen === "board" && boardClick(d, run, curDef())) return;
@@ -570,8 +766,14 @@
         }
         done(); break;
       case "ys-to-board":
-        if (run && window.confirm(t("ys_to_board_confirm"))) { Core.toBoard(run); ui.hoursOutShown = true; ui.screen = "board"; done(); }
+        if (run && Core.requiredLeft(run).length) { ui.spotText = t("ys_need_puzzles", { n: Core.requiredLeft(run).length }); render(); break; }
+        if (run && window.confirm(t("ys_to_board_confirm")) && Core.toBoard(run).ok) { ui.hoursOutShown = true; ui.screen = "board"; done(); }
         break;
+      case "ys-open-notes": ui.notesFrom = ui.screen === "board" ? "board" : "investigate"; ui.screen = "notes"; render(); break;
+      case "ys-notes-close": ui.screen = ui.notesFrom; render(); break;
+      case "ys-q-clear": ui.qPick = []; ui.qFeedback = null; render(); break;
+      case "ys-q-submit": if (run && ui.q) submitPuzzle(run, curDef()); break;
+      case "ys-press-close": ui.pressSpot = null; render(); break;
       case "ys-board-back":
         if (run && Core.backToInvestigate(run).ok) {
           ui.screen = "investigate"; ui.selCard = null; ui.boardFeedback = ""; ui.hoursOutShown = false; done();
@@ -601,6 +803,7 @@
     appEl = document.getElementById("ys-app");
     if (!appEl) return;
     appEl.addEventListener("click", onClick);
+    bindSceneEdit();
     appEl.addEventListener("input", function (e) {
       if (!e.target || e.target.id !== "ys-book-search") return;
       ui.bookQ = e.target.value; ui.bookHerb = null;

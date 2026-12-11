@@ -51,6 +51,7 @@ from site_src.tama_page import TAMA_SCRIPTS, build_tama_html
 from site_src.kyuka_page import KYUKA_SCRIPTS, build_kyuka_html
 from site_src.shedan_page import SHEDAN_SCRIPTS, build_shedan_html
 from site_src.inusnow_page import INUSNOW_SCRIPTS, build_inusnow_html
+from site_src import yakushi_script
 from site_src.yakushi_page import YAKUSHI_SCRIPTS, build_yakushi_html
 from site_src.chie_page import CHIE_SCRIPTS, build_chie_html
 from site_src.atelier_page import ATELIER_SCRIPTS, build_atelier_html
@@ -219,6 +220,9 @@ def build_static_assets() -> None:
         *CHIE_SCRIPTS,
     ):
         shutil.copy(STATIC_SRC_DIR / name, static_dist / name)
+
+    # 少女藥師的獨語：案件資料由劇本檔（site_src/yakushi_story/*.txt）產生
+    yakushi_script.build(static_dist)
 
     # 武俠合成的主題資料：頁面動態載入，不在 script 清單裡；尚未建置的主題略過
     for name in GOUSEI_DATA_FILES:

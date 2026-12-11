@@ -1,0 +1,248 @@
+"""少女藥師的獨語：劇本轉換器（site_src/yakushi_script.py）的回歸測試。
+
+    py -3 tools/yakushi_check/script_check.py
+
+放一份最小的正確劇本，再逐一做「故意寫錯」的變形，確認每一種錯誤都會被擋下、而且錯誤訊息說得出錯在哪。
+改轉換器之後跑一次；新增一種檢查時，在 BAD 加一筆。
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+from site_src import yakushi_script as ys  # noqa: E402
+
+BASE = """// 測試用最小劇本
+【需求】
+負責：測試
+狀態：草稿
+疑點：1 以上
+
+【案件 t1】測試
+時辰：6
+起點：a
+登場：卯卯
+必要疑點：q1
+
+【開場】
+卯卯：開始。
+
+【場所 a】某處
+
+【查看 s1】看
+位置：10 10 20 20
+獲得：ev1
+正文一。
+
+【問話 s2】問
+獲得：p1
+不知道。
+
+【追問 s2】出示 ev1
+獲得：tes1
+旁白：招了。
+
+【追問 s2】其他
+旁白：走開。
+
+【疑點 q1】問題？
+需要：ev1
+答案：ev1、p1
+獲得：inf1
+提示：想想看。
+答錯：卯卯：不對。
+卯卯：想通了。
+
+【小劇場 k1】標題
+時機：取得 inf1 後
+卯卯：嗯。
+
+【卡片 ev1】證物
+種類：證物
+x
+
+【卡片 p1】人
+種類：人物
+
+【卡片 tes1】證言
+種類：證言
+
+【卡片 inf1】推論
+種類：推論
+
+【正解】
+誰：p1
+用什麼：ev1
+怎麼下手：tes1
+為什麼：inf1
+
+【辯解】
+主張：不是我。
+可反駁：tes1
+回應：唔。
+
+【辯解】
+主張：還是不是我。
+可反駁：inf1
+回應：唔唔。
+"""
+
+# (說明, 要替換的原文, 換成, 錯誤訊息要包含的字)
+BAD = [
+    ("疑點沒寫答案", "答案：ev1、p1\n", "", "沒寫「答案」"),
+    ("疑點答案的卡不存在", "答案：ev1、p1", "答案：ev1、p9", "用到不存在的卡片「p9」"),
+    ("疑點答案重複", "答案：ev1、p1", "答案：ev1、ev1", "不重複"),
+    ("疑點沒寫獲得", "獲得：inf1\n提示", "提示", "沒寫「獲得」"),
+    ("疑點解不開", "需要：ev1\n答案", "需要：tes1、inf1\n答案", "解不開"),
+    ("必要疑點不存在", "必要疑點：q1", "必要疑點：q9", "不是任何【疑點】"),
+    ("疑點重複", "【小劇場 k1】", "【疑點 q1】再一次\n答案：ev1\n獲得：inf1\n\n【小劇場 k1】", "【疑點 q1】重複了"),
+    ("小劇場時機寫錯", "時機：取得 inf1 後", "時機：拿到 inf1 的時候", "「時機」要寫"),
+    ("小劇場沒寫時機", "時機：取得 inf1 後\n", "", "沒寫「時機」"),
+    ("小劇場沒有對白", "時機：取得 inf1 後\n卯卯：嗯。", "時機：取得 inf1 後", "沒有對白"),
+    ("小劇場時機的卡不存在", "時機：取得 inf1 後", "時機：取得 inf9 後", "不存在的卡片「inf9」"),
+    ("小劇場時機的疑點不存在", "時機：取得 inf1 後", "時機：解開 q9 後", "不存在的疑點「q9」"),
+    ("小劇場時機的調查點不存在", "時機：取得 inf1 後", "時機：查看 s9 前", "不存在的調查點「s9」"),
+    ("小劇場永遠不會播", "【小劇場 k1】標題\n時機：取得 inf1 後",
+     "【卡片 orphan】沒人給\n種類：證物\n\n【小劇場 k1】標題\n時機：取得 orphan 後", "永遠不會播"),
+    ("小劇場用了別段的欄位", "時機：取得 inf1 後\n", "時機：取得 inf1 後\n提示：這不行\n", "不是【小劇場】可以用的欄位"),
+    ("追問接在查看上", "【追問 s2】出示 ev1", "【追問 s1】出示 ev1", "只能接在【問話】上"),
+    ("追問標題格式錯", "【追問 s2】出示 ev1", "【追問 s2】給他看 ev1", "【追問】格式"),
+    ("追問的問話不存在", "【追問 s2】出示 ev1", "【追問 s9】出示 ev1", "調查點不存在"),
+    ("追問出示不存在的卡", "【追問 s2】出示 ev1", "【追問 s2】出示 ev9", "不存在的卡片「ev9」"),
+    ("追問其他不能獲得", "【追問 s2】其他\n", "【追問 s2】其他\n獲得：tes1\n", "不能「獲得」"),
+    ("追問沒有對白", "獲得：tes1\n旁白：招了。", "獲得：tes1", "沒有對白"),
+    ("追問重複", "【追問 s2】其他", "【追問 s2】出示 ev1\n旁白：又一次。\n\n【追問 s2】其他", "重複了"),
+    ("追問時辰不是數字", "獲得：tes1\n旁白：招了。", "獲得：tes1\n時辰：兩個\n旁白：招了。", "要寫數字"),
+    ("需求完成但不達標", "狀態：草稿\n疑點：1 以上", "狀態：完成\n疑點：3 以上", "不能交稿"),
+    ("需求數量寫錯", "疑點：1 以上", "疑點：很多", "要寫數量"),
+    ("需求狀態寫錯", "狀態：草稿", "狀態：寫好了", "「狀態」要寫"),
+    ("需求寫了 id", "【需求】", "【需求 x】", "不用寫 id"),
+    ("卡片種類寫錯", "種類：推論", "種類：推理", "卡片「種類」要寫"),
+    ("正解拿不到", "【查看 s1】看\n位置：10 10 20 20\n獲得：ev1", "【查看 s1】看\n位置：10 10 20 20\n需要：tes1\n獲得：ev1", "解不開"),
+    ("辯解沒有拿得到的卡", "可反駁：inf1", "可反駁：p9", "不存在的卡片「p9」"),
+    ("追問重複（藥材寫法不同也算同一張）", "【追問 s2】其他",
+     "【追問 s2】出示 藥材:banxia\n旁白：一。\n\n【追問 s2】出示 herb:banxia\n旁白：二。\n\n【追問 s2】其他", "重複了"),
+    ("追問的問話永遠去不了", "【問話 s2】問\n獲得：p1", "【問話 s2】問\n需要：tes1\n獲得：p1", None),
+    ("追問出示的卡存在但拿不到", "【追問 s2】其他",
+     "【追問 s2】出示 orphan\n旁白：嗯。\n\n【卡片 orphan】沒人給\n種類：證物\n\n【追問 s2】其他", "永遠拿不到"),
+    # 既有的檢查（M1 以前）
+    ("試藥標題寫成藥材", "【正解】", "【試藥 藥材:banxia】細看\n\n【正解】", "不是藥材"),
+    ("同一欄位寫兩次", "獲得：ev1\n正文一。", "獲得：ev1\n獲得：p1\n正文一。", "寫了兩次"),
+    ("位置超出畫面", "位置：10 10 20 20", "位置：90 10 20 20", "超出畫面"),
+    ("id 格式", "【查看 s1】看", "【查看 S-1】看", "只能用英文小寫"),
+    ("登場人物不存在", "登場：卯卯", "登場：路人甲", "不在 yakushi_cast.js"),
+]
+
+passed = 0
+failed = []
+
+
+def check(name, fn):
+    global passed
+    try:
+        fn()
+        passed += 1
+        print("ok - " + name)
+    except AssertionError as e:
+        failed.append(name)
+        print("FAIL - " + name + "：" + str(e))
+
+
+def ok_base():
+    p = ys.parse_full(BASE, "base.txt")
+    d = p.d
+    assert d["requiredPuzzles"] == ["q1"]
+    q = d["puzzles"][0]
+    assert q["answer"] == ["ev1", "p1"] and q["gives"] == ["inf1"] and q["hint"] == "想想看。"
+    assert q["miss"] == {"who": "maomao", "text": "不對。"}, q["miss"]
+    assert q["lines"] == [{"who": "maomao", "text": "想通了。"}]
+    assert d["skits"][0]["when"] == {"type": "card", "ref": "inf1"}
+    pr = d["presses"]
+    assert pr[0] == {"spot": "s2", "card": "ev1", "gives": ["tes1"], "lines": [{"who": None, "text": "招了。"}], "cost": 0}, pr[0]
+    assert pr[1]["card"] is None and pr[1]["cost"] == 1
+    assert d["cards"]["inf1"]["kind"] == "inference"
+    assert p.meta["n_puzzles"] == (1, None) and p.warnings == []
+    assert "【需求】" not in ys.to_js(d, "base.txt") and "owner" not in ys.to_js(d, "base.txt"), "需求不輸出到遊戲"
+
+
+check("最小劇本可以轉換，欄位轉成引擎格式", ok_base)
+
+
+def draft_warns():
+    p = ys.parse_full(BASE.replace("疑點：1 以上", "疑點：2～4\n小劇場：3"), "base.txt")
+    assert len(p.warnings) == 2, p.warnings
+    assert "疑點 要 2～4，目前 1" in p.warnings[0], p.warnings
+
+
+check("需求未達標但狀態是草稿：只有警告", draft_warns)
+
+
+def every_when():
+    for text, typ in (("開場後", "start"), ("推理前", "board"), ("解開 q1 後", "solved"), ("答錯 q1 時", "missed"), ("查看 s1 前", "spot")):
+        d = ys.parse(BASE.replace("時機：取得 inf1 後", "時機：" + text), "base.txt")
+        assert d["skits"][0]["when"]["type"] == typ, text
+
+
+check("小劇場的六種時機都認得", every_when)
+
+
+def outline_ok():
+    out = ys.outline(ys.parse_full(BASE, "base.txt"))
+    for want in ("■ 需求檢查", "○ 疑點：1", "q1【必要】", "└ 追問：出示 ev1（證物）", "k1「標題」", "■ 取得順序", "第 2 層："):
+        assert want in out, want + " 不在大綱裡\n" + out
+
+
+check("大綱包含需求檢查、疑點、追問、小劇場、取得順序", outline_ok)
+
+for name, old, new, want in BAD:
+    def run(old=old, new=new, want=want):
+        assert BASE.count(old) == 1, "測試寫錯：原文要剛好出現一次：" + old
+        try:
+            ys.parse(BASE.replace(old, new), "bad.txt")
+        except ys.ScriptError as e:
+            msg = str(e)
+            assert msg.startswith("bad.txt"), "錯誤訊息要以檔名開頭：" + msg
+            if want:
+                assert want in msg, f"訊息應包含「{want}」，實際：{msg}"
+            return
+        raise AssertionError("沒有被擋下")
+    check("擋下：" + name, run)
+
+
+def patient_only():
+    # 「必要疑點只能靠病人」：p1 改成只從病人取得
+    bad = BASE.replace("【問話 s2】問\n獲得：p1", "【問話 s2】問")
+    bad = bad.replace("【正解】", "【病人 pt1】病人\n解方：shengjiang\n獲得：p1\n\n【正解】")
+    bad = bad.replace("必要疑點：q1", "必要疑點：q1\n藥箱：shengjiang")
+    try:
+        ys.parse(bad, "bad.txt")
+    except ys.ScriptError as e:
+        assert "只能靠病人" in str(e), str(e)
+        return
+    raise AssertionError("沒有被擋下")
+
+
+check("擋下：必要疑點／正解只能靠病人的證言", patient_only)
+
+
+def template_ok():
+    p = ys.parse_full((ROOT / "docs" / "yakushi_script_template.txt").read_text(encoding="utf-8"), "template.txt")
+    assert p.meta.get("status") == "草稿"
+
+
+check("寫手範本 docs/yakushi_script_template.txt 能通過轉換", template_ok)
+
+
+def real_files():
+    cast = ys.load_cast()
+    for src, _ in ys.CASE_FILES:
+        ys.parse_full((ys.STORY_DIR / src).read_text(encoding="utf-8"), src, cast)
+
+
+check("yakushi_story 的正式劇本全部通過", real_files)
+
+print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
+sys.exit(1 if failed else 0)

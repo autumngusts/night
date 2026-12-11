@@ -1,8 +1,10 @@
 // 少女藥師的獨語（yakushi）案件資料完整性與可破關檢查。規則依據 docs/yakushi_game_design.md §11。
-// 執行：node tools/yakushi_check/cases_check.js
+// 執行：py -3 generate.py ； node tools/yakushi_check/cases_check.js
+// 案件資料由劇本檔（site_src/yakushi_story/*.txt）在建置時產生到 dist/static/，所以要先建置。
 "use strict";
 var path = require("path"), assert = require("assert");
 var SRC = path.join(__dirname, "..", "..", "static_src");
+var CASES = path.join(__dirname, "..", "..", "dist", "static");
 var Herbs = require(path.join(SRC, "yakushi_herbs.js"));
 global.PriTestYakushiHerbs = Herbs;
 ["poison", "mineral", "animal", "tonic", "clear", "boudoir"].forEach(function (c) { require(path.join(SRC, "yakushi_herbs_" + c + ".js")); });
@@ -14,7 +16,7 @@ function test(name, fn) { fn(); passed++; console.log("ok - " + name); }
 
 var defs = [];
 [0, 1, 2, 3].forEach(function (n) {
-  var d = require(path.join(SRC, "yakushi_case_" + n + ".js"));
+  var d = require(path.join(CASES, "yakushi_case_" + n + ".js"));
   if (d && d.id) defs.push(d);
 });
 var REQUIRED = Number(process.env.YS_CASES || 1);   // Task 8：1；Task 9：4
@@ -42,8 +44,26 @@ defs.forEach(function (d) {
       });
       (d.tests || []).forEach(function (t) { if (t.gives && got[t.evidence] && !got[t.gives]) { got[t.gives] = true; changed = true; } });
       if (!noPatients) (d.patients || []).forEach(function (p) { if (!got[p.gives]) { got[p.gives] = true; changed = true; } });
+      // M1：疑點（需要＋答案都拿到 → 獲得）、追問（問得到那個人且有那張卡 → 獲得）
+      (d.puzzles || []).forEach(function (q) {
+        if (q.requires.concat(q.answer).every(function (c) { return got[c]; })) q.gives.forEach(function (c) { if (!got[c]) { got[c] = true; changed = true; } });
+      });
+      (d.presses || []).forEach(function (pr) {
+        var f = spotById(pr.spot);
+        if (pr.card && got[pr.card] && f && (f.requires || []).every(function (c) { return got[c]; })) pr.gives.forEach(function (c) { if (!got[c]) { got[c] = true; changed = true; } });
+      });
     }
     return got;
+  }
+  function spotById(id) {
+    var out = null;
+    d.places.forEach(function (p) { p.spots.forEach(function (s) { if (s.id === id) out = s; }); });
+    return out;
+  }
+  function placeOfSpot(id) {
+    var out = null;
+    d.places.forEach(function (p) { p.spots.forEach(function (s) { if (s.id === id) out = p.id; }); });
+    return out;
   }
   var got = obtainable();
   var gotNoPatient = obtainable(true);
@@ -106,6 +126,29 @@ defs.forEach(function (d) {
     }
   });
 
+  test(d.id + "：疑點、小劇場、追問（M1）的參照與可達性", function () {
+    var pids = (d.puzzles || []).map(function (q) { return q.id; });
+    (d.requiredPuzzles || []).forEach(function (id) { assert.ok(pids.indexOf(id) >= 0, d.id + " 必要疑點不存在 " + id); });
+    (d.puzzles || []).forEach(function (q) {
+      assert.ok(q.answer.length >= 1 && q.answer.length <= 4, d.id + " 疑點 " + q.id + " 答案張數");
+      q.requires.concat(q.answer, q.gives).forEach(function (c) { assert.ok(Core.cardInfo(d, c), d.id + " 疑點 " + q.id + " 卡不存在 " + c); });
+      q.gives.forEach(function (c) { assert.ok(got[c], d.id + " 疑點 " + q.id + " 解不開"); });
+    });
+    (d.requiredPuzzles || []).forEach(function (id) {
+      var q = (d.puzzles || []).filter(function (x) { return x.id === id; })[0];
+      q.gives.forEach(function (c) { assert.ok(gotNoPatient[c], d.id + " 必要疑點 " + id + " 只能靠病人的證言解開"); });
+    });
+    (d.skits || []).forEach(function (sk) {
+      assert.ok(sk.lines.length > 0, d.id + " 小劇場 " + sk.id + " 沒有對白");
+      sk.lines.forEach(function (ln) { assert.ok(ln.who === null || Cast.get(ln.who), d.id + " 小劇場 " + sk.id + " who " + ln.who); });
+    });
+    (d.presses || []).forEach(function (pr) {
+      var f = spotById(pr.spot);
+      assert.ok(f && f.kind === "talk", d.id + " 追問 " + pr.spot + " 不是問話");
+      if (pr.card) assert.ok(got[pr.card], d.id + " 追問 " + pr.spot + " 出示的 " + pr.card + " 拿不到");
+    });
+  });
+
   test(d.id + "：辯解為 2～3 輪", function () {
     assert.ok(d.rebuttals.length >= 2 && d.rebuttals.length <= 3, d.id + "：辯解 2～3 輪，實際 " + d.rebuttals.length);
   });
@@ -144,6 +187,13 @@ defs.forEach(function (d) {
       }); });
       (d.tests || []).forEach(function (t) { if (t.gives === cid) out.push({ t: "test", test: t, cost: 1, needs: [t.evidence] }); });
       (d.patients || []).forEach(function (pt) { if (pt.gives === cid) out.push({ t: "free", needs: [] }); });
+      (d.puzzles || []).forEach(function (q) { if (q.gives.indexOf(cid) >= 0) out.push({ t: "free", needs: q.requires.concat(q.answer) }); });
+      (d.presses || []).forEach(function (pr) {
+        if (!pr.card || pr.gives.indexOf(cid) < 0) return;
+        var f = spotById(pr.spot), sc = f.cost == null ? 1 : f.cost;   // 追問前要先問過那個人
+        out.push({ t: "press", sp: f, place: placeOfSpot(pr.spot), spotCost: sc, cost: sc + (pr.cost || 0), pressCost: pr.cost || 0, key: pr.spot + "|" + pr.card,
+          needs: [pr.card].concat(f.requires || []) });
+      });
       return out;
     }
     function deps(cid) {   // herb: 卡 → 證物＋其可取得的 of 線索卡
@@ -172,9 +222,14 @@ defs.forEach(function (d) {
       assert.ok(best, d.id + "：卡 " + cid + " 沒有任何來源");
       if (best.t === "spot") { spots[best.sp.id] = best.cost; places[best.place] = true; }
       if (best.t === "test") tests[best.test.evidence + "|" + best.test.method] = 1;
+      if (best.t === "press") { spots[best.sp.id] = best.spotCost; places[best.place] = true; tests[best.key] = best.pressCost; }
       best.needs.forEach(function (x) { add(x, pk.seen); });
     }
     Core.SLOTS.forEach(function (sl) { add(d.solution[sl], {}); });
+    (d.requiredPuzzles || []).forEach(function (id) {   // 必要疑點的答案也算必要行動
+      var q = d.puzzles.filter(function (x) { return x.id === id; })[0];
+      q.requires.concat(q.answer).forEach(function (c) { add(c, {}); });
+    });
     d.rebuttals.forEach(function (r) {
       var opts = r.accepts.filter(function (x) { return got[x]; });
       opts.sort(function (a, b) { return est(a, {}) - est(b, {}); });

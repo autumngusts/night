@@ -32,18 +32,64 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   r = await run();
   assert.ok(r.cards.indexOf("sym_numb") >= 0); assert.strictEqual(r.hours, 7);
   assert.ok((await page.textContent("#ys-hours")).indexOf("7") >= 0);
+  // M1：燉菜要先想通疑點 q_stew 才查得到；必要疑點沒解開不能自願進推理板
+  assert.strictEqual(await page.locator('[data-ys-spot="k_pot"]').count(), 0, "還在宿舍");
+  await tap('[data-ys-spot="d_xiaoman"]');
+  await tap("#ys-to-board");
+  r = await run();
+  assert.strictEqual(r.phase, "investigate");
+  assert.ok((await page.textContent("#ys-spot-text")).indexOf("疑點") >= 0, "應提示先整理疑點");
+  assert.ok((await page.textContent("#ys-open-notes")).indexOf("1") >= 0);
+  await tap("#ys-open-notes");
+  await tap('[data-ys-q="q_stew"]');
+  assert.strictEqual(await page.locator("#ys-q-submit").isDisabled(), true);
+  await tap('[data-ys-q-card="tes_xiaoman"]'); await tap('[data-ys-q-card="sym_numb"]');
+  await tap("#ys-q-submit");
+  assert.ok((await page.textContent("#ys-story")).length > 0, "想通後播解開對白");
+  await tap("#ys-story-skip");
+  r = await run();
+  assert.ok(r.cards.indexOf("inf_stew") >= 0); assert.strictEqual(r.hours, 6, "作答不花時辰");
+  assert.ok((await page.textContent("#ys-notes-left")).indexOf("都想通") >= 0);
+  await tap("#ys-notes-close");
+  assert.strictEqual(await page.locator('#ys-cards [data-ys-card="inf_stew"]').count(), 1, "推論卡出現在手上");
+
   await tap('[data-ys-place="kitchen"]');
-  await tap('[data-ys-spot="k_pot"]');
+  await tap('[data-ys-spot="k_pot"]');             // 「查看 k_pot 前」的小劇場
+  assert.ok((await page.textContent("#ys-skit-title")).indexOf("小滿跟來了") >= 0);
+  await tap("#ys-story-skip");
+  r = await run(); assert.ok(r.cards.indexOf("ev_tuber") >= 0);
+  assert.ok((await page.textContent("#ys-spot-text")).indexOf("芋頭") >= 0, "小劇場播完顯示查看描述");
   await tap('[data-ys-spot="k_ledger"]');
   await tap('[data-ys-spot="k_eunuch"]');
   r = await run();
-  assert.strictEqual(r.hours, 3);
+  assert.strictEqual(r.hours, 2); assert.ok(r.cards.indexOf("tes_eunuch") < 0, "問一次只會裝傻");
+  // 追問：出示帳本 → 招認（時辰 0）
+  assert.strictEqual(await page.locator("#ys-press").count(), 1);
+  await tap('#ys-press [data-ys-press="ev_ledger"]');
+  await tap("#ys-story-skip");
+  r = await run();
+  assert.ok(r.cards.indexOf("tes_eunuch") >= 0); assert.strictEqual(r.hours, 2);
+  // 疑點答錯：顯示答錯台詞、不扣時辰；再答對
+  await tap("#ys-open-notes");
+  await tap('[data-ys-q="q_cheap"]');
+  await tap('[data-ys-q-card="inf_stew"]'); await tap('[data-ys-q-card="ev_ledger"]');
+  await tap("#ys-q-submit");
+  assert.ok((await page.textContent("#ys-q-feedback")).indexOf("說不通") >= 0);
+  await tap('[data-ys-q-card="ev_ledger"]'); await tap('[data-ys-q-card="ev_tuber"]');
+  await tap("#ys-q-submit");
+  await tap("#ys-story-skip");
+  r = await run();
+  assert.ok(r.cards.indexOf("inf_not_taro") >= 0); assert.strictEqual(r.hours, 2);
+  await tap("#ys-notes-close");
 
   // 重新整理後繼續
   await page.reload();
   await tap('[data-ys-case="case0"]');
   r = await run();
-  assert.strictEqual(r.hours, 3); assert.strictEqual(r.place, "kitchen");
+  assert.strictEqual(r.hours, 2); assert.strictEqual(r.place, "kitchen");
+  assert.ok(r.solved.q_stew && r.skits.sk_gossip && r.pressed["k_eunuch|ev_ledger"], "M1 進度要存檔");
+  // 後面的工作台流程以 3 個時辰為前提（M1 多了問小滿這一步）
+  await page.evaluate(function () { window.PriTestYakushi._debugRun().hours = 3; });
 
   // ===== Task 11、12 接在這裡 =====
   // 工作台：試藥（細看）→ 反應卡；鑑定錯一次再改對；調藥錯一次再調對
@@ -92,6 +138,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-story-next");
   assert.ok((await page.textContent("#ys-story")).indexOf("時辰到") >= 0);
   await tap("#ys-story-next");
+  assert.ok((await page.textContent("#ys-skit-title")).indexOf("秦尚宮的巡房") >= 0, "「推理前」的小劇場");
+  await tap("#ys-story-skip");
   assert.strictEqual(await page.locator("#ys-board").count(), 1);
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0, "時辰用完不能回去調查");
 

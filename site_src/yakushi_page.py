@@ -2,13 +2,14 @@
 
 架空中華後宮的推理冒險：調查 → 鑑定 → 試藥／調藥 → 推理板 → 指認。
 載入順序：yakushi_herbs.js（registry）→ yakushi_herbs_*.js（6 類藥材）→ yakushi_cast.js（人物）
-→ yakushi_core.js（規則）→ yakushi_case_*.js（案件）→ yakushi.js（畫面、存檔）。
+→ yakushi_core.js（規則）→ yakushi_case_*.js（案件，由劇本檔產生）→ yakushi.js（畫面、存檔）。
 2026-11-24 依使用者需求新增；放在首頁「付款」分頁（page_shell(paid=True)）。
 """
 
 from __future__ import annotations
 
 from site_src.layout import page_shell
+from site_src.yakushi_script import CASE_FILES
 
 YAKUSHI_SCRIPTS: tuple[str, ...] = (
     "yakushi_herbs.js",
@@ -20,12 +21,15 @@ YAKUSHI_SCRIPTS: tuple[str, ...] = (
     "yakushi_herbs_boudoir.js",
     "yakushi_cast.js",
     "yakushi_core.js",
-    "yakushi_case_0.js",
-    "yakushi_case_1.js",
-    "yakushi_case_2.js",
-    "yakushi_case_3.js",
     "yakushi.js",
 )
+
+# 案件資料不在 static_src：由 site_src/yakushi_story/*.txt（劇本檔）在建置時產生
+# （site_src/yakushi_script.py，2026-12-08 起；寫法見 docs/yakushi_script_guide.md）。
+YAKUSHI_CASE_SCRIPTS: tuple[str, ...] = tuple(dst for _, dst in CASE_FILES)
+
+# 頁面的載入順序：藥材 → 人物 → 規則 → 案件 → 畫面
+YAKUSHI_PAGE_SCRIPTS: tuple[str, ...] = YAKUSHI_SCRIPTS[:-1] + YAKUSHI_CASE_SCRIPTS + YAKUSHI_SCRIPTS[-1:]
 
 
 def build_yakushi_html() -> str:
@@ -39,7 +43,7 @@ def build_yakushi_html() -> str:
         body=body,
         static_prefix="../static/",
         home_href="../index.html",
-        extra_scripts=YAKUSHI_SCRIPTS,
+        extra_scripts=YAKUSHI_PAGE_SCRIPTS,
         extra_styles=("css/yakushi.css",),
         extra_i18n=("i18n/yakushi.js",),
     )

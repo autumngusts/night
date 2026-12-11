@@ -300,4 +300,124 @@ test("原型鍵（__proto__ 等）不會被當成案件、藥材或卡片", func
   });
 });
 
+// ===== 擴張計畫 M1：疑點、推論卡、小劇場、追問 =====
+var MCASE = Object.assign({}, TCASE, {
+  id: "case_m1",
+  places: [
+    { id: "p1", name: "宿舍", spots: [
+      { id: "s_sick", kind: "look", label: "看病人", gives: ["sym"], text: "口舌發麻" },
+      { id: "s_talk", kind: "talk", label: "問人", gives: ["p_eu"], text: "不知道" },
+      { id: "s_deep", kind: "look", label: "裡層", requires: ["inf_a"], gives: ["ev_tu"], text: "芋頭" }
+    ] },
+    { id: "p2", name: "廚房", spots: [{ id: "s_led", kind: "look", label: "帳", gives: ["ev_led"], text: "帳本" }] }
+  ],
+  cards: Object.assign({}, TCASE.cards, { inf_a: { kind: "inference", name: "推論A", text: "" } }),
+  requiredPuzzles: ["q1"],
+  puzzles: [
+    { id: "q1", question: "哪兩件事連得起來？", requires: ["sym"], answer: ["sym", "p_eu"], gives: ["inf_a"], hint: "", lines: [{ who: "maomao", text: "想通了" }],
+      miss: { who: "maomao", text: "不對" } },
+    { id: "q2", question: "還沒出現", requires: ["ev_led"], answer: ["ev_led"], gives: ["tes_eu"], lines: [] }
+  ],
+  skits: [
+    { id: "k_start", title: "開場後", when: { type: "start", ref: null }, lines: [{ who: null, text: "a" }] },
+    { id: "k_card", title: "取得", when: { type: "card", ref: "inf_a" }, lines: [{ who: null, text: "b" }] },
+    { id: "k_miss", title: "答錯", when: { type: "missed", ref: "q1" }, lines: [{ who: null, text: "c" }] },
+    { id: "k_spot", title: "查看前", when: { type: "spot", ref: "s_led" }, lines: [{ who: null, text: "d" }] },
+    { id: "k_board", title: "推理前", when: { type: "board", ref: null }, lines: [{ who: null, text: "e" }] }
+  ],
+  presses: [
+    { spot: "s_talk", card: "sym", gives: ["tes_eu"], cost: 0, lines: [{ who: null, text: "招了" }] },
+    { spot: "s_talk", card: null, gives: [], cost: 1, lines: [{ who: null, text: "走開" }] }
+  ]
+});
+Core.registerCase(MCASE);
+function m1Run() { var s = Core.newSave(); s.unlocked.push("case_m1"); return Core.startCase(s, "case_m1"); }
+
+test("M1 疑點：出現條件、答錯不扣時辰、答對得推論卡並打開裡層調查點", function () {
+  var run = m1Run();
+  assert.deepStrictEqual(Core.puzzleList(run), [], "還沒有 sym 時不出現");
+  Core.visit(run, "s_sick");
+  var list = Core.puzzleList(run);
+  assert.strictEqual(list.length, 1); assert.strictEqual(list[0].slots, 2); assert.strictEqual(list[0].required, true);
+  assert.strictEqual(Core.answerPuzzle(run, "q1", ["sym"]).error, "count");
+  assert.strictEqual(Core.answerPuzzle(run, "q1", ["sym", "sym"]).error, "card", "同一張卡不能放兩格");
+  assert.strictEqual(Core.answerPuzzle(run, "q1", ["sym", "p_eu"]).error, "card", "沒有的卡");
+  Core.visit(run, "s_talk");
+  var h = run.hours;
+  assert.strictEqual(Core.answerPuzzle(run, "q2", ["ev_led"]).error, "puzzle", "還沒出現的疑點不能答");
+  var hit = Core.answerPuzzle(run, "q1", ["p_eu", "sym"]);   // 順序不拘
+  assert.strictEqual(hit.hit, true);
+  assert.strictEqual(run.hours, h, "作答不花時辰");
+  assert.ok(run.cards.indexOf("inf_a") >= 0);
+  assert.deepStrictEqual(hit.lines, [{ who: "maomao", text: "想通了" }]);
+  assert.strictEqual(Core.answerPuzzle(run, "q1", ["sym", "p_eu"]).error, "done");
+  assert.strictEqual(Core.spotOpen(run, MCASE.places[0].spots[2]), true, "推論卡打開裡層");
+});
+
+test("M1 疑點：答錯回傳答錯台詞並記次數", function () {
+  var run = m1Run();
+  Core.visit(run, "s_sick"); Core.visit(run, "s_talk"); Core.move(run, "p2"); Core.visit(run, "s_led");
+  var r = Core.answerPuzzle(run, "q1", ["sym", "ev_led"]);
+  assert.strictEqual(r.hit, false); assert.deepStrictEqual(r.miss, { who: "maomao", text: "不對" });
+  assert.strictEqual(Core.puzzleList(run)[0].tries, 1);
+});
+
+test("M1 必要疑點：沒解開不能自願進推理板，解開後可以；時辰用完照樣強制進入", function () {
+  var run = m1Run();
+  Core.visit(run, "s_sick"); Core.visit(run, "s_talk");
+  var r = Core.toBoard(run);
+  assert.strictEqual(r.error, "puzzles"); assert.deepStrictEqual(r.left, ["q1"]); assert.strictEqual(run.phase, "investigate");
+  Core.answerPuzzle(run, "q1", ["sym", "p_eu"]);
+  assert.deepStrictEqual(Core.toBoard(run), { ok: true }); assert.strictEqual(run.phase, "board");
+  var run2 = m1Run(); run2.hours = 1; Core.visit(run2, "s_sick");
+  assert.strictEqual(run2.phase, "board", "時辰用完不受必要疑點限制");
+  Core.visit(run2, "s_talk");
+  assert.strictEqual(Core.answerPuzzle(run2, "q1", ["sym", "p_eu"]).error, "card", "推理板上也能答（這裡是因為沒問到人而缺卡）");
+});
+
+test("M1 小劇場：條件成立只播一次；查看前由 visit 回傳", function () {
+  var run = m1Run();
+  assert.deepStrictEqual(Core.takeSkits(run).map(function (k) { return k.id; }), ["k_start"]);
+  assert.deepStrictEqual(Core.takeSkits(run), [], "不重播");
+  Core.visit(run, "s_sick"); Core.visit(run, "s_talk");
+  Core.answerPuzzle(run, "q1", ["p_eu", "sym"]);
+  assert.deepStrictEqual(Core.takeSkits(run).map(function (k) { return k.id; }), ["k_card"]);
+  Core.move(run, "p2");
+  var v = Core.visit(run, "s_led");
+  assert.deepStrictEqual(v.skits.map(function (k) { return k.id; }), ["k_spot"]);
+  assert.deepStrictEqual(Core.takeSkits(run), [], "查看前的小劇場不會再由 takeSkits 播");
+  Core.toBoard(run);
+  assert.deepStrictEqual(Core.takeSkits(run).map(function (k) { return k.id; }), ["k_board"]);
+  var run3 = m1Run(); Core.visit(run3, "s_sick"); Core.visit(run3, "s_talk"); Core.move(run3, "p2"); Core.visit(run3, "s_led");
+  Core.takeSkits(run3);
+  Core.answerPuzzle(run3, "q1", ["sym", "ev_led"]);
+  assert.deepStrictEqual(Core.takeSkits(run3).map(function (k) { return k.id; }), ["k_miss"]);
+});
+
+test("M1 追問：問過才能追問；對的卡得證言（時辰 0）、重複只重播；錯的卡花 1 時辰", function () {
+  var run = m1Run();
+  assert.strictEqual(Core.canPress(run, "s_talk"), false, "還沒問過");
+  Core.visit(run, "s_sick"); Core.visit(run, "s_talk");
+  assert.strictEqual(Core.canPress(run, "s_talk"), true);
+  assert.strictEqual(Core.canPress(run, "s_sick"), false, "查看點沒有追問");
+  var h = run.hours;
+  var hit = Core.press(run, "s_talk", "sym");
+  assert.strictEqual(hit.hit, true); assert.deepStrictEqual(hit.gives, ["tes_eu"]); assert.strictEqual(run.hours, h);
+  assert.ok(run.cards.indexOf("tes_eu") >= 0);
+  var again = Core.press(run, "s_talk", "sym");
+  assert.strictEqual(again.repeat, true); assert.deepStrictEqual(again.gives, []);
+  var miss = Core.press(run, "s_talk", "p_eu");
+  assert.strictEqual(miss.hit, false); assert.strictEqual(miss.lines[0].text, "走開"); assert.strictEqual(run.hours, h - 1);
+  assert.strictEqual(Core.press(run, "s_talk", "ev_led").error, "card", "沒有的卡");
+  Core.move(run, "p2");
+  assert.strictEqual(Core.press(run, "s_talk", "sym").error, "spot", "不在同一個場所");
+});
+
+test("M1 讀檔：舊存檔的 run 補上 solved／qtries／skits／pressed", function () {
+  var run = m1Run();
+  delete run.solved; delete run.qtries; run.skits = []; run.pressed = null;
+  Core.normalizeRun(MCASE, run);
+  ["solved", "qtries", "skits", "pressed"].forEach(function (k) { assert.deepStrictEqual(run[k], {}, k); });
+});
+
 console.log("\n" + passed + " passed");
