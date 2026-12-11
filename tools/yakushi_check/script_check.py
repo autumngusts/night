@@ -128,6 +128,17 @@ BAD = [
     ("追問的問話永遠去不了", "【問話 s2】問\n獲得：p1", "【問話 s2】問\n需要：tes1\n獲得：p1", None),
     ("追問出示的卡存在但拿不到", "【追問 s2】其他",
      "【追問 s2】出示 orphan\n旁白：嗯。\n\n【卡片 orphan】沒人給\n種類：證物\n\n【追問 s2】其他", "永遠拿不到"),
+    ("辯解超過 3 輪", "【辯解】\n主張：還是不是我。",
+     "【辯解】\n主張：三。\n可反駁：inf1\n回應：嗯。\n\n【辯解】\n主張：四。\n可反駁：inf1\n回應：嗯。\n\n【辯解】\n主張：還是不是我。", "要 2～3 輪"),
+    ("本案配角沒寫身分", "【正解】", "【人物 qiuwen】秋紋\n貼身侍女。\n\n【正解】", "沒寫「身分」"),
+    ("本案配角和主要人物撞名", "【正解】", "【人物 xiaoman2】小滿\n身分：同名\n\n【正解】", "撞名"),
+    ("本案配角重複宣告", "【正解】", "【人物 qw】秋紋\n身分：甲\n\n【人物 qw2】秋紋\n身分：乙\n\n【正解】", "重複宣告"),
+    ("本案配角名字含標點", "【正解】", "【人物 qw】秋紋（侍女）\n身分：甲\n\n【正解】", "只能用中文字"),
+    ("本案配角名字有頓號", "【正解】", "【人物 qw】秋、紋\n身分：甲\n\n【正解】", "只能用中文字"),
+    ("本案配角叫旁白", "【正解】", "【人物 qw】旁白\n身分：甲\n\n【正解】", "不能叫「旁白」"),
+    ("本案配角名字是欄位名", "【正解】", "【人物 qw】身分\n身分：甲\n\n【正解】", "不能叫「旁白」或欄位名稱"),
+    ("本案配角沒寫 id", "【正解】", "【人物】秋紋\n身分：甲\n\n【正解】", "要寫 id 與名字"),
+    ("本案配角 id 和卡片重複", "【正解】", "【人物 ev1】秋紋\n身分：甲\n\n【正解】", "id 重複"),
     # 既有的檢查（M1 以前）
     ("試藥標題寫成藥材", "【正解】", "【試藥 藥材:banxia】細看\n\n【正解】", "不是藥材"),
     ("同一欄位寫兩次", "獲得：ev1\n正文一。", "獲得：ev1\n獲得：p1\n正文一。", "寫了兩次"),
@@ -226,6 +237,42 @@ def patient_only():
 
 
 check("擋下：必要疑點／正解只能靠病人的證言", patient_only)
+
+
+def local_people():
+    # 宣告寫在檔尾也有效（預掃描）；配角可以當說話者與辯解對象
+    text = BASE.replace("卯卯：開始。", "卯卯：開始。\n秋紋：「奴婢一直守著。」").replace(
+        "主張：不是我。", "對象：秋紋\n主張：不是我。") + "\n【人物 qiuwen】秋紋\n身分：貼身侍女\n守在內殿的侍女。\n"
+    d = ys.parse(text, "base.txt")
+    assert d["story"]["intro"][1] == {"who": "qiuwen", "text": "「奴婢一直守著。」"}, d["story"]["intro"]
+    assert d["rebuttals"][0]["who"] == "qiuwen"
+    assert d["people"] == {"qiuwen": {"name": "秋紋", "role": "貼身侍女", "text": "守在內殿的侍女。"}}, d["people"]
+    assert d["cast"] == ["maomao"]
+
+
+check("本案配角：檔尾宣告也能當說話者與辯解對象", local_people)
+
+
+def local_in_cast_field():
+    text = BASE.replace("登場：卯卯", "登場：卯卯、秋紋") + "\n【人物 qiuwen】秋紋\n身分：貼身侍女\n"
+    try:
+        ys.parse(text, "bad.txt")
+    except ys.ScriptError as e:
+        assert "本案配角不用寫" in str(e), str(e)
+        return
+    raise AssertionError("沒有被擋下")
+
+
+check("擋下：登場寫了本案配角", local_in_cast_field)
+
+
+def char_count():
+    n = ys.count_chars(ys.parse(BASE, "base.txt"))
+    assert 30 < n < 120, n
+    assert "玩家看得到的中文字：約" in ys.outline(ys.parse_full(BASE, "base.txt"))
+
+
+check("字數統計（只算玩家看得到的字）", char_count)
 
 
 def template_ok():

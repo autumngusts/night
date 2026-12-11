@@ -482,9 +482,9 @@ site_src/yakushi_story/
 
 | 來源 | 中文字 |
 |---|---|
-| 序章＋案 1～3（`site_src/yakushi_story/case0～3.txt`） | 約 8,300 |
-| 案 4 投稿草稿（`docs/story_raw/`，「秋夕沉香案」） | 約 12,900 |
-| 合計 | 約 21,000（目標的 21%） |
+| 序章＋案 1～3（`site_src/yakushi_story/case0～3.txt`） | 約 6,700（`--outline` 統計，只算玩家看得到的字） |
+| 案 4 投稿草稿（`docs/story_raw/`，「秋夕沉香案」） | 約 11,000～12,000（修正前粗估；修正指示見 `docs/yakushi_writer_brief.md` 附錄 A） |
+| 合計 | 約 18,000（目標的 18%） |
 
 案 4 草稿證明：照 §3 的六幕結構與 §6.1 的量（熱點 25、疑點 5、追問 8、小劇場 5），**一件大案件就有 1.2～1.3 萬字**。
 
@@ -506,4 +506,5 @@ site_src/yakushi_story/
 - 字數要花在**觀察與人物**：熱點描述、追問的兩段式證言、小劇場、餘韻。不要靠拉長開場旁白湊字數。
 - 每件大案件仍要過 §5.8 與 `cases_check.js` 的所有檢查（可破關、時辰、鑑定）。
 - 載入量：十萬字的劇本轉成 JS 約 0.5 MB，依 §8 改成「每卷一個檔」載入。
-- 統計方式：`py -3 -m site_src.yakushi_script --outline` 之後要加上每案字數（待做）。
+- 統計方式：`py -3 -m site_src.yakushi_script --outline`（每案字數與合計，2026-12-11 已做）。
+- 寫手（人與 AI agent）的指示書：`docs/yakushi_writer_brief.md`。

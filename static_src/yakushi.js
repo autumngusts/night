@@ -52,6 +52,16 @@
   function curDef() { return ui.caseId ? Core.getCase(ui.caseId) : null; }
   function done() { save(); render(); }
 
+  // 說話者名稱：主要人物（yakushi_cast.js）或該案劇本宣告的本案配角（def.people）；都不是就回空字串（顯示旁白），絕不外露 id
+  function personName(id, def) {
+    if (!id) return "";
+    var c = Cast.get(id);
+    if (c) return c.name;
+    def = def || curDef();
+    var pp = def && def.people;
+    return pp && Object.prototype.hasOwnProperty.call(pp, id) && pp[id] ? pp[id].name : "";
+  }
+
   // ===== 劇情播放器 =====
   function playLines(lines, doneCb, title) {
     if (!lines || !lines.length) { doneCb(); return; }
@@ -103,7 +113,7 @@
     var s = ui.story; if (!s) return "";
     var ln = s.lines[s.i] || {};
     // ln.name：顯示名稱（例如以卡片名稱稱呼的犯人）；否則用人物名；都沒有就是旁白，絕不外露 id
-    var named = ln.name || (ln.who && Cast.get(ln.who) ? Cast.get(ln.who).name : "");
+    var named = ln.name || personName(ln.who);
     var who = named || t("ys_narrator");
     return '<div class="ys-story-box">' + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
       '<div id="ys-story"><span class="ys-who' + (named ? "" : " ys-who-narr") + '">' + esc(who) + "</span>" +
@@ -232,7 +242,7 @@
     var open = Core.puzzleList(run).filter(function (q) { return !q.solved; }).length;
     return '<button type="button" class="ys-btn' + (open ? " ys-btn-notes" : "") + '" id="ys-open-notes">' + esc(t("ys_notes_n", { n: open })) + "</button>";
   }
-  function speakerName(ln) { return ln && ln.who && Cast.get(ln.who) ? Cast.get(ln.who).name : ""; }
+  function speakerName(ln) { return ln ? personName(ln.who) : ""; }
   function screenNotes() {
     var run = curRun(), def = curDef();
     if (!run || !def || (run.phase !== "investigate" && run.phase !== "board")) { ui.screen = "title"; return screenTitle(); }
@@ -307,8 +317,7 @@
   function cardName(def, id) { var i = id && Core.cardInfo(def, id); return i ? i.name : ""; }
   function whoName(def, who) {   // who 可能是人物 id 或卡片 id；都不是就不顯示，絕不外露 id
     if (!who) return "";
-    var c = Cast.get(who);
-    return c ? c.name : cardName(def, who);
+    return personName(who, def) || cardName(def, who);
   }
   function slotHtml(def, run, slot, label) {
     var id = run.board[slot];
@@ -375,7 +384,7 @@
         ui.accuseReply = res.reply || "";
         if (res.done) {
           save();
-          startEnding(res.reply ? [{ who: r && Cast.get(r.who) ? r.who : null, name: r ? whoName(def, r.who) : "", text: res.reply }] : []);
+          startEnding(res.reply ? [{ who: r && personName(r.who, def) ? r.who : null, name: r ? whoName(def, r.who) : "", text: res.reply }] : []);
           return true;
         }
       } else ui.accuseReply = t(res.reset ? "ys_accuse_reset" : "ys_present_miss");
@@ -407,9 +416,9 @@
   }
 
   // ===== 獨語帖／人物圖鑑 =====
-  function linesHtml(lines) {
+  function linesHtml(lines, def) {
     return (lines || []).map(function (ln) {
-      var who = ln.who && Cast.get(ln.who) ? Cast.get(ln.who).name : "";
+      var who = personName(ln.who, def);
       return '<p class="ys-line">' + (who ? '<span class="ys-who">' + esc(who) + "</span>　" : "") + esc(ln.text) + "</p>";
     }).join("");
   }
@@ -426,7 +435,7 @@
           if (sub === "none") lines = def.deep.none;
           else def.deep.options.forEach(function (o) { if (o.key === sub) lines = o.monologue; });
         }
-        if (lines && lines.length) body += '<div class="ys-mono">' + linesHtml(lines) + "</div>";
+        if (lines && lines.length) body += '<div class="ys-mono">' + linesHtml(lines, def) + "</div>";
       });
       if (body) { any = true; h += '<h3 class="ys-sub">' + esc(def.title) + "</h3>" + body; }
     });

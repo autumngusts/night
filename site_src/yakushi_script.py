@@ -56,6 +56,7 @@ FIELDS: dict[str, dict[str, str]] = {
     "疑點": {"需要": "requires", "答案": "answer", "獲得": "gives", "提示": "hint", "答錯": "miss"},
     "小劇場": {"時機": "when"},
     "追問": {"獲得": "gives", "時辰": "cost"},
+    "人物": {"身分": "role"},
     "需求": {"負責": "owner", "狀態": "status", "調查點": "n_spots", "問話": "n_talks", "疑點": "n_puzzles",
            "必要疑點": "n_required", "小劇場": "n_skits", "追問": "n_presses", "推論卡": "n_inferences"},
 }
@@ -125,6 +126,7 @@ class _Parser:
             "requiredPuzzles": [], "puzzles": [], "skits": [], "presses": [],
         }
         self.meta: dict = {}                 # 【需求】（不輸出到遊戲）
+        self.d["people"] = {}                # 本案配角（【人物 id】名字），只在這一案有效
         self.warnings: list[str] = []
         self.sec: str | None = None
         self.obj: dict | None = None
@@ -252,6 +254,12 @@ class _Parser:
         elif kind == "需求":
             self.obj = self.meta
             self.text = []
+        elif kind == "人物":
+            # 名字與 id 已在 parse_full 的預掃描加進 self.cast，這裡只收「身分」與說明
+            if not key or key not in d["people"]:
+                raise self.err("【人物】要寫 id 與名字，例如【人物 qiuwen】秋紋")
+            self.obj = d["people"][key]
+            self.text = []
         else:
             raise self.err(f"不認得的段落【{kind}】")
         if self.obj is not None and self.obj is not d:
@@ -312,6 +320,9 @@ class _Parser:
             bad = [x for x in names if x not in self.cast]
             if bad:
                 raise self.err("「登場」有不在 yakushi_cast.js 的人物：" + "、".join(bad))
+            local = [x for x in names if self.cast[x] in self.d["people"]]
+            if local:
+                raise self.err("「登場」只寫 yakushi_cast.js 的主要人物（會進人物圖鑑）；本案配角不用寫：" + "、".join(local))
             o[key] = [self.cast[x] for x in names]
         elif key in LIST_FIELDS:
             o[key] = _list(value)
@@ -375,6 +386,15 @@ class _Parser:
         for cid, c in d["cards"].items():
             if not c.get("kind"):
                 raise self.at(c, f"卡片 {cid} 沒寫「種類」")
+        if not 2 <= len(d["rebuttals"]) <= 3:
+            raise ScriptError(f"{self.name}: 【辯解】要 2～3 輪（設計文件 §7.2），目前 {len(d['rebuttals'])} 輪")
+        other_ids = set(d["cards"]) | {s["id"] for p in d["places"] for s in p["spots"]} | {p["id"] for p in d["places"]} \
+            | {p["id"] for p in d["patients"]} | {q["id"] for q in d["puzzles"]} | {k["id"] for k in d["skits"]}
+        for pid, person in d["people"].items():
+            if not person.get("role"):
+                raise self.at(person, f"人物 {pid} 沒寫「身分」")
+            if pid in other_ids:
+                raise self.at(person, f"人物 id「{pid}」和卡片／場所／調查點／病人／疑點／小劇場的 id 重複，換一個（建議用名字的拼音，不加 p_）")
         for r in d["rebuttals"]:
             r.setdefault("who", d["solution"]["who"])
             for k, label in (("claim", "主張"), ("accepts", "可反駁"), ("reply", "回應")):
@@ -598,10 +618,37 @@ def reach(d: dict, with_patients: bool = True) -> dict:
     return {"cards": cards, "spots": spots, "solved": solved, "visible": visible}
 
 
+PERSON_RE = re.compile(r"^【\s*人物\s+(\S+?)\s*】\s*(.*)$")
+
+
 def parse_full(text: str, name: str = "<劇本>", cast: dict[str, str] | None = None) -> _Parser:
     """解析並檢查；回傳 parser（.d＝案件資料、.meta＝【需求】、.warnings＝警告）。有錯就丟 ScriptError。"""
-    p = _Parser(name, cast if cast is not None else load_cast())
-    for i, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
+    base = cast if cast is not None else load_cast()
+    lines = text.lstrip("\ufeff").splitlines()
+    # 預掃描【人物 id】名字：本案配角在檔案任何位置宣告，前面的對白就能用他的名字當說話者
+    local = dict(base)
+    people: dict[str, dict] = {}
+    for i, raw in enumerate(lines, 1):
+        m = PERSON_RE.match(raw.strip())
+        if not m:
+            continue
+        pid, pname = m.group(1), m.group(2).strip()
+        where = f"{name}:{i}: "
+        if not ID_RE.match(pid):
+            raise ScriptError(where + f"id「{pid}」只能用英文小寫、數字、底線")
+        if not re.fullmatch(r"[\u4e00-\u9fff・]{1,8}", pname) or pname in NARRATOR or pname in ALL_FIELD_NAMES:
+            raise ScriptError(where + "【人物】要寫 id 與名字：名字只能用中文字（可含「・」）、8 字以內，"
+                              "不能叫「旁白」或欄位名稱，例如【人物 qiuwen】秋紋")
+        if pid in base or pname in base:
+            raise ScriptError(where + f"人物「{pname}」（{pid}）和 yakushi_cast.js 的主要人物撞名或撞 id；主要人物不用再宣告")
+        if pid in people or pname in local:
+            raise ScriptError(where + f"人物「{pname}」（{pid}）重複宣告")
+        people[pid] = {"name": pname}
+        local[pid] = pid
+        local[pname] = pid
+    p = _Parser(name, local)
+    p.d["people"] = people
+    for i, raw in enumerate(lines, 1):
         p.lineno = i
         p.line(raw)
     p.lineno = 0
@@ -623,6 +670,50 @@ def load_herb_names() -> dict[str, str]:
         for hid, name in re.findall(r'id:\s*"([a-z0-9_]+)",\s*name:\s*"([^"]+)"', f.read_text(encoding="utf-8")):
             out[hid] = name
     return out
+
+
+def _cjk(t: str) -> int:
+    return sum(1 for ch in t if "\u4e00" <= ch <= "\u9fff")
+
+
+def count_chars(d: dict) -> int:
+    """玩家看得到的中文字數（不算 id、欄位名、註解、【需求】）。全作目標十萬字（擴張計畫 §11）。"""
+    texts: list[str] = [d["title"]]
+
+    def lines(ls: list) -> None:
+        texts.extend(x["text"] for x in ls)
+
+    for k in ("intro", "truth", "outro"):
+        lines(d["story"][k])
+    lines(d["monologue"])
+    for pl in d["places"]:
+        texts.append(pl["name"])
+        for sp in pl["spots"]:
+            texts += [sp["label"], sp.get("text", "")]
+    for c in d["cards"].values():
+        texts += [c["name"], c.get("text", "")]
+    for t in d["tests"]:
+        texts.append(t.get("text", ""))
+    for pt in d["patients"]:
+        texts += [pt["name"], pt.get("text", "")]
+    for r in d["rebuttals"]:
+        texts += [r["claim"], r["reply"]]
+    if d["deep"]:
+        texts.append(d["deep"]["label"])
+        lines(d["deep"]["none"])
+        for op in d["deep"]["options"]:
+            lines(op["monologue"])
+    for q in d["puzzles"]:
+        texts += [q["question"], q.get("hint", "")]
+        lines(q["lines"])
+        if q.get("miss"):
+            texts.append(q["miss"]["text"])
+    for sk in d["skits"]:
+        texts.append(sk["title"])
+        lines(sk["lines"])
+    for pr in d["presses"]:
+        lines(pr["lines"])
+    return sum(_cjk(t) for t in texts)
 
 
 WHEN_TEXT = {"start": "開場後", "card": "取得 {} 後", "solved": "解開 {} 後", "missed": "答錯 {} 時", "spot": "查看 {} 前", "board": "推理前"}
@@ -655,7 +746,9 @@ def outline(p: _Parser, herbs: dict[str, str] | None = None) -> str:
     o.append(f"時辰 {d['hours']}／起點 {d['startPlace']}／登場 " + "、".join(id2name.get(c, c) for c in d["cast"]))
     if d["startCards"]:
         o.append("起始卡：" + refs(d["startCards"]))
-    o.append(f"負責：{m.get('owner', '—')}　狀態：{m.get('status', '草稿' if m else '（沒有【需求】）')}")
+    o.append(f"負責：{m.get('owner', '—')}　狀態：{m.get('status', '草稿' if m else '（沒有【需求】）')}　玩家看得到的中文字：約 {count_chars(d):,}")
+    if d["people"]:
+        o.append("本案配角：" + "、".join(f"{k}（{v['name']}・{v.get('role', '')}）" for k, v in d["people"].items()))
     rows = requirement_rows(d, m) if m else []
     if rows:
         o.append("")
@@ -795,6 +888,7 @@ def main(argv: list[str]) -> int:
         cast = load_cast()
         files = [a for a in argv if not a.startswith("--")] or [src for src, _ in CASE_FILES]
         herbs = load_herb_names() if "--outline" in argv else None
+        total_chars = 0
         for f in files:
             path = _source(f)
             if not path.is_file():
@@ -803,11 +897,14 @@ def main(argv: list[str]) -> int:
             if herbs is not None:
                 print(outline(p, herbs))
                 print()
+                total_chars += count_chars(p.d)
             else:
                 for w in p.warnings:
                     print("劇本警告：" + w)
         if herbs is None:
             print(f"劇本檢查通過（{len(files)} 份）")
+        elif len(files) > 1:
+            print(f"合計：{len(files)} 份，玩家看得到的中文字約 {total_chars:,}（全作目標 100,000）")
     except ScriptError as e:
         print("劇本錯誤：" + str(e))
         return 1

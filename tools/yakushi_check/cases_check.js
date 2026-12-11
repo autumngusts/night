@@ -113,7 +113,7 @@ defs.forEach(function (d) {
     }
     groups.forEach(function (g) {
       (g[1] || []).forEach(function (ln, i) {
-        assert.ok(ln.who === null || (typeof ln.who === "string" && Cast.get(ln.who)), d.id + " " + g[0] + "[" + i + "] who 不是 null 或人物 id：" + ln.who);
+        assert.ok(ln.who === null || (typeof ln.who === "string" && (Cast.get(ln.who) || (d.people || {})[ln.who])), d.id + " " + g[0] + "[" + i + "] who 不是 null、人物 id 或本案配角：" + ln.who);
       });
     });
   });
@@ -140,7 +140,7 @@ defs.forEach(function (d) {
     });
     (d.skits || []).forEach(function (sk) {
       assert.ok(sk.lines.length > 0, d.id + " 小劇場 " + sk.id + " 沒有對白");
-      sk.lines.forEach(function (ln) { assert.ok(ln.who === null || Cast.get(ln.who), d.id + " 小劇場 " + sk.id + " who " + ln.who); });
+      sk.lines.forEach(function (ln) { assert.ok(ln.who === null || Cast.get(ln.who) || (d.people || {})[ln.who], d.id + " 小劇場 " + sk.id + " who " + ln.who); });
     });
     (d.presses || []).forEach(function (pr) {
       var f = spotById(pr.spot);
