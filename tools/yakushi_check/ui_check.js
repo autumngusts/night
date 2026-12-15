@@ -24,10 +24,30 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), true);
 
   // 序章：劇情 → 調查
+  // 預期值從劇本資料讀出（序章改寫時不用改測試，但觸發壞掉仍會失敗）
+  var def0 = await page.evaluate(function () {
+    var d = window.PriTestYakushiCore.getCase("case0");
+    return JSON.parse(JSON.stringify({ hours: d.hours, skits: d.skits || [] }));
+  });
+  function skitTitle(type, ref, def) {
+    var k = (def || def0).skits.filter(function (s) { return s.when.type === type && (ref == null || s.when.ref === ref); })[0];
+    return k ? k.title : null;
+  }
+  async function expectSkit(type, ref, what, def) {
+    var title = skitTitle(type, ref, def);
+    if (!title) return false;
+    assert.strictEqual(await page.locator("#ys-skit-title").count(), 1, what + "的小劇場沒有播出");
+    assert.ok((await page.textContent("#ys-skit-title")).indexOf(title) >= 0, what + "的小劇場不對");
+    await tap("#ys-story-skip");
+    return true;
+  }
   await tap('[data-ys-case="case0"]');
   await tap("#ys-story-skip");
+  await expectSkit("start", null, "「開場後」");
   var r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 8);
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def0.hours, "開局時辰要照劇本");
+  // 之後的時辰斷言以 8 為起點（序章的時辰可以是 8～10）
+  await page.evaluate(function () { window.PriTestYakushi._debugRun().hours = 8; });
   await tap('[data-ys-spot="d_sick"]');
   r = await run();
   assert.ok(r.cards.indexOf("sym_numb") >= 0); assert.strictEqual(r.hours, 7);
@@ -74,7 +94,12 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-q="q_cheap"]');
   await tap('[data-ys-q-card="inf_stew"]'); await tap('[data-ys-q-card="ev_ledger"]');
   await tap("#ys-q-submit");
-  assert.ok((await page.textContent("#ys-q-feedback")).indexOf("說不通") >= 0);
+  var missText = await page.evaluate(function () {
+    var q = window.PriTestYakushiCore.getCase("case0").puzzles.filter(function (x) { return x.id === "q_cheap"; })[0];
+    return q.miss ? q.miss.text : "";
+  });
+  var fb = await page.textContent("#ys-q-feedback");
+  assert.ok(missText && fb.indexOf(missText.replace(/^[（(]|[)）]$/g, "").slice(0, 6)) >= 0, "答錯要顯示劇本的答錯台詞：" + fb);
   await tap('[data-ys-q-card="ev_ledger"]'); await tap('[data-ys-q-card="ev_tuber"]');
   await tap("#ys-q-submit");
   await tap("#ys-story-skip");
@@ -99,6 +124,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-test="look"]');
   r = await run();
   assert.ok(r.cards.indexOf("re_tuber_look") >= 0); assert.strictEqual(r.hours, 2);
+  // 劇本若有「取得 re_tuber_look 後」的小劇場，一定要播出；播完回到工作台
+  if (await expectSkit("card", "re_tuber_look", "「取得細看結果後」")) { await tap('[data-ys-lab="test"]'); await tap('[data-ys-evidence="ev_tuber"]'); }
   assert.ok((await page.textContent("#ys-test-result")).length > 0);
 
   await tap('[data-ys-lab="identify"]');
@@ -130,7 +157,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   // 最後一個時辰用在試藥：先看到結果，再顯示「時辰到了」，再進推理板
   await tap('[data-ys-lab="test"]');
   await tap('[data-ys-evidence="ev_tuber"]');
-  await tap('[data-ys-test="smell"]');
+  await tap('[data-ys-test="heat"]');                 // 劇本沒寫、藥材資料也沒有 → 「沒有明顯的反應」
   r = await run();
   assert.strictEqual(r.hours, 0); assert.strictEqual(r.phase, "board");
   var lastLine = await page.textContent("#ys-story");
@@ -138,8 +165,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-story-next");
   assert.ok((await page.textContent("#ys-story")).indexOf("時辰到") >= 0);
   await tap("#ys-story-next");
-  assert.ok((await page.textContent("#ys-skit-title")).indexOf("秦尚宮的巡房") >= 0, "「推理前」的小劇場");
-  await tap("#ys-story-skip");
+  assert.ok(await expectSkit("board", null, "「推理前」"), "序章要有「推理前」的小劇場");
   assert.strictEqual(await page.locator("#ys-board").count(), 1);
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0, "時辰用完不能回去調查");
 
@@ -185,42 +211,63 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.ok((await page.textContent("#ys-cast")).indexOf("卯卯") >= 0);
   await tap("#ys-cast-close");
 
-  // 案 1：有深層格
+  // 案 1：有深層格。期望值（時辰、小劇場、必要疑點、場所）從劇本讀出，案 1 改寫時不用改測試
+  var def1 = await page.evaluate(function () {
+    var d = window.PriTestYakushiCore.getCase("case1");
+    var other = d.places.filter(function (p) { return p.id !== d.startPlace; })[0];
+    var startPlace = d.places.filter(function (p) { return p.id === d.startPlace; })[0];
+    var freeSpot = startPlace.spots.filter(function (s) { return !(s.requires && s.requires.length); })[0];
+    return JSON.parse(JSON.stringify({ hours: d.hours, skits: d.skits || [], req: d.requiredPuzzles || [],
+      other: other.id, spot: freeSpot.id }));
+  });
+  async function enterCase1() {
+    await tap("#ys-story-skip");
+    await expectSkit("start", null, "案 1「開場後」", def1);
+  }
+  async function solveRequired1() {   // 必要疑點的作答流程由序章測過，這裡直接標成已解
+    await page.evaluate(function (req) {
+      var x = window.PriTestYakushi._debugRun();
+      req.forEach(function (q) { x.solved[q] = true; });
+    }, def1.req);
+  }
   await tap('[data-ys-case="case1"]');
-  await tap("#ys-story-skip");
+  await enterCase1();
+  await solveRequired1();
   await tap("#ys-to-board");
+  await expectSkit("board", null, "案 1「推理前」", def1);
   assert.strictEqual(await page.locator('[data-ys-slot="deep"]').count(), 1);
 
   // 自願進推理板、時辰有剩 → 可以回去調查
   assert.strictEqual(await page.locator("#ys-board-back").count(), 1);
   await tap("#ys-board-back");
   r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 12);
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def1.hours);
   assert.strictEqual(await page.locator("#ys-to-board").count(), 1);
-  await tap('[data-ys-spot="pa_censer"]');
-  r = await run(); assert.strictEqual(r.hours, 11); assert.ok(r.cards.length > 0);
+  await tap('[data-ys-spot="' + def1.spot + '"]');
+  r = await run(); assert.strictEqual(r.hours, def1.hours - 1); assert.ok(r.cards.length > 0);
 
   // 卡住的推理板（例：時辰用完、手上沒卡）→ 重新調查此案
   await page.evaluate(function () { var x = window.PriTestYakushi._debugRun(); x.hours = 1; });
-  await tap('[data-ys-place="quarters"]');          // 用掉最後一個時辰 → 時辰到了 → 推理板
+  await tap('[data-ys-place="' + def1.other + '"]'); // 用掉最後一個時辰 → 時辰到了 → 推理板
   await tap("#ys-story-next");
   r = await run(); assert.strictEqual(r.phase, "board"); assert.strictEqual(r.hours, 0);
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0);
   await tap("#ys-restart");                          // confirm 由 dialog handler accept
-  await tap("#ys-story-skip");
+  await enterCase1();
   r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 12); assert.deepStrictEqual(r.cards, []);
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def1.hours); assert.deepStrictEqual(r.cards, []);
   assert.strictEqual(await page.locator("#ys-to-board").count(), 1);
 
   // 標題的「重新調查此案」：有進行中的 run 才出現；顯示「繼續」
-  await tap('[data-ys-spot="pa_censer"]');
+  await tap('[data-ys-spot="' + def1.spot + '"]');
   await tap("#ys-back-title");
   assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("繼續") >= 0);
   assert.strictEqual(await page.locator('[data-ys-restart="case0"]').count(), 0, "已結案的案件不該有重新調查");
   await tap('[data-ys-restart="case1"]');
-  await tap("#ys-story-skip");
+  await enterCase1();
   r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 12); assert.deepStrictEqual(r.cards, []);
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def1.hours); assert.deepStrictEqual(r.cards, []);
+  await solveRequired1();
   await tap("#ys-to-board");
 
   // 壞檔不可讓畫面整個空白
