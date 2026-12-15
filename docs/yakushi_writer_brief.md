@@ -1,6 +1,7 @@
 # 少女藥師的獨語：寫手指示書（人與 AI agent 共用）
 
 > 版本：v1（2026-12-11）。寫劇情、改劇情之前**整份讀完**。
+> 各案的委託單在 `docs/yakushi_commissions/`（一覽見該資料夾的 README.md）；委託單是針對單一案件的特別指示，和本指示書衝突時以委託單為準。
 > 這份是「要寫成什麼樣子」；「怎麼寫語法」看 `docs/yakushi_script_guide.md`；空白範本是 `docs/yakushi_script_template.txt`。
 > 世界觀與規則以 `docs/yakushi_game_design.md` 為準，擴張方向以 `docs/yakushi_expansion_plan.md` 為準。三份文件與本指示書衝突時，**停下來回報**，不要自己挑一個。
 
