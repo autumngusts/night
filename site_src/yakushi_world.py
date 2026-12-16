@@ -17,7 +17,12 @@ WORLD_JS = "yakushi_world.js"
 SLOTS = {"早": "morning", "午": "noon", "暮": "dusk", "夜": "night"}
 TRUST_KEYS = {f"信賴{i}": f"trust{i}" for i in range(1, 6)}   # M4：【接觸 id】信賴N（信賴到 N 以上時的對白）
 CONTACT_KEYS = {"初次": "first", "其他": "default", **SLOTS, **TRUST_KEYS}
-MAP_KINDS = {"區域": {"背景"}, "地點": {"區域", "位置", "背景", "開放"}, "路徑": {"從", "到", "點"}, "路人": {"外觀", "路線"}}
+VOL_KEYS = {f"卷{i}" for i in range(1, 10)}   # M5：【採藥】【市集】依卷（季節）列出藥材
+# M5：地點的「設施」。調製＝可以調方劑；委託板＝委託出現的地方；市集＝可以買藥材
+FACILITIES = {"調製": "brew", "委託板": "board", "市集": "market"}
+ITEM_MAP_KINDS = {"採藥": VOL_KEYS, "市集": VOL_KEYS}   # 由 yakushi_items.py 解析；parse_map 跳過
+MAP_KINDS = {"區域": {"背景"}, "地點": {"區域", "位置", "背景", "開放", "設施"}, "路徑": {"從", "到", "點"}, "路人": {"外觀", "路線"},
+             **ITEM_MAP_KINDS}
 # M4：支線與人物頁也寫在人物檔，由 yakushi_bonds.py 解析；這裡只登記段落種類，parse_npcs 跳過它們
 BOND_KINDS = {"支線": {"條件", "地點", "提示", "完成", "獎勵"}, "支線完成": set(), "人物頁": {"解鎖"}}
 NPC_KINDS = {"人物": {"外觀", "觀察", "觀察早", "觀察午", "觀察暮", "觀察夜"}, "日程": set(SLOTS), "接觸": set(), **BOND_KINDS}
@@ -126,6 +131,8 @@ def parse_map(text: str, name: str) -> dict:
         if (b["kind"], b["id"]) in seen:
             raise _err(b, f"【{b['kind']} {b['id']}】重複")
         seen.add((b["kind"], b["id"]))
+        if b["kind"] in ITEM_MAP_KINDS:
+            continue
         if b["args"]:
             raise _err(b, f"【{b['kind']}】只寫一個 id")
         f = b["fields"]
@@ -146,8 +153,16 @@ def parse_map(text: str, name: str) -> dict:
                 if not m:
                     raise _err(b, "「開放」要寫「卷 N」", ln)
                 open_v = int(m.group(1))
+            fac = []
+            if "設施" in f:
+                v, ln = f["設施"]
+                for x in (y.strip() for y in _LIST.split(v) if y.strip()):
+                    if x not in FACILITIES:
+                        raise _err(b, "「設施」只能寫：" + "、".join(FACILITIES) + f"（用「、」分隔）：{x}", ln)
+                    if FACILITIES[x] not in fac:
+                        fac.append(FACILITIES[x])
             places.append({"id": b["id"], "name": b["title"], "area": f["區域"][0], "pos": _pos(b, *f["位置"]),
-                           "bg": _bg(b, *f["背景"]) if "背景" in f else None, "open": open_v,
+                           "bg": _bg(b, *f["背景"]) if "背景" in f else None, "open": open_v, "facilities": fac,
                            "text": "\n".join(s for s, _ in b["body"]), "_b": b})
         elif b["kind"] == "路徑":
             for need in ("從", "到"):

@@ -590,5 +590,32 @@ test("M4：trustOf／addTrust 夾在 0～TRUST_MAX", function () {
   assert.strictEqual(Core.trustOf(s, "xiaoman"), 0, "trust 壞掉時當 0");
   assert.strictEqual(Core.addTrust(s, "qin", 1), 1); assert.deepStrictEqual(s.trust, { qin: 1 });
 });
+test("M5：藥箱（上限、放進、拿出、gainHerb）", function () {
+  var s = Core.newSave();
+  assert.strictEqual(Core.SATCHEL_MAX, 12);
+  assert.strictEqual(Core.satchelAdd(s, "gancao", 10), 10);
+  assert.strictEqual(Core.satchelAdd(s, "bohe", 5), 2, "只放得下 2 個");
+  assert.strictEqual(Core.satchelCount(s), 12);
+  var g = Core.gainHerb(s, "jiegeng");
+  assert.deepStrictEqual(g, { fresh: true, stored: false }, "滿了：只記藥材冊");
+  assert.strictEqual(s.herbsSeen.jiegeng, true);
+  assert.strictEqual(Core.satchelTake(s, "bohe", 3), false); assert.strictEqual(Core.satchelTake(s, "bohe", 2), true);
+  assert.strictEqual(Core.satchelHas(s, "bohe"), false); assert.ok(!("bohe" in s.satchel), "拿光就刪掉");
+  assert.deepStrictEqual(Core.gainHerb(s, "jiegeng"), { fresh: false, stored: true });
+  s.satchel = null;
+  assert.strictEqual(Core.satchelCount(s), 0, "壞掉時當空的");
+});
+test("M5～M6：存檔新欄位正規化", function () {
+  var s = Core.normalizeSave({ v: 2, satchel: { gancao: 2.5, x: -1, y: "a" }, gathered: { garden: 3 }, formulas: { fm_a: true, fm_b: 1 },
+    requests: { rq_a: 2 }, reqDay: { dorm: 4 }, placesSeen: { dorm: true }, aftermath: [{ caseId: "case0", day: 2 }, 5, { caseId: 1 }], outing: 3 });
+  assert.deepStrictEqual(s.satchel, { gancao: 2 }); assert.deepStrictEqual(s.gathered, { garden: 3 });
+  assert.deepStrictEqual(s.formulas, { fm_a: true }); assert.deepStrictEqual(s.requests, { rq_a: 2 });
+  assert.deepStrictEqual(s.reqDay, { dorm: 4 }); assert.deepStrictEqual(s.placesSeen, { dorm: true });
+  assert.deepStrictEqual(s.aftermath, [{ caseId: "case0", day: 2 }]); assert.strictEqual(s.outing, 3);
+  var big = Core.normalizeSave({ v: 2, satchel: { bohe: 10, gancao: 5, juhua: 1 } });
+  assert.deepStrictEqual(big.satchel, { bohe: 10, gancao: 2 }, "總數截到上限");
+  var n = Core.normalizeSave({ v: 2 });
+  assert.deepStrictEqual([n.satchel, n.formulas, n.aftermath, n.outing], [{}, {}, [], 0]);
+});
 
 console.log("\n" + passed + " passed");

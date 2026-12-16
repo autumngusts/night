@@ -9,6 +9,7 @@
   var Chores = window.PriTestYakushiChores;   // 日課規則（M3c）
   var MapR = window.PriTestYakushiMap;   // 地圖規則（M3b）。不叫 Map，免得蓋掉 ES6 的全域 Map
   var Bonds = window.PriTestYakushiBonds;   // 支線規則（M4）
+  var Items = window.PriTestYakushiItems;   // 採藥、市集、調製、委託、風物（M5～M6）
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -52,7 +53,8 @@
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
-    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", mplace: null, npc: null, npcNote: "", chore: null };
+    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", mplace: null, npc: null, npcNote: "", chore: null,
+    brewPlace: null, brewPick: [], brewNote: "", codexTab: "herb" };
   var appEl = null;
 
   function curRun() { return ui.caseId && state.cases[ui.caseId] ? state.cases[ui.caseId].run || null : null; }
@@ -130,11 +132,22 @@
     if (REDUCED || !window.requestAnimationFrame) go();
     else window.requestAnimationFrame(function () { window.requestAnimationFrame(go); });
   }
+  // 獎勵一行（日課、支線、委託共用）。who：信賴獎勵沒寫對象時的人物
+  function giveLine(g, who) {
+    if (g.kind === "trust") return t("ys_quest_gain_trust", { name: personName(g.who || who), n: g.n, total: g.total, max: Core.TRUST_MAX });
+    if (g.kind === "money") return t("ys_chore_gain_money", { n: g.n });
+    if (g.kind === "pass") return t("ys_chore_gain_pass", { n: g.n });
+    return t(g.fresh ? "ys_chore_gain_herb" : "ys_chore_gain_herb_seen", { name: herbName(g.id) }) + (g.stored === false ? t("ys_satchel_full_note") : "");
+  }
+  function itemName(id) {
+    if (String(id).indexOf("fm_") === 0) { var f = Items.formula(id); return f ? f.name : id; }
+    return herbName(id);
+  }
   function npcLabel(id) { return MapR.known(state, id) ? personName(id) : t("ys_npc_unknown"); }
   function trustMarks(id) {
     var n = Core.trustOf(state, id), s = "";
     for (var i = 0; i < Core.TRUST_MAX; i++) s += i < n ? "●" : "○";
-    return t("ys_trust", { marks: s });
+    return t("ys_trust_marks", { marks: s });
   }
   function mapHtml() {
     var time = state.time, mark = MapR.storyMark(state), area = MapR.getWorld().areas[0], stay = {};
@@ -188,10 +201,45 @@
       if (av.ok) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-chore">' + esc(t("ys_chore_btn", { name: ct.name })) + "</button>";
       else if (av.error !== "busy") h += '<p class="ys-day-note" id="ys-place-chore-note">' + esc(t(av.error === "done" ? "ys_chore_done_today" : "ys_chore_morning_only")) + "</p>";
     }
+    h += placeItemsHtml(pl);
     h += '<div class="ys-row">';
     here.forEach(function (p) { h += '<button type="button" class="ys-btn" data-ys-npc="' + esc(p.id) + '">' + esc(npcLabel(p.id)) + "</button>"; });
     if (!here.length) h += '<p class="ys-day-note">' + esc(t("ys_place_empty")) + "</p>";
     return h + "</div>" + smallBtn("ys-place-close", "ys_place_close", false, true) + "</div>";
+  }
+  // M5～M6：地點的採藥、調製、委託板、市集
+  function placeItemsHtml(pl) {
+    var h = "", fac = pl.facilities || [], run = Core.activeRun(state), busy = !!run && run.phase !== "investigate";
+    if (Items.gatherList(state, pl.id).length) {
+      var cg = Items.canGather(state, pl.id);
+      if (cg.ok) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-gather">' + esc(t("ys_gather_btn")) + "</button>";
+      else if (cg.error !== "busy" && cg.error !== "none") h += '<p class="ys-day-note" id="ys-place-gather-note">' + esc(t("ys_gather_" + cg.error)) + "</p>";
+    }
+    if (fac.indexOf("brew") >= 0 && Items.canBrew(state, pl.id).ok) h += '<button type="button" class="ys-btn" id="ys-place-brew">' + esc(t("ys_brew_btn")) + "</button>";
+    if (fac.indexOf("board") >= 0) {
+      var reqs = Items.requestsAt(state, pl.id);
+      h += '<div id="ys-board" class="ys-board"><p class="ys-npc-tags">' + esc(t("ys_board")) + "</p>";
+      reqs.forEach(function (r) {
+        var need = itemName(r.item.id) + (r.item.n > 1 ? " ×" + r.item.n : ""), ready = Items.reqReady(state, r);
+        h += '<div class="ys-req" data-ys-req-id="' + esc(r.id) + '"><b>' + esc(r.title) + "</b>" +
+          r.ask.map(function (ln) { return '<p class="ys-note">' + esc((ln.who ? personName(ln.who) + "：" : "") + ln.text) + "</p>"; }).join("") +
+          '<p class="ys-note ys-req-need">' + esc(t("ys_req_need", { item: need })) + "</p>" +
+          '<button type="button" class="ys-btn" data-ys-req="' + esc(r.id) + '"' + (ready && !busy ? "" : " disabled") + ">" + esc(t("ys_req_deliver")) + "</button></div>";
+      });
+      if (!reqs.length) h += '<p class="ys-day-note">' + esc(t("ys_req_board_empty")) + "</p>";
+      h += "</div>";
+    }
+    var mk = Items.marketList(state, pl.id);
+    if (mk.length) {
+      var full = Core.satchelCount(state) >= Core.SATCHEL_MAX;
+      h += '<div id="ys-market" class="ys-board"><p class="ys-npc-tags">' + esc(t("ys_market")) + '</p><div class="ys-row">';
+      mk.forEach(function (x) {
+        h += '<button type="button" class="ys-btn" data-ys-buy="' + esc(x.id) + '"' + ((state.money || 0) < x.price || full ? " disabled" : "") + ">" +
+          esc(t("ys_buy", { name: herbName(x.id), price: x.price })) + "</button>";
+      });
+      h += "</div></div>";
+    }
+    return h;
   }
   function npcCardHtml() {
     var id = ui.npc, pos = id ? MapR.positionAt(id, state.time, state) : null, p = id ? MapR.person(id) : null;
@@ -217,7 +265,8 @@
   }
   function screenDay() {
     var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, mark = MapR.storyMark(state);
-    var h = clockBar() + '<p id="ys-wallet" class="ys-wallet">' + esc(t("ys_wallet", { money: state.money || 0, passes: state.passes || 0 })) + "</p>" +
+    var h = clockBar() + '<p id="ys-wallet" class="ys-wallet">' + esc(t("ys_wallet", { money: state.money || 0, passes: state.passes || 0 })) +
+      ' <button type="button" class="ys-btn ys-btn-quiet" id="ys-open-satchel">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</button></p>" +
       '<div id="ys-day" class="ys-day">' + mapHtml() + placePanelHtml() + npcCardHtml();
     if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
     if (run && def) {
@@ -233,6 +282,109 @@
       '<button type="button" class="ys-btn" id="ys-sleep"' + (busy ? " disabled" : "") + ">" + esc(t("ys_sleep")) + "</button></div>" +
       '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-day-close">' + esc(t("ys_day_close")) + "</button></div></div>";
     return h;
+  }
+
+  // ===== 藥箱、調製（M5）=====
+  function satchelKeys() { return Object.keys(state.satchel || {}).filter(function (k) { return Core.satchelOf(state, k) > 0; }); }
+  function screenSatchel() {
+    var h = clockBar() + '<div id="ys-satchel" class="ys-satchel"><h2 class="ys-sub">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</h2>";
+    var keys = satchelKeys();
+    keys.forEach(function (k) {
+      h += '<div class="ys-satchel-item" data-ys-item="' + esc(k) + '"><span>' + esc(t("ys_item_n", { name: itemName(k), n: Core.satchelOf(state, k) })) + "</span>" +
+        '<button type="button" class="ys-btn ys-btn-quiet" data-ys-drop="' + esc(k) + '">' + esc(t("ys_satchel_drop")) + "</button></div>";
+    });
+    if (!keys.length) h += '<p class="ys-note">' + esc(t("ys_satchel_empty")) + "</p>";
+    return h + smallBtn("ys-satchel-close", "ys_close", false, true) + "</div>";
+  }
+  function screenBrew() {
+    var herbs = satchelKeys().filter(function (k) { return k.indexOf("fm_") !== 0; });
+    var h = clockBar() + '<div id="ys-brew" class="ys-satchel"><h2 class="ys-sub">' + esc(t("ys_brew_title")) + '</h2><p class="ys-note">' + esc(t("ys_brew_pick")) + '</p><div class="ys-tags">';
+    herbs.forEach(function (k) {
+      var on = ui.brewPick.indexOf(k) >= 0;
+      h += '<button type="button" class="ys-chip' + (on ? " ys-on" : "") + '" aria-pressed="' + on + '" data-ys-brew-herb="' + esc(k) + '">' +
+        esc(t("ys_item_n", { name: herbName(k), n: Core.satchelOf(state, k) })) + "</button>";
+    });
+    if (!herbs.length) h += '<p class="ys-note">' + esc(t("ys_brew_no_herb")) + "</p>";
+    var can = ui.brewPick.length >= 2 && ui.brewPick.length <= 3;
+    h += '</div><div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-brew-go"' + (can ? "" : " disabled") + ">" + esc(t("ys_brew_go")) + "</button></div>";
+    if (ui.brewNote) h += '<p id="ys-brew-note" class="ys-spot-text">' + esc(ui.brewNote) + "</p>";
+    h += '<h3 class="ys-sub">' + esc(t("ys_codex_formula")) + "</h3>" + formulaBookHtml();
+    return h + smallBtn("ys-brew-close", "ys_close", false, true) + "</div>";
+  }
+  function formulaBookHtml() {
+    var h = "";
+    Items.formulaBook(state).forEach(function (x) {
+      var f = x.formula;
+      if (x.known) {
+        h += '<div class="ys-cast-page" data-ys-formula="' + esc(f.id) + '"><b>' + esc(f.name) + "</b>" +
+          '<p class="ys-note">' + esc(t("ys_formula_herbs", { list: f.herbs.map(herbName).join("、") })) + "</p>" +
+          '<p class="ys-note">' + esc(t("ys_formula_effect", { text: f.effect })) + "</p>" +
+          f.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("") + "</div>";
+      } else {
+        h += '<div class="ys-cast-page ys-silhouette"><b>' + esc(t("ys_codex_locked")) + '</b><p class="ys-note">' + esc(t("ys_formula_hint", { text: f.hint })) + "</p></div>";
+      }
+    });
+    return h + '<p class="ys-disclaimer">' + esc(t("ys_disclaimer")) + "</p>";
+  }
+  // ===== 圖鑑大全（M5，擴張計畫 §4.6）=====
+  var CODEX_TABS = ["herb", "poison", "formula", "cast", "place", "custom", "journal"];
+  function codexCount(tab) {
+    var Hs = window.PriTestYakushiHerbs, seen = state.herbsSeen || {};
+    function nSeen(list) { return list.filter(function (h) { return seen[h.id] === true; }).length; }
+    switch (tab) {
+      case "herb": return [nSeen(Hs.list()), Hs.list().length];
+      case "poison": return [nSeen(Hs.byCat("poison")), Hs.byCat("poison").length];
+      case "formula": { var fb = Items.formulaBook(state); return [fb.filter(function (x) { return x.known; }).length, fb.length]; }
+      case "cast": { var cl = Cast.list(); return [cl.filter(function (c) { return state.castSeen[c.id]; }).length, cl.length]; }
+      case "place": { var pb = Items.placeBook(state); return [pb.filter(function (x) { return x.open; }).length, pb.length]; }
+      case "custom": { var cb = Items.codexBook(state); return [cb.filter(function (x) { return x.open; }).length, cb.length]; }
+      default: return [Object.keys(state.monologues || {}).length, null];
+    }
+  }
+  function screenCodex() {
+    var h = '<h2 class="ys-sub">' + esc(t("ys_codex")) + '</h2><div class="ys-tabs" id="ys-codex-tabs">';
+    CODEX_TABS.forEach(function (k) {
+      var c = codexCount(k);
+      h += '<button type="button" class="ys-tab' + (ui.codexTab === k ? " ys-on" : "") + '" data-ys-codex-tab="' + k + '">' + esc(t("ys_codex_" + k)) +
+        ' <small class="ys-small">' + esc(c[1] == null ? String(c[0]) : t("ys_codex_count", { n: c[0], total: c[1] })) + "</small></button>";
+    });
+    h += '</div><div id="ys-codex" class="ys-cast">';
+    var tab = ui.codexTab;
+    if (tab === "herb") h += '<button type="button" class="ys-btn" id="ys-open-book">' + esc(t("ys_book")) + "</button>";
+    else if (tab === "cast") h += '<button type="button" class="ys-btn" id="ys-open-cast">' + esc(t("ys_cast")) + "</button>";
+    else if (tab === "journal") h += '<button type="button" class="ys-btn" id="ys-open-journal">' + esc(t("ys_journal")) + "</button>";
+    else if (tab === "formula") h += formulaBookHtml();
+    else if (tab === "poison") h += poisonBookHtml();
+    else if (tab === "place") {
+      Items.placeBook(state).forEach(function (x) {
+        h += x.open ? '<div class="ys-cast-item" data-ys-codex-place="' + esc(x.place.id) + '"><b>' + esc(x.place.name) + '</b><p class="ys-note">' + esc(x.place.text) + "</p></div>"
+          : '<div class="ys-cast-item ys-silhouette"><b>' + esc(t("ys_codex_locked")) + "</b></div>";
+      });
+    } else if (tab === "custom") {
+      Items.codexBook(state).forEach(function (x) {
+        h += x.open ? '<div class="ys-cast-item" data-ys-custom="' + esc(x.entry.id) + '"><b>' + esc(x.entry.title) + "</b>" +
+          x.entry.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("") + "</div>"
+          : '<div class="ys-cast-item ys-silhouette"><b>' + esc(t("ys_codex_locked")) + "</b></div>";
+      });
+    }
+    return h + '</div><div class="ys-row"><button type="button" class="ys-btn" id="ys-codex-close">' + esc(t("ys_close")) + "</button></div>";
+  }
+  // 毒物冊：毒草依易混群組排；群組的成員全部認得時，顯示分辨口訣（藥材資料的 distinguish）
+  function poisonBookHtml() {
+    var Hs = window.PriTestYakushiHerbs, seen = state.herbsSeen || {}, groups = [], h = "";
+    Hs.byCat("poison").forEach(function (x) { var g = x.group || x.id; if (groups.indexOf(g) < 0) groups.push(g); });
+    groups.forEach(function (g) {
+      var members = Hs.list().filter(function (x) { return (x.group || x.id) === g; }), poisons = members.filter(function (x) { return x.cat === "poison"; });
+      var all = members.every(function (x) { return seen[x.id] === true; });
+      h += '<div class="ys-cast-item" data-ys-poison-group="' + esc(g) + '">';
+      poisons.forEach(function (x) { h += "<b>" + esc(seen[x.id] === true ? x.name : t("ys_codex_locked")) + "</b> "; });
+      if (all && members.length > 1) {
+        var d = members.filter(function (x) { return x.distinguish; })[0];
+        if (d) h += '<p class="ys-note ys-mnemonic">' + esc(t("ys_poison_mnemonic", { text: d.distinguish })) + "</p>";
+      }
+      h += "</div>";
+    });
+    return h + '<p class="ys-disclaimer">' + esc(t("ys_disclaimer")) + "</p>";
   }
 
   function screenChore() {
@@ -266,6 +418,7 @@
     });
     h += '</div><div class="ys-row">' +
       '<button type="button" class="ys-btn ys-btn-main" id="ys-open-day">' + esc(t("ys_day")) + "</button>" +
+      '<button type="button" class="ys-btn" id="ys-open-codex">' + esc(t("ys_codex")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-book">' + esc(t("ys_book")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-journal">' + esc(t("ys_journal")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-cast">' + esc(t("ys_cast")) + "</button></div>" +
@@ -705,7 +858,7 @@
         ' <small class="ys-small">' + esc(note) + "</small></button>";
     });
     h += '</div><h3 class="ys-sub">' + esc(t("ys_medbox")) + '</h3><div class="ys-tags">';
-    (def.medicineBox || []).forEach(function (id) {
+    Core.remedyBox(state, run).forEach(function (id) {   // M5：日曆模式也能用自己藥箱裡的藥材
       var c = ui.meds.indexOf(id) >= 0;
       h += '<button type="button" class="ys-chip' + (c ? " ys-on" : "") + '" aria-pressed="' + c + '" data-ys-med="' + esc(id) + '">' + esc(herbName(id)) + "</button>";
     });
@@ -770,7 +923,8 @@
   }
 
   var SCREENS = { title: screenTitle, story: screenStory, investigate: screenInvestigate, board: screenBoard, lab: screenLab, book: screenBook,
-    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay, chore: screenChore };
+    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay, chore: screenChore,
+    satchel: screenSatchel, brew: screenBrew, codex: screenCodex };
 
   function render() {
     if (!appEl) return;
@@ -904,14 +1058,37 @@
       if (!res.ok) { ui.screen = "day"; render(); return; }
       save();
       var out = res.lines.concat([{ who: null, text: t("ys_chore_pay", { n: res.pay }) }]);
-      res.gives.forEach(function (g) {
-        out.push({ who: null, text: g.kind === "money" ? t("ys_chore_gain_money", { n: g.n }) : g.kind === "pass" ? t("ys_chore_gain_pass", { n: g.n })
-          : t(g.fresh ? "ys_chore_gain_herb" : "ys_chore_gain_herb_seen", { name: herbName(g.id) }) });
-      });
+      res.gives.forEach(function (g) { out.push({ who: null, text: giveLine(g) }); });
       playLines(out, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_chore_finished"); render(); }, cty ? cty.name : "");
       return;
     }
-    if (d.ysMplace) { ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null; render(); return; }
+    if (d.ysMplace) {
+      ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null;
+      if (ui.mplace && Items.seePlace(state, ui.mplace)) save();   // 場所冊（M5）
+      render(); return;
+    }
+    if (d.ysReq && ui.mplace) {
+      var rq = Items.deliverRequest(state, ui.mplace, d.ysReq);
+      if (!rq.ok) { ui.dayNote = rq.error === "busy" ? t("ys_npc_busy") : t("ys_req_fail"); render(); return; }
+      ui.mplace = null; save();
+      var rout = rq.lines.concat([{ who: null, text: t("ys_req_done", { title: rq.request.title }) }]);
+      rq.gives.forEach(function (g) { rout.push({ who: null, text: giveLine(g) }); });
+      playLines(rout, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_req_note"); render(); }, rq.request.title);
+      return;
+    }
+    if (d.ysBuy && ui.mplace) {
+      var bu = Items.buy(state, ui.mplace, d.ysBuy);
+      ui.dayNote = bu.ok ? t("ys_bought", { name: herbName(bu.id), price: bu.price }) : t("ys_buy_" + bu.error);
+      if (bu.ok) save();
+      render(); return;
+    }
+    if (d.ysDrop) { Core.satchelTake(state, d.ysDrop, 1); done(); return; }
+    if (d.ysBrewHerb) {
+      var bi = ui.brewPick.indexOf(d.ysBrewHerb);
+      if (bi >= 0) ui.brewPick.splice(bi, 1); else if (ui.brewPick.length < 3) ui.brewPick.push(d.ysBrewHerb);
+      render(); return;
+    }
+    if (d.ysCodexTab) { ui.codexTab = d.ysCodexTab; render(); return; }
     if (d.ysNpc) { ui.npc = d.ysNpc; ui.npcNote = ""; ui.mplace = null; render(); return; }
     if (d.ysCase) { openCase(d.ysCase); return; }
     if (d.ysRestart) { restartCase(d.ysRestart); return; }
@@ -965,7 +1142,7 @@
         done(); break;
       case "ys-remedy-give":
         if (run && ui.patient) {
-          var rr = Core.giveRemedy(run, ui.patient, ui.meds.slice());
+          var rr = Core.giveRemedy(run, ui.patient, ui.meds.slice(), Core.remedyBox(state, run));
           if (rr.ok) {
             ui.remedyResult = t(rr.cured ? "ys_cured" : rr.lost ? "ys_lost" : "ys_worse"); ui.meds = [];
             if (labLastHour(run, ui.remedyResult)) break;
@@ -1032,11 +1209,7 @@
           else {
             if (qr.paid) qout.push({ who: null, text: t("ys_quest_paid", { n: qr.paid }) });
             qout.push({ who: null, text: t("ys_quest_done", { title: qr.quest.title }) });
-            qr.gives.forEach(function (g) {
-              qout.push({ who: null, text: g.kind === "trust" ? t("ys_quest_gain_trust", { name: personName(qwho), n: g.n, total: g.total, max: Core.TRUST_MAX })
-                : g.kind === "money" ? t("ys_chore_gain_money", { n: g.n }) : g.kind === "pass" ? t("ys_chore_gain_pass", { n: g.n })
-                : t(g.fresh ? "ys_chore_gain_herb" : "ys_chore_gain_herb_seen", { name: herbName(g.id) }) });
-            });
+            qr.gives.forEach(function (g) { qout.push({ who: null, text: giveLine(g, qwho) }); });
           }
           playLines(qout, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter(qr.finished ? "ys_quest_note_done" : "ys_quest_note_started"); render(); }, qr.quest.title);
         }
@@ -1051,6 +1224,24 @@
         }
         break;
       case "ys-open-day": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = "day"; render(); break;
+      case "ys-place-gather": {
+        var gr = ui.mplace ? Items.gather(state, ui.mplace) : { error: "none" };
+        if (gr.ok) { ui.dayNote = t("ys_gathered", { name: herbName(gr.id) }) + (gr.stored ? "" : t("ys_satchel_full_note")); save(); }
+        render();
+      } break;
+      case "ys-place-brew": ui.brewPlace = ui.mplace; ui.brewPick = []; ui.brewNote = ""; ui.mplace = null; ui.screen = "brew"; render(); break;
+      case "ys-brew-go": {
+        var br = Items.brew(state, ui.brewPlace, ui.brewPick.slice());
+        if (br.ok) {
+          ui.brewNote = br.hit ? t("ys_brew_hit", { name: br.formula.name }) + (br.fresh ? t("ys_brew_new") : "") : t("ys_brew_miss");
+          ui.brewPick = []; save();
+        } else ui.brewNote = br.error === "busy" ? t("ys_npc_busy") : t("ys_brew_fail");
+        render();
+      } break;
+      case "ys-brew-close": case "ys-satchel-close": ui.screen = "day"; ui.dayNote = ""; render(); break;
+      case "ys-open-satchel": ui.mplace = null; ui.npc = null; ui.screen = "satchel"; render(); break;
+      case "ys-open-codex": ui.screen = "codex"; render(); break;
+      case "ys-codex-close": ui.screen = "title"; render(); break;
       case "ys-day-close": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = "title"; render(); break;
       case "ys-rest": if (Core.restSlot(state).ok) { ui.npc = null; ui.npcNote = ""; ui.dayNote = dayNoteAfter("ys_rested"); done(); } break;
       case "ys-sleep": if (Core.sleep(state).ok) { ui.npc = null; ui.npcNote = ""; ui.dayNote = dayNoteAfter("ys_slept"); done(); } break;

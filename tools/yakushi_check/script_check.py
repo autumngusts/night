@@ -823,5 +823,227 @@ def bonds_main_character():
 
 check("支線檔錯誤：主線人物不做支線", bonds_main_character)
 
+
+
+# ---- M5～M6：採藥、市集、方劑、委託、風物（site_src/yakushi_items.py）----
+from site_src import yakushi_items as yi  # noqa: E402
+
+ITEM_MAP = MAP_OK.replace("【地點 a】甲處\n區域：inner\n", "【地點 a】甲處\n區域：inner\n設施：調製、委託板\n").replace(
+    "【地點 b】乙處\n區域：inner\n", "【地點 b】乙處\n區域：inner\n設施：市集\n") + """
+【採藥 a】
+卷1：薄荷、甘草
+卷2：金銀花
+
+【市集 b】
+卷1：甘草 2、綠豆 3
+"""
+
+FORMULA_OK = """【方劑 fm_tea】薄荷甘草茶
+藥材：薄荷、甘草
+效果：提神
+提示：涼涼的葉子配甜根。
+說明一行。
+
+【方劑 fm_soup】綠豆甘草湯
+藥材：綠豆、甘草
+效果：消暑
+提示：夏天的湯。
+說明。
+"""
+
+REQUEST_OK = """【委託 rq_tea】值夜的茶
+地點：a
+條件：日 2、卷 1、通關 t1
+需要：方劑 薄荷甘草茶
+獎勵：錢 2、許可 1、藥材 甘草、信賴 xiaoman 1
+重複：可
+旁白：布告欄上的字。
+
+【委託完成 rq_tea】
+小滿：謝謝。
+
+【委託 rq_herb】要甘草
+地點：a
+需要：藥材 甘草 2
+獎勵：錢 1
+旁白：要兩把甘草。
+
+【委託完成 rq_herb】
+旁白：收下了。
+"""
+
+CODEX_OK = """【風物 cu_a】低頭
+正文。
+
+【風物 cu_b】井
+解鎖：委託 rq_tea
+井水。
+
+【風物 cu_c】艾草
+解鎖：卷 3
+艾草。
+"""
+
+
+def _items_world(map_text=ITEM_MAP, formula=FORMULA_OK, request=REQUEST_OK, codex=CODEX_OK):
+    w = yw.parse_map(map_text, "map.txt")
+    yw.parse_npcs(w, [("xiaoman.txt", NPC_OK)], ys.load_cast())
+    yw.finalize(w)
+    herbs = ys.load_herb_names()
+    fms = yi.parse_formulas([("formula/f.txt", formula)], herbs)
+    yi.parse_items(w, map_text, fms, [("request/r.txt", request)], [("codex/c.txt", codex)], {"types": []},
+                   ys.load_cast(), herbs, {"t1"})
+    return w
+
+
+def items_ok():
+    w = _items_world()
+    assert w["places"][0]["facilities"] == ["brew", "board"] and w["places"][1]["facilities"] == ["market"]
+    assert w["gather"] == {"a": {"1": ["bohe", "gancao"], "2": ["jinyinhua"]}}, w["gather"]
+    assert w["market"] == {"b": {"1": [{"id": "gancao", "price": 2}, {"id": "lvdou", "price": 3}]}}, w["market"]
+    f = w["formulas"][0]
+    assert f == {"id": "fm_tea", "name": "薄荷甘草茶", "herbs": ["bohe", "gancao"], "effect": "提神",
+                 "hint": "涼涼的葉子配甜根。", "text": "說明一行。"}, f
+    r = w["requests"][0]
+    assert r["needs"] == {"day": 2, "vol": 1, "cleared": ["t1"]} and r["repeat"] is True, r
+    assert r["item"] == {"kind": "formula", "id": "fm_tea", "n": 1}, r["item"]
+    assert r["gives"] == [{"kind": "money", "n": 2}, {"kind": "pass", "n": 1}, {"kind": "herb", "id": "gancao"},
+                          {"kind": "trust", "who": "xiaoman", "n": 1}], r["gives"]
+    assert r["done"] == [{"who": "xiaoman", "text": "謝謝。"}] and w["requests"][1]["item"] == {"kind": "herb", "id": "gancao", "n": 2}
+    assert [c["unlock"] for c in w["codex"]] == [{"kind": "start"}, {"kind": "request", "id": "rq_tea"}, {"kind": "volume", "n": 3}]
+    assert "'_b'" not in str(w), [k for k in str(w).split() if "_b" in k][:5]
+
+
+check("藥箱資料：正確範例（採藥、市集、方劑、委託、風物）", items_ok)
+
+
+def items_empty():
+    w = _items_world(MAP_OK, "", "", "")
+    assert w["gather"] == {} and w["market"] == {} and w["formulas"] == [] and w["requests"] == [] and w["codex"] == []
+    assert all(p["facilities"] == [] for p in w["places"])
+
+
+check("藥箱資料：沒寫就是空的", items_empty)
+
+# (說明, 改哪個（map/formula/request/codex）, 原文, 改成, 錯誤訊息要包含的字)
+ITEM_BAD = [
+    ("設施寫錯", "map", "設施：市集", "設施：當鋪", "設施"),
+    ("採藥的地點不存在", "map", "【採藥 a】", "【採藥 zz】", "zz"),
+    ("採藥的藥材不存在", "map", "卷2：金銀花", "卷2：仙丹", "仙丹"),
+    ("採藥沒寫卷", "map", "卷1：薄荷、甘草\n卷2：金銀花\n", "", "至少寫一卷"),
+    ("市集的地點沒有市集設施", "map", "【市集 b】", "【市集 a】", "設施：市集"),
+    ("市集沒寫價錢", "map", "甘草 2、綠豆 3", "甘草、綠豆 3", "價錢"),
+    ("有市集設施卻沒有【市集】", "map", "【市集 b】\n卷1：甘草 2、綠豆 3\n", "", "【市集 b】"),
+    ("方劑 id 沒用 fm_ 開頭", "formula", "【方劑 fm_tea】", "【方劑 tea】", "fm_"),
+    ("方劑只有 1 味", "formula", "藥材：薄荷、甘草", "藥材：薄荷", "2～3"),
+    ("方劑的組合重複", "formula", "藥材：綠豆、甘草", "藥材：甘草、薄荷", "一樣"),
+    ("方劑沒寫提示", "formula", "提示：夏天的湯。\n", "", "提示"),
+    ("方劑沒有說明", "formula", "提示：夏天的湯。\n說明。\n", "提示：夏天的湯。\n", "說明"),
+    ("委託 id 沒用 rq_ 開頭", "request", "【委託 rq_herb】", "【委託 herb】", "rq_"),
+    ("委託的地點沒有委託板", "request", "地點：a\n需要：藥材", "地點：b\n需要：藥材", "委託板"),
+    ("委託沒寫需要", "request", "需要：藥材 甘草 2\n", "", "需要"),
+    ("委託的需要寫錯", "request", "需要：藥材 甘草 2", "需要：銀子 2", "需要"),
+    ("委託的方劑不存在", "request", "需要：方劑 薄荷甘草茶", "需要：方劑 仙丹", "仙丹"),
+    ("委託的信賴對象不存在", "request", "信賴 xiaoman 1", "信賴 nobody 1", "nobody"),
+    ("委託的條件寫錯", "request", "條件：日 2、卷 1、通關 t1", "條件：月 2", "條件"),
+    ("委託沒有委託完成", "request", "【委託完成 rq_herb】\n旁白：收下了。\n", "", "【委託完成 rq_herb】"),
+    ("委託完成沒有對應", "request", "旁白：收下了。\n", "旁白：收下了。\n\n【委託完成 rq_zz】\n旁白：咦。\n", "rq_zz"),
+    ("風物 id 沒用 cu_ 開頭", "codex", "【風物 cu_a】", "【風物 a】", "cu_"),
+    ("風物解鎖的委託不存在", "codex", "解鎖：委託 rq_tea", "解鎖：委託 rq_zz", "rq_zz"),
+    ("風物解鎖寫錯", "codex", "解鎖：卷 3", "解鎖：天亮", "解鎖"),
+    ("風物沒有正文", "codex", "【風物 cu_c】艾草\n解鎖：卷 3\n艾草。\n", "【風物 cu_c】艾草\n解鎖：卷 3\n", "正文"),
+]
+
+
+def items_bad(which, old, new, needle):
+    def fn():
+        texts = {"map": ITEM_MAP, "formula": FORMULA_OK, "request": REQUEST_OK, "codex": CODEX_OK}
+        assert texts[which].count(old) == 1, ("測試的原文要剛好出現一次", old)
+        texts[which] = texts[which].replace(old, new)
+        try:
+            _items_world(texts["map"], texts["formula"], texts["request"], texts["codex"])
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+            return
+        raise AssertionError("沒有被擋下")
+    return fn
+
+
+for label, which, old, new, needle in ITEM_BAD:
+    check("藥箱資料錯誤：" + label, items_bad(which, old, new, needle))
+
+
+def items_unobtainable():
+    herbs = ys.load_herb_names()
+    w = yw.parse_map(ITEM_MAP, "map.txt")
+    yw.finalize(w)
+    fms = yi.parse_formulas([("formula/f.txt", FORMULA_OK.replace("藥材：綠豆、甘草", "藥材：人參、甘草"))], herbs)
+    try:
+        yi.parse_items(w, ITEM_MAP, fms, [], [], {"types": []}, ys.load_cast(), herbs, set())
+    except ys.ScriptError as e:
+        assert "人參" in str(e) and "取得管道" in str(e), str(e)
+        return
+    raise AssertionError("拿不到的藥材沒有被擋下")
+
+
+check("藥箱資料錯誤：方劑的藥材沒有任何取得管道", items_unobtainable)
+
+
+def items_real():
+    w = yw.load_world(ys.load_cast())
+    herbs = ys.load_herb_names()
+    case_ids = {src[:-4] for src, _ in ys.CASE_FILES}
+    fms = yi.load_formulas(herbs)
+    yb.load_bonds(w, case_ids, ys.load_cast(), herbs, fms)
+    daily = yd.load_daily(w, ys.load_cast())
+    yi.load_items(w, daily, ys.load_cast(), herbs, case_ids, fms)
+    assert "garden" in w["gather"] and len(w["formulas"]) >= 4 and len(w["requests"]) >= 4 and len(w["codex"]) >= 3
+    assert "brew" in [p for p in w["places"] if p["id"] == "dorm"][0]["facilities"]
+
+
+check("yakushi_story 的採藥、方劑、委託、風物通過", items_real)
+
+
+
+def i18n_no_dup():
+    from site_src import i18n_yakushi as iy
+    keys = [k for k, _ in iy._ROWS]
+    dup = sorted({k for k in keys if keys.count(k) > 1})
+    assert not dup, "i18n 鍵重複（後面的會蓋掉前面的）：" + "、".join(dup)
+
+
+check("i18n_yakushi 的鍵不能重複", i18n_no_dup)
+
+
+def items_volume_over():
+    herbs = ys.load_herb_names()
+    w = yw.parse_map(ITEM_MAP, "map.txt")
+    yw.finalize(w)
+    try:
+        yi.parse_items(w, ITEM_MAP, [], [], [], {"types": []}, ys.load_cast(), herbs, set(), 1)
+    except ys.ScriptError as e:
+        assert "卷2" in str(e) and "1 卷" in str(e), str(e)
+        return
+    raise AssertionError("超過日曆卷數的採藥沒有被擋下")
+
+
+check("藥箱資料錯誤：採藥寫了日曆沒有的卷", items_volume_over)
+
+
+def items_self_source():
+    herbs = ys.load_herb_names()
+    w = yw.parse_map(MAP_OK.replace("【地點 a】甲處\n區域：inner\n", "【地點 a】甲處\n區域：inner\n設施：委託板\n"), "map.txt")
+    yw.finalize(w)
+    req = "【委託 rq_x】繞圈\n地點：a\n需要：藥材 人參\n獎勵：藥材 人參\n旁白：給我人參，我給你人參。\n\n【委託完成 rq_x】\n旁白：嗯。\n"
+    try:
+        yi.parse_items(w, MAP_OK, [], [("request/r.txt", req)], [], {"types": []}, ys.load_cast(), herbs, set())
+    except ys.ScriptError as e:
+        assert "取得管道" in str(e), str(e)
+        return
+    raise AssertionError("只能靠自己的獎勵拿到的藥材沒有被擋下")
+
+
+check("藥箱資料錯誤：委託需要的藥材只能從自己的獎勵拿到", items_self_source)
+
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)

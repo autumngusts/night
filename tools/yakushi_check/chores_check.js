@@ -50,6 +50,7 @@ test("answer 答對：工錢＋獲得、耗 1 時段、記錄", function () {
   assert.strictEqual(r.pay, Ch.CHORE_BASE_PAY);
   assert.strictEqual(s.money, Ch.CHORE_BASE_PAY + 2); assert.strictEqual(s.passes, 1); assert.strictEqual(s.herbsSeen.gancao, true);
   assert.strictEqual(r.gives[2].fresh, true, "第一次認得的藥材");
+  assert.strictEqual(s.satchel.gancao, 1, "M5：藥材也放進藥箱"); assert.strictEqual(r.gives[2].stored, true);
   assert.strictEqual(s.time, 3); assert.strictEqual(s.chores.day, 1); assert.strictEqual(s.chores.done.l1, 1);
   assert.deepStrictEqual(Ch.answer(s, "laundry", "l2", 1), { error: "slot" }, "已經不是早上");
   s.time = 12;

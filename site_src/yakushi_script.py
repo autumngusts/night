@@ -1043,9 +1043,13 @@ def build(out_dir: Path) -> list[str]:
     cal = load_calendar(defs, {p["id"] for p in world["places"]})
     yw.check_links(world, defs, cal)
     from site_src import yakushi_bonds as yb   # 延後 import，理由同 yakushi_world
-    yb.load_bonds(world, set(defs), cast)
+    from site_src import yakushi_items as yi
+    herbs = load_herb_names()
+    formulas = yi.load_formulas(herbs)
+    yb.load_bonds(world, set(defs), cast, herbs, formulas)
     from site_src import yakushi_daily as yd   # 延後 import，理由同 yakushi_world
     daily = yd.load_daily(world, cast)
+    yi.load_items(world, daily, cast, herbs, set(defs), formulas, max([v["id"] for v in cal["volumes"]] or [1]))
     (out_dir / yd.DAILY_JS).write_text(yd.daily_to_js(daily), encoding="utf-8")
     (out_dir / CALENDAR_JS).write_text(calendar_to_js(cal), encoding="utf-8")
     (out_dir / yw.WORLD_JS).write_text(yw.world_to_js(world), encoding="utf-8")
@@ -1098,11 +1102,16 @@ def main(argv: list[str]) -> int:
                 print("日曆檢查通過")
                 print("地圖與人物檢查通過")
                 from site_src import yakushi_bonds as yb
-                yb.load_bonds(world, set(defs), cast)
+                from site_src import yakushi_items as yi
+                hn = load_herb_names()
+                fms = yi.load_formulas(hn)
+                yb.load_bonds(world, set(defs), cast, hn, fms)
                 print("支線與人物頁檢查通過")
                 from site_src import yakushi_daily as yd
-                yd.load_daily(world, cast)
+                daily = yd.load_daily(world, cast)
                 print("日課檢查通過")
+                yi.load_items(world, daily, cast, hn, set(defs), fms, max([v["id"] for v in cal["volumes"]] or [1]))
+                print("藥箱、方劑、委託、風物檢查通過")
             print(f"劇本檢查通過（{len(files)} 份）")
         elif len(files) > 1:
             print(f"合計：{len(files)} 份，玩家看得到的中文字約 {total_chars:,}（全作目標 100,000）")

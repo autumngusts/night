@@ -93,19 +93,21 @@ test("deliver：完成條件（錢）不夠不能交；夠了扣錢、給獎勵�
   assert.strictEqual(B.current(s, "xiaoman").id, "xiaoman_2", "做完輪到下一步");
   assert.deepStrictEqual(B.progress(s, "xiaoman"), { done: 1, total: 3 });
 });
-test("下一步：信賴與通關條件；交藥材＝藥材冊認得（不消耗）；藥材獎勵記 fresh", function () {
+test("下一步：信賴與通關條件；交藥材＝從藥箱交出 1 個（M5）；藥材獎勵記 fresh／stored", function () {
   var s = fresh(); s.quests = { xiaoman_1: "done" }; s.trust = { xiaoman: 1 };
   assert.strictEqual(B.offer(s, "xiaoman"), null, "case0 還沒通關");
   s.cases.case0 = { cleared: true };
   s.time = DAY2_MORNING + 3;
   assert.strictEqual(B.offer(s, "xiaoman").id, "xiaoman_2", "沒指定地點：人在哪都行");
   B.accept(s, "xiaoman");
-  assert.strictEqual(B.deliverable(s, "xiaoman"), null, "還不認得桔梗");
   s.herbsSeen.jiegeng = true;
+  assert.strictEqual(B.deliverable(s, "xiaoman"), null, "只認得、藥箱裡沒有桔梗");
+  s.satchel = { jiegeng: 2 };
   var r = B.deliver(s, "xiaoman");
   assert.strictEqual(r.ok, true); assert.strictEqual(r.paid, 0);
-  assert.deepStrictEqual(r.gives, [{ kind: "trust", n: 1, total: 2 }, { kind: "herb", id: "gancao", fresh: true }]);
-  assert.strictEqual(s.herbsSeen.jiegeng, true, "交藥材不消耗"); assert.strictEqual(s.herbsSeen.gancao, true);
+  assert.deepStrictEqual(r.gives, [{ kind: "trust", n: 1, total: 2 }, { kind: "herb", id: "gancao", fresh: true, stored: true }]);
+  assert.deepStrictEqual(s.satchel, { jiegeng: 1, gancao: 1 }, "交出 1 個桔梗、甘草放進藥箱");
+  assert.strictEqual(s.herbsSeen.gancao, true);
 });
 test("完成：談話 → 接下當下就完成（只耗 1 時段）", function () {
   var s = fresh(); s.quests = { xiaoman_1: "done", xiaoman_2: "done" }; s.trust = { xiaoman: 2 };

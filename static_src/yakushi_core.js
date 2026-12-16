@@ -65,8 +65,40 @@
     return v;
   }
 
+  // ---- 藥箱（M5，擴張計畫 §4.4）：物品＝藥材 id 或方劑 id（fm_ 開頭），值＝個數；總個數上限 SATCHEL_MAX ----
+  var SATCHEL_MAX = 12;   // 暫定
+  function sat(save) {
+    if (!save.satchel || typeof save.satchel !== "object" || Array.isArray(save.satchel)) save.satchel = {};
+    return save.satchel;
+  }
+  function satchelOf(save, id) { var s = sat(save), n = own(s, id) ? Math.floor(Number(s[id])) : 0; return isFinite(n) && n > 0 ? n : 0; }
+  function satchelCount(save) { var s = sat(save), n = 0; Object.keys(s).forEach(function (k) { n += satchelOf(save, k); }); return n; }
+  function satchelHas(save, id, n) { return satchelOf(save, id) >= (n == null ? 1 : n); }
+  // 放得下幾個放幾個，回傳實際放進去的個數
+  function satchelAdd(save, id, n) {
+    n = n == null ? 1 : Math.max(0, Math.floor(Number(n)) || 0);
+    var k = Math.min(n, Math.max(0, SATCHEL_MAX - satchelCount(save)));
+    if (k > 0) sat(save)[id] = satchelOf(save, id) + k;
+    return k;
+  }
+  function satchelTake(save, id, n) {
+    n = n == null ? 1 : n;
+    if (!(n > 0) || !satchelHas(save, id, n)) return false;
+    var left = satchelOf(save, id) - n, s = sat(save);
+    if (left > 0) s[id] = left; else delete s[id];
+    return true;
+  }
+  // 拿到一味藥材：記進藥材冊，放得下就放進藥箱。fresh＝第一次認得；stored＝有放進藥箱
+  function gainHerb(save, id) {
+    if (!save.herbsSeen || typeof save.herbsSeen !== "object") save.herbsSeen = {};
+    var fresh = !(own(save.herbsSeen, id) && save.herbsSeen[id] === true);
+    save.herbsSeen[id] = true;
+    return { fresh: fresh, stored: satchelAdd(save, id, 1) === 1 };
+  }
+
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
-      world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {} }; }
+      world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {},
+      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0 }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -113,6 +145,26 @@
         if (raw.quests[k] === "open" || raw.quests[k] === "done") s.quests[k] = raw.quests[k];
       });
     }
+    // M5～M6：值是正整數的物件（藥箱、採藥日、委託完成次數、委託板出題日）／值是 true 的物件（方劑冊、場所冊）
+    ["satchel", "gathered", "requests", "reqDay"].forEach(function (key) {
+      var v = raw[key];
+      if (!v || typeof v !== "object" || Array.isArray(v)) return;
+      Object.keys(v).forEach(function (k) { var n = Math.floor(Number(v[k])); if (isFinite(n) && n > 0) s[key][k] = n; });
+    });
+    var room = SATCHEL_MAX;   // 藥箱：總數超過上限的部分丟掉（手改或壞掉的存檔）
+    Object.keys(s.satchel).forEach(function (k) {
+      var n = Math.min(s.satchel[k], room);
+      room -= n;
+      if (n > 0) s.satchel[k] = n; else delete s.satchel[k];
+    });
+    ["formulas", "placesSeen"].forEach(function (key) {
+      var v = raw[key];
+      if (!v || typeof v !== "object" || Array.isArray(v)) return;
+      Object.keys(v).forEach(function (k) { if (v[k] === true) s[key][k] = true; });
+    });
+    if (Array.isArray(raw.aftermath)) s.aftermath = raw.aftermath.filter(function (a) { return a && typeof a === "object" && typeof a.caseId === "string" && typeof a.day === "number"; });
+    var od = Math.floor(Number(raw.outing));
+    if (isFinite(od) && od > 0) s.outing = od;
     // 新增案件後，舊存檔已通關前一案的，補解鎖下一案（finish() 只在結案當下解鎖）
     for (var i = 1; i < CASE_ORDER.length; i++) {
       var prev = s.cases[CASE_ORDER[i - 1]];
@@ -384,7 +436,16 @@
     for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
     return true;
   }
-  function giveRemedy(run, patientId, herbIds) {
+  // 調藥能用的藥材：案件的藥箱；日曆模式（M5）再加上自己藥箱裡的藥材（不消耗）
+  function remedyBox(save, run) {
+    var def = getCase(run.caseId), box = ((def && def.medicineBox) || []).slice();
+    if (run.world && save) Object.keys(sat(save)).forEach(function (k) {
+      if (k.indexOf("fm_") !== 0 && satchelOf(save, k) > 0 && box.indexOf(k) < 0 && H() && H().get(k)) box.push(k);
+    });
+    return box;
+  }
+  // extra：案件藥箱以外也能用的藥材（畫面傳 remedyBox 的結果）
+  function giveRemedy(run, patientId, herbIds, extra) {
     if (run.phase !== "investigate") return { error: "phase" };
     var def = getCase(run.caseId);
     var p = (def.patients || []).filter(function (x) { return x.id === patientId; })[0];
@@ -392,7 +453,8 @@
     var st = run.patients[patientId];
     if (st.cured || st.lost) return { error: "done" };
     if (!herbIds || herbIds.length < 1 || herbIds.length > 3) return { error: "count" };
-    if (!herbIds.every(function (h) { return def.medicineBox.indexOf(h) >= 0; })) return { error: "box" };
+    var box = def.medicineBox.concat(extra || []);
+    if (!herbIds.every(function (h) { return box.indexOf(h) >= 0; })) return { error: "box" };
     if (sameSet(herbIds, p.remedy)) { st.cured = true; addCard(run, p.gives); return { ok: true, cured: true, lost: false }; }
     st.level += 1;
     if (st.level >= REMEDY_MAX_LEVEL) st.lost = true;
@@ -537,6 +599,8 @@
     CASE_ORDER: CASE_ORDER, SLOTS: SLOTS,
     HOURS_PER_DAY: HOURS_PER_DAY, HOURS_PER_SLOT: HOURS_PER_SLOT, SLOT_KEYS: SLOT_KEYS,
     TRUST_MAX: TRUST_MAX, trustOf: trustOf, addTrust: addTrust,
+    SATCHEL_MAX: SATCHEL_MAX, satchelOf: satchelOf, satchelCount: satchelCount, satchelHas: satchelHas,
+    satchelAdd: satchelAdd, satchelTake: satchelTake, gainHerb: gainHerb,
     registerCalendar: registerCalendar, calendarEntry: calendarEntry, caseDays: caseDays, clockOf: clockOf, volumeAt: volumeAt,
     activeRun: activeRun, syncTime: syncTime, passTime: passTime, restSlot: restSlot, sleep: sleep,
     deadlineOf: deadlineOf, nextStory: nextStory,
@@ -545,7 +609,7 @@
     toBoard: toBoard, backToInvestigate: backToInvestigate,
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
     canPress: canPress, press: press,
-    evidenceTags: evidenceTags, testable: testable, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy,
+    evidenceTags: evidenceTags, testable: testable, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy, remedyBox: remedyBox,
     placeCard: placeCard, submit: submit, currentRebuttal: currentRebuttal, present: present,
     rating: rating, deepOption: deepOption, finish: finish
   };

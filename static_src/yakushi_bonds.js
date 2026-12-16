@@ -39,7 +39,7 @@
   function canFinish(save, q) {
     var f = q.finish || { kind: "talk" };
     if (f.kind === "money") return (save.money || 0) >= f.n;
-    if (f.kind === "herb") return own(save.herbsSeen, f.id) && save.herbsSeen[f.id] === true;   // M4：認得就行，不消耗（藥箱在 M5）
+    if (f.kind === "herb" || f.kind === "formula") return C().satchelHas(save, f.id, 1);   // M5：從藥箱交出 1 個
     return true;
   }
   function offer(save, id) {
@@ -56,17 +56,18 @@
   function complete(save, id, q) {
     var paid = q.finish && q.finish.kind === "money" ? q.finish.n : 0;
     save.money = (save.money || 0) - paid;
+    if (q.finish && (q.finish.kind === "herb" || q.finish.kind === "formula")) C().satchelTake(save, q.finish.id, 1);
     qs(save)[q.id] = "done";
     var gives = (q.gives || []).map(function (g) {
       var o = { kind: g.kind };
-      if (g.kind === "herb") { o.id = g.id; o.fresh = !(own(save.herbsSeen, g.id) && save.herbsSeen[g.id] === true); } else o.n = g.n;
+      if (g.kind === "herb") o.id = g.id; else o.n = g.n;
       return o;
     });
     gives.forEach(function (g) {
       if (g.kind === "trust") g.total = C().addTrust(save, id, g.n);
       else if (g.kind === "money") save.money += g.n;
       else if (g.kind === "pass") save.passes = (save.passes || 0) + g.n;
-      else if (g.kind === "herb") save.herbsSeen[g.id] = true;
+      else if (g.kind === "herb") { var r = C().gainHerb(save, g.id); g.fresh = r.fresh; g.stored = r.stored; }
     });
     return { gives: gives, paid: paid };
   }

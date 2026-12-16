@@ -171,4 +171,9 @@
 .ys-cast-quest { font-size: .85rem; color: var(--ys-gold); }
 .ys-cast-page { margin-top: 6px; padding: 4px 8px; border-left: 3px solid var(--ys-line); }
 .ys-cast-page .ys-note { margin: 2px 0; font-size: .9rem; }
+.ys-board { margin: 6px 0; padding: 6px 8px; border: 1px dashed var(--ys-line); }
+.ys-req { margin: 4px 0; padding-top: 4px; border-top: 1px dotted var(--ys-line); }
+.ys-req-need { color: var(--ys-gold); }
+.ys-satchel-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px dotted var(--ys-line); }
+.ys-mnemonic { color: var(--ys-red); }
 #ys-board, #ys-accuse, #ys-journal { overflow-wrap: anywhere; }

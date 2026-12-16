@@ -17,6 +17,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   async function tap(sel) { await page.dispatchEvent(sel, "click"); }
   async function run() { return page.evaluate(function () { return JSON.parse(JSON.stringify(window.PriTestYakushi._debugRun())); }); }
   async function st() { return page.evaluate(function () { return JSON.parse(JSON.stringify(window.PriTestYakushi._debugState())); }); }
+  function sumOf(o) { var n = 0; Object.keys(o || {}).forEach(function (k) { n += o[k]; }); return n; }
 
   await page.goto(BASE);
   await page.evaluate(function () { localStorage.removeItem("pritest-yakushi-save"); });
@@ -485,6 +486,53 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.ok(castText.indexOf("支線 1/3") >= 0, "人物圖鑑要顯示支線進度");
   assert.strictEqual(await page.locator('[data-ys-page="xiaoman_p2"]').count(), 1, "完成支線解鎖人物頁");
   assert.strictEqual(await page.locator('[data-ys-page="xiaoman_p3"]').count(), 0, "還沒解鎖的頁不顯示");
+
+  // M5：採藥 → 調製 → 委託板 → 藥箱 → 圖鑑大全。第 1 日早上，藥箱有薄荷 1、甘草 2
+  await page.evaluate(function () {
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 0; s.satchel = { bohe: 1, gancao: 2 };
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-open-day");
+  assert.ok((await page.textContent("#ys-open-satchel")).indexOf("3／12") >= 0, "今日畫面顯示藥箱個數");
+  await tap('[data-ys-mplace="garden"]');
+  await tap("#ys-place-gather");
+  var s5 = await st();
+  assert.strictEqual(s5.time, 3, "採藥耗 1 時段"); assert.strictEqual(sumOf(s5.satchel), 4, "採到 1 味放進藥箱");
+  // 面板還開著（採藥後不關），直接看提示
+  assert.ok((await page.textContent("#ys-place-gather-note")).indexOf("採過了") >= 0, "一天一次");
+  await tap('[data-ys-mplace="dorm"]');
+  await tap("#ys-place-brew");
+  await tap('[data-ys-brew-herb="bohe"]'); await tap('[data-ys-brew-herb="gancao"]');
+  await tap("#ys-brew-go");
+  assert.ok((await page.textContent("#ys-brew-note")).indexOf("薄荷甘草茶") >= 0, "調出方劑");
+  s5 = await st();
+  assert.strictEqual(s5.satchel.fm_mint_tea, 1); assert.strictEqual(s5.formulas.fm_mint_tea, true); assert.strictEqual(s5.time, 6);
+  await tap("#ys-brew-close");
+  await tap('[data-ys-mplace="dorm"]');
+  assert.strictEqual(await page.locator('[data-ys-req="rq_night_tea"]').count(), 1, "委託板要有值夜的茶");
+  await tap('[data-ys-req="rq_night_tea"]');
+  await tap("#ys-story-skip");
+  s5 = await st();
+  assert.strictEqual(s5.passes, 1, "委託獎勵：許可"); assert.strictEqual(s5.money, 2); assert.strictEqual(s5.requests.rq_night_tea, 1);
+  assert.strictEqual(s5.satchel.fm_mint_tea, undefined, "方劑交出去了");
+  await tap("#ys-open-satchel");
+  var dropBefore = sumOf((await st()).satchel);
+  await page.dispatchEvent('[data-ys-drop="gancao"]', "click");
+  assert.strictEqual(sumOf((await st()).satchel), dropBefore - 1, "丟掉 1 個");
+  await tap("#ys-satchel-close"); await tap("#ys-day-close");
+  await tap("#ys-open-codex");
+  await tap('[data-ys-codex-tab="formula"]');
+  assert.strictEqual(await page.locator('[data-ys-formula="fm_mint_tea"]').count(), 1, "方劑冊記下調出的方劑");
+  await tap('[data-ys-codex-tab="place"]');
+  assert.strictEqual(await page.locator('[data-ys-codex-place="garden"]').count(), 1, "場所冊記下打開過的地點");
+  assert.strictEqual(await page.locator('[data-ys-codex-place="spice"]').count(), 0);
+  await tap('[data-ys-codex-tab="custom"]');
+  assert.strictEqual(await page.locator('[data-ys-custom="cu_eyes_down"]').count(), 1, "風物冊：一開始就有的條目");
+  await tap('[data-ys-codex-tab="poison"]');
+  assert.ok(await page.locator("[data-ys-poison-group]").count() > 0, "毒物冊依群組列出");
+  await tap("#ys-codex-close");
   var noScroll = await page.evaluate(function () { return document.documentElement.scrollWidth <= window.innerWidth; });
   assert.ok(noScroll, "手機寬度出現橫向捲動");
   assert.deepStrictEqual(errors, []);

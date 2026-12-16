@@ -57,7 +57,7 @@ def _needs(b: dict, value: str, line: int, case_ids: set[str]) -> dict:
     return out
 
 
-def _finish(b: dict, value: str, line: int, herbs: dict[str, str]) -> dict:
+def _finish(b: dict, value: str, line: int, herbs: dict[str, str], formulas: list[dict]) -> dict:
     v = value.strip()
     if v == "談話":
         return {"kind": "talk"}
@@ -67,7 +67,11 @@ def _finish(b: dict, value: str, line: int, herbs: dict[str, str]) -> dict:
     m = re.fullmatch(r"交\s*藥材\s*(\S+)", v)
     if m:
         return {"kind": "herb", "id": _herb(b, m.group(1), line, herbs)}
-    raise _err(b, "「完成」只能寫：談話、付 錢 N、交 藥材 名字", line)
+    m = re.fullmatch(r"交\s*方劑\s*(\S+)", v)
+    if m:   # M5：交出藥箱裡的方劑
+        from site_src.yakushi_items import formula_id
+        return {"kind": "formula", "id": formula_id(b, m.group(1), line, formulas)}
+    raise _err(b, "「完成」只能寫：談話、付 錢 N、交 藥材 名字、交 方劑 名稱", line)
 
 
 def _rewards(b: dict, value: str, line: int, herbs: dict[str, str]) -> list[dict]:
@@ -117,7 +121,9 @@ def _stays_at(person: dict, place: str) -> bool:
     return any(e.get("place") == place for e in slots)
 
 
-def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str], herbs: dict[str, str], case_ids: set[str]) -> None:
+def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str], herbs: dict[str, str], case_ids: set[str],
+                formulas: list[dict] | None = None) -> None:
+    formulas = formulas or []
     place_ids = {p["id"] for p in world["places"]}
     quest_ids: set[str] = set()
     page_ids: set[str] = set()
@@ -165,7 +171,7 @@ def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str],
                 quests.append({
                     "id": b["id"], "title": b["title"], "hint": f["提示"][0], "place": place,
                     "needs": _needs(b, *f["條件"], case_ids) if "條件" in f else dict(NO_NEEDS, cleared=[]),
-                    "finish": _finish(b, *f["完成"], herbs) if "完成" in f else {"kind": "talk"},
+                    "finish": _finish(b, *f["完成"], herbs, formulas) if "完成" in f else {"kind": "talk"},
                     "gives": _rewards(b, *f["獎勵"], herbs),
                     "ask": [_say(s, cast) for s, _ in b["body"]], "done": None,
                 })
@@ -203,8 +209,12 @@ def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str],
         p.setdefault("pages", [])
 
 
-def load_bonds(world: dict, case_ids: set[str], cast: dict[str, str] | None = None, herbs: dict[str, str] | None = None) -> None:
+def load_bonds(world: dict, case_ids: set[str], cast: dict[str, str] | None = None, herbs: dict[str, str] | None = None,
+               formulas: list[dict] | None = None) -> None:
     cast = cast if cast is not None else load_cast()
     herbs = herbs if herbs is not None else load_herb_names()
     files = [(f"{NPC_DIR}/{p.name}", p.read_text(encoding="utf-8")) for p in sorted((STORY_DIR / NPC_DIR).glob("*.txt"))]
-    parse_bonds(world, files, cast, herbs, case_ids)
+    if formulas is None:
+        from site_src.yakushi_items import load_formulas
+        formulas = load_formulas(herbs)
+    parse_bonds(world, files, cast, herbs, case_ids, formulas)
