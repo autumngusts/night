@@ -35,6 +35,34 @@
 #ys-deadline { opacity: 0.8; }
 .ys-day { display: flex; flex-direction: column; gap: 0.75rem; align-items: stretch; }
 .ys-day-note { margin: 0; }
+.ys-map { margin-bottom: 6px; }
+.ys-mplace { position: absolute; display: flex; align-items: flex-end; justify-content: center; min-width: 44px; min-height: 44px; padding: 2px;
+  font: inherit; color: var(--ys-ink); background: rgba(244,236,216,.55); border: 1px solid var(--ys-line); border-radius: 4px; cursor: pointer; }
+.ys-mplace.ys-on, .ys-mplace:focus-visible { border-color: var(--ys-red); outline: none; }
+.ys-mplace-story { border-color: var(--ys-red); box-shadow: 0 0 0 2px rgba(168,50,45,.3); }
+.ys-mplace-name { padding: 0 4px; font-size: .72rem; line-height: 1.25; color: #2b2420; background: rgba(244,236,216,.85); border-radius: 3px; }
+.ys-mark { margin-left: 2px; font-weight: bold; color: var(--ys-red); }
+.ys-npc { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
+  padding: 0; font: inherit; background: transparent; border: 0; cursor: pointer; transform: translate(-50%, -80%);
+  transition: left 1.2s ease-in-out, top 1.2s ease-in-out; }
+.ys-npc-face { display: inline-flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: 50%;
+  font-weight: bold; color: #f4ecd8; background: var(--ys-jade); box-shadow: 0 2px 0 rgba(43,36,32,.35); }
+.ys-npc-unknown .ys-npc-face { color: var(--ys-paper); background: var(--ys-ink); }
+.ys-npc-alert .ys-npc-face { background: var(--ys-red); }
+.ys-npc .ys-mark { position: absolute; top: 0; right: 2px; margin: 0; }
+.ys-walker { position: absolute; z-index: 1; width: 10px; height: 16px; margin: -16px 0 0 -5px; border-radius: 5px 5px 2px 2px;
+  background: rgba(43,36,32,.35); pointer-events: none; transition: left 1.2s ease-in-out, top 1.2s ease-in-out; }
+.ys-npc-card { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--ys-line); border-radius: 4px; }
+.ys-npc-name { margin: 0 0 4px; font-weight: bold; }
+.ys-npc-looks, .ys-npc-doing, .ys-npc-note { margin: 0 0 4px; }
+.ys-npc-tags { margin: 0 0 4px; font-size: .85rem; color: var(--ys-red); }
+@media (prefers-reduced-motion: reduce) { .ys-npc, .ys-walker { transition: none; } }
+@media (max-width: 480px) {   /* 手機：地圖改直式（座標是百分比，會等比拉開），人偶與地名縮小 */
+  .ys-scene.ys-map { aspect-ratio: 4 / 5; }
+  .ys-mplace { min-width: 0; min-height: 0; }
+  .ys-mplace-name { font-size: .62rem; white-space: nowrap; }
+  .ys-npc-face { width: 1.55em; height: 1.55em; font-size: .85rem; }
+}
 .ys-bar { display: flex; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid var(--ys-line); font-weight: bold; }
 .ys-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .ys-tab { min-height: 44px; padding: 6px 14px; font: inherit; color: var(--ys-ink); background: transparent; border: 1px solid var(--ys-line); border-radius: 3px; cursor: pointer; }

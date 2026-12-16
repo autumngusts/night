@@ -6,6 +6,7 @@
   "use strict";
   var KEY = "pritest-yakushi-save";
   var Core = window.PriTestYakushiCore, Cast = window.PriTestYakushiCast;
+  var MapR = window.PriTestYakushiMap;   // 地圖規則（M3b）。不叫 Map，免得蓋掉 ES6 的全域 Map
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -49,7 +50,7 @@
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
-    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "" };
+    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", mplace: null, npc: null, npcNote: "" };
   var appEl = null;
 
   function curRun() { return ui.caseId && state.cases[ui.caseId] ? state.cases[ui.caseId].run || null : null; }
@@ -106,15 +107,102 @@
     var ar = Core.activeRun(state);
     return t(key) + (ar && ar.phase === "board" && ar.hours === 0 ? " " + t("ys_hours_out") : "");
   }
+  // ===== 內廷地圖（M3b）=====
+  // 人偶：先畫在上一次的位置，下一個影格再移到新位置，靠 CSS transition 補間；減少動態時直接放到新位置
+  var REDUCED = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var lastPos = {};
+  function tokenPos(key, x, y) {
+    var from = !REDUCED && lastPos[key] ? lastPos[key] : [x, y];
+    lastPos[key] = [x, y];
+    return 'style="left:' + from[0] + "%;top:" + from[1] + '%" data-ys-x="' + x + '" data-ys-y="' + y + '"';
+  }
+  function animateTokens() {
+    var els = appEl.querySelectorAll("[data-ys-x]");
+    if (!els.length) return;
+    function go() {
+      for (var i = 0; i < els.length; i++) {
+        els[i].style.left = els[i].getAttribute("data-ys-x") + "%";
+        els[i].style.top = els[i].getAttribute("data-ys-y") + "%";
+      }
+    }
+    if (REDUCED || !window.requestAnimationFrame) go();
+    else window.requestAnimationFrame(function () { window.requestAnimationFrame(go); });
+  }
+  function npcLabel(id) { return MapR.known(state, id) ? personName(id) : t("ys_npc_unknown"); }
+  function mapHtml() {
+    var time = state.time, mark = MapR.storyMark(state), area = MapR.getWorld().areas[0], stay = {};
+    var bg = area && area.bg ? ' style="background-image:url(' + esc(SCENE_BASE + area.bg + ".webp") + ')"' : "";
+    var h = '<div id="ys-scene" class="ys-scene ys-map' + (area && area.bg ? " ys-scene-art" : "") + (EDIT ? " ys-scene-edit" : "") + '"' + bg + ">" +
+      '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>";
+    MapR.openPlaces(time).forEach(function (pl) {
+      var p = pl.pos, story = !!mark && mark.place === pl.id;
+      h += '<button type="button" class="ys-mplace' + (story ? " ys-mplace-story" : "") + (ui.mplace === pl.id ? " ys-on" : "") +
+        '" data-ys-mplace="' + esc(pl.id) + '" style="left:' + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + '%">' +
+        '<span class="ys-mplace-name">' + esc(pl.name) + (story ? '<b class="ys-mark">！</b>' : "") + (EDIT ? " <code>" + esc(pl.id) + "</code>" : "") + "</span></button>";
+    });
+    MapR.walkersAt(time).forEach(function (w) {
+      h += '<span class="ys-walker" aria-hidden="true" ' + tokenPos("w:" + w.id, w.x, w.y) + "></span>";
+    });
+    MapR.peopleAt(time).forEach(function (p) {
+      var k = 0;
+      if (p.place) { k = stay[p.place] || 0; stay[p.place] = k + 1; }
+      // 同一地點的人錯開排（每列 3 人）
+      var x = Math.round((p.x + (p.place ? ((k % 3) - 1) * 5 : 0)) * 100) / 100, y = Math.round((p.y + (p.place ? Math.floor(k / 3) * 7 : 0)) * 100) / 100;
+      var met = MapR.known(state, p.id), alert = !!MapR.followable(state, p.id), name = npcLabel(p.id);
+      h += '<button type="button" class="ys-npc' + (met ? "" : " ys-npc-unknown") + (alert ? " ys-npc-alert" : "") + '" data-ys-npc="' + esc(p.id) + '" ' +
+        tokenPos("n:" + p.id, x, y) + ' aria-label="' + esc(name) + '"><span class="ys-npc-face">' + esc(met ? name.charAt(0) : "？") + "</span>" +
+        (alert ? '<b class="ys-mark">！</b>' : "") + "</button>";
+    });
+    if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
+    h += "</div>";
+    if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
+    return h;
+  }
+  function smallBtn(id, key, disabled, quiet) {
+    return '<button type="button" class="ys-btn' + (quiet ? " ys-btn-quiet" : "") + '" id="' + id + '"' + (disabled ? " disabled" : "") + ">" + esc(t(key)) + "</button>";
+  }
+  function placePanelHtml() {
+    var pl = ui.mplace ? MapR.place(ui.mplace) : null;
+    if (!pl) return "";
+    var mark = MapR.storyMark(state), here = MapR.peopleAt(state.time).filter(function (p) { return p.place === pl.id; });
+    var h = '<div id="ys-place-panel" class="ys-npc-card"><p class="ys-npc-name">' + esc(pl.name) + "</p>";
+    if (pl.text) h += '<p class="ys-npc-doing">' + esc(pl.text) + "</p>";
+    if (mark && mark.place === pl.id) {
+      var def = Core.getCase(mark.caseId);
+      h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-case">' +
+        esc(t(mark.active ? "ys_place_case_go" : "ys_place_case_start", { title: def ? def.title : "" })) + "</button>";
+    }
+    h += '<div class="ys-row">';
+    here.forEach(function (p) { h += '<button type="button" class="ys-btn" data-ys-npc="' + esc(p.id) + '">' + esc(npcLabel(p.id)) + "</button>"; });
+    if (!here.length) h += '<p class="ys-day-note">' + esc(t("ys_place_empty")) + "</p>";
+    return h + "</div>" + smallBtn("ys-place-close", "ys_place_close", false, true) + "</div>";
+  }
+  function npcCardHtml() {
+    var id = ui.npc, pos = id ? MapR.positionAt(id, state.time) : null, p = id ? MapR.person(id) : null;
+    if (!pos || !p) return "";
+    var met = MapR.known(state, id), c = Cast.get(id), f = MapR.followable(state, id);
+    var run = Core.activeRun(state), busy = !!run && run.phase !== "investigate", tags = [];
+    var h = '<div id="ys-npc-card" class="ys-npc-card"><p class="ys-npc-name">' + esc(met && c ? c.name + "・" + c.role : t("ys_npc_unknown")) + "</p>";
+    if (!met) h += '<p class="ys-npc-looks">' + esc(p.looks) + "</p>";
+    h += '<p class="ys-npc-doing">' + esc(pos.doing) + "</p>";
+    if (f) tags.push(t("ys_npc_tag_case"));
+    if (MapR.talkedToday(state, id)) tags.push(t("ys_npc_tag_talked"));
+    if (tags.length) h += '<p class="ys-npc-tags">' + esc(tags.join("・")) + "</p>";
+    if (ui.npcNote) h += '<p id="ys-npc-note" class="ys-npc-note">' + esc(ui.npcNote) + "</p>";
+    return h + '<div class="ys-row">' + smallBtn("ys-npc-observe", "ys_npc_observe", MapR.observed(state, id)) +
+      smallBtn("ys-npc-contact", "ys_npc_contact", busy) + (f ? smallBtn("ys-npc-follow", "ys_npc_follow", false) : "") +
+      smallBtn("ys-npc-close", "ys_npc_close", false, true) + "</div></div>";
+  }
   function screenDay() {
-    var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, next = Core.nextStory(state);
-    var h = clockBar() + '<div id="ys-day" class="ys-day">';
+    var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, mark = MapR.storyMark(state);
+    var h = clockBar() + '<div id="ys-day" class="ys-day">' + mapHtml() + placePanelHtml() + npcCardHtml();
     if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
     if (run && def) {
       h += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
         esc(t(run.phase === "investigate" ? "ys_day_case" : run.phase === "done" ? "ys_day_ending" : "ys_day_board", { title: def.title })) + "</button>";
     } else {
-      h += '<p class="ys-day-note">' + esc(t(next && next.due ? "ys_day_story_due" : "ys_day_quiet")) + "</p>";
+      var mp = mark ? MapR.place(mark.place) : null;
+      h += '<p class="ys-day-note">' + esc(mp ? t("ys_day_story_at", { place: mp.name }) : t("ys_day_quiet")) + "</p>";
     }
     var busy = !!run && run.phase !== "investigate";
     h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-rest"' + (busy ? " disabled" : "") + ">" + esc(t("ys_rest")) + "</button>" +
@@ -128,13 +216,17 @@
     Core.CASE_ORDER.forEach(function (id) {
       var def = Core.getCase(id);
       if (!def) return;
-      var unlocked = state.unlocked.indexOf(id) >= 0;
+      var unlocked = state.unlocked.indexOf(id) >= 0, cleared = !!(state.cases[id] && state.cases[id].cleared);
       var run = state.cases[id] && state.cases[id].run;   // phase "done"＝結局播到一半離開，也算「繼續」
       var hasRun = !!run, canRestart = unlocked && !!run && run.phase !== "done";
+      // M3b：沒通關的案件從內廷地圖的地點開始；標題只能回顧（已通關）或繼續（有 run）
+      var canOpen = unlocked && (cleared || hasRun), ce = Core.calendarEntry(id), cp = ce ? MapR.place(ce.place) : null;
+      var sub = !unlocked ? t("ys_case_locked") : hasRun ? t("ys_continue") : cleared ? t("ys_new")
+        : t("ys_case_on_day", { day: ce ? ce.day : "?", place: cp ? cp.name : "" });
       var best = bestOf(id);
-      h += '<div class="ys-case-row"><button type="button" class="ys-btn ys-btn-main" data-ys-case="' + esc(id) + '"' + (unlocked ? "" : " disabled") + ">" +
+      h += '<div class="ys-case-row"><button type="button" class="ys-btn ys-btn-main" data-ys-case="' + esc(id) + '"' + (canOpen ? "" : " disabled") + ">" +
         '<span class="ys-case-name">' + esc(def.title) + "</span>" +
-        '<span class="ys-case-sub">' + esc(unlocked ? t(hasRun ? "ys_continue" : "ys_new") : t("ys_case_locked")) + "</span></button>" +
+        '<span class="ys-case-sub">' + esc(sub) + "</span></button>" +
         (best ? '<span class="ys-best">' + esc(t("ys_best", { r: best })) + "</span>" : "") +
         (canRestart ? '<button type="button" class="ys-btn ys-btn-quiet ys-restart" data-ys-restart="' + esc(id) + '">' + esc(t("ys_restart")) + "</button>" : "") + "</div>";
     });
@@ -665,6 +757,7 @@
       ui.screen = "title"; ui.story = null; html = screenTitle();
     }
     appEl.innerHTML = html;
+    if (ui.screen === "day") animateTokens();
   }
 
   // ===== 操作 =====
@@ -761,6 +854,8 @@
     var el = e.target && e.target.closest ? e.target.closest("button, [data-ys-act], [data-ys-card]") : null;
     if (!el || !appEl.contains(el) || el.disabled) return;
     var d = el.dataset, run = curRun();
+    if (d.ysMplace) { ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null; render(); return; }
+    if (d.ysNpc) { ui.npc = d.ysNpc; ui.npcNote = ""; ui.mplace = null; render(); return; }
     if (d.ysCase) { openCase(d.ysCase); return; }
     if (d.ysRestart) { restartCase(d.ysRestart); return; }
     if (d.ysPlace && run) { Core.move(run, d.ysPlace); ui.spotText = ""; ui.pressSpot = null; done(); return; }
@@ -846,9 +941,33 @@
       case "ys-open-journal": ui.screen = "journal"; render(); break;
       case "ys-open-cast": ui.screen = "cast"; render(); break;
       case "ys-journal-close": case "ys-cast-close": ui.screen = "title"; render(); break;
-      case "ys-back-title": ui.story = null; ui.dayNote = ""; ui.screen = run && run.world ? "day" : "title"; render(); break;
-      case "ys-open-day": ui.dayNote = ""; ui.screen = "day"; render(); break;
-      case "ys-day-close": ui.dayNote = ""; ui.screen = "title"; render(); break;
+      case "ys-back-title": ui.story = null; ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = run && run.world ? "day" : "title"; render(); break;
+      case "ys-place-close": ui.mplace = null; render(); break;
+      case "ys-place-case": { var mk = MapR.storyMark(state); ui.mplace = null; if (mk) openCase(mk.caseId); } break;
+      case "ys-npc-close": ui.npc = null; ui.npcNote = ""; render(); break;
+      case "ys-npc-observe":
+        if (ui.npc) { var ob = MapR.observe(state, ui.npc); if (ob.ok) ui.npcNote = ob.text || t("ys_npc_observe_none"); done(); }
+        break;
+      case "ys-npc-contact":
+        if (ui.npc) {
+          var who = ui.npc, ct = MapR.contact(state, who);
+          if (!ct.ok) { ui.npcNote = t("ys_npc_busy"); render(); break; }
+          ui.npc = null; save();
+          playLines(ct.lines.length ? ct.lines : [{ who: who, text: t("ys_npc_contact_default") }],
+            function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_contacted"); render(); });
+        }
+        break;
+      case "ys-npc-follow":
+        if (ui.npc) {
+          var fr = MapR.follow(state, ui.npc), fdef = Core.getCase(state.active);
+          if (!fr.ok) { render(); break; }
+          ui.npc = null; save();
+          playLines(fr.lines.concat(fr.gives.map(function (c) { return { who: null, text: t("ys_q_gain_card", { name: cardName(fdef, c) }) }; })),
+            function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_followed"); render(); });
+        }
+        break;
+      case "ys-open-day": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = "day"; render(); break;
+      case "ys-day-close": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = "title"; render(); break;
       case "ys-rest": if (Core.restSlot(state).ok) { ui.dayNote = dayNoteAfter("ys_rested"); done(); } break;
       case "ys-sleep": if (Core.sleep(state).ok) { ui.dayNote = dayNoteAfter("ys_slept"); done(); } break;
       case "ys-day-case": { var ar = Core.activeRun(state); if (ar) openCase(ar.caseId); } break;

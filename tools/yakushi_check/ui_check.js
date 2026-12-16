@@ -50,7 +50,25 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
     await tap("#ys-story-skip");
     return true;
   }
-  await tap('[data-ys-case="case0"]');
+  // M3b：沒通關的案件不能從標題開始，要從內廷地圖的地點開始
+  assert.strictEqual(await page.locator('[data-ys-case="case0"]').isDisabled(), true, "沒通關的案件不能從標題開始");
+  assert.ok((await page.textContent('[data-ys-case="case0"]')).indexOf("第 1 日") >= 0, "標題要寫案件在第幾日發生");
+  await tap("#ys-open-day");
+  assert.strictEqual(await page.locator("#ys-scene.ys-map").count(), 1, "今日畫面要有內廷地圖");
+  assert.strictEqual(await page.locator('[data-ys-mplace="dorm"] .ys-mark').count(), 1, "序章的地點要有「！」");
+  assert.ok(await page.locator(".ys-walker").count() >= 1, "地圖上要有路人");
+  // 人物：還沒認識顯示「？？？」；觀察不耗時間、同一時段只能一次
+  var npc0 = await page.evaluate(function () { var p = window.PriTestYakushiMap.peopleAt(0)[0]; return p && p.id; });
+  assert.ok(npc0, "第 1 日早上地圖上要有人");
+  await tap('[data-ys-npc="' + npc0 + '"]');
+  assert.ok((await page.textContent("#ys-npc-card")).indexOf("？？？") >= 0, "還沒認識的人顯示 ？？？");
+  await tap("#ys-npc-observe");
+  assert.strictEqual((await st()).time, 0, "觀察不耗時間");
+  assert.strictEqual(await page.locator("#ys-npc-observe").isDisabled(), true, "同一時段只能觀察一次");
+  assert.ok((await page.textContent("#ys-npc-note")).length > 0);
+  await tap("#ys-npc-close");
+  await tap('[data-ys-mplace="dorm"]');
+  await tap("#ys-place-case");
   await tap("#ys-story-skip");
   await expectSkit("start", null, "「開場後」");
   var r = await run();
@@ -219,7 +237,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.ok(s.monologues["case0:main"]);
   assert.ok((await page.textContent("#ys-rating")).length > 0);
   await tap("#ys-ending-back");
-  assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), false);
+  assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), true, "已解鎖但沒通關的案件要從地圖開始");
+  assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("第 3 日") >= 0);
 
   await tap("#ys-open-journal");
   assert.ok((await page.textContent("#ys-journal")).length > 10);
@@ -248,7 +267,12 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
       req.forEach(function (q) { x.solved[q] = true; });
     }, def1.req);
   }
-  await tap('[data-ys-case="case1"]');
+  // M3b：案 1 的劇情日是第 3 日，睡到那天，到長樂宮開始
+  await tap("#ys-open-day");
+  while ((await st()).time < 24) await tap("#ys-sleep");
+  assert.strictEqual(await page.locator('[data-ys-mplace="changle"] .ys-mark').count(), 1, "案 1 的地點要有「！」");
+  await tap('[data-ys-mplace="changle"]');
+  await tap("#ys-place-case");
   await enterCase1();
   var s1 = await st();
   assert.strictEqual(s1.time, 2 * 12, "案 1 從第 3 日早上開始");
@@ -296,6 +320,35 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.ok((await page.textContent("#ys-day")).indexOf("休息了一會兒") >= 0);
   await tap("#ys-sleep");
   assert.strictEqual((await st()).time % 12, 0, "睡到明天早上");
+  // M3b：接觸耗 1 時段（也扣案件時辰）；第一次之後顯示名字
+  var who1 = await page.evaluate(function () {
+    var M = window.PriTestYakushiMap, s = window.PriTestYakushi._debugState();
+    var p = M.peopleAt(s.time).filter(function (x) { return !M.known(s, x.id); })[0] || M.peopleAt(s.time)[0];
+    return p.id;
+  });
+  var tBefore = (await st()).time, hBefore = (await run()).hours;
+  await tap('[data-ys-npc="' + who1 + '"]');
+  await tap("#ys-npc-contact");
+  await tap("#ys-story-skip");
+  assert.strictEqual((await st()).time, tBefore + 3, "接觸耗 1 時段");
+  assert.strictEqual((await run()).hours, hBefore - 3, "接觸也扣案件時辰");
+  assert.strictEqual((await st()).world.met[who1], true);
+  assert.ok((await page.textContent("#ys-day")).indexOf("聊了一陣子") >= 0);
+  // 跟上去：在頁面上替案 1 加一段【跟上去】（正式劇本還沒有），對象是現在地圖上的人
+  var who2 = await page.evaluate(function () {
+    var C = window.PriTestYakushiCore, M = window.PriTestYakushiMap, s = window.PriTestYakushi._debugState(), d = C.getCase("case1");
+    var id = M.peopleAt(s.time)[0].id, card = Object.keys(d.cards)[0];
+    d.follows = [{ id: "f_ui", title: "測試", npc: id, day: null, slots: [], requires: [], gives: [card], lines: [{ who: null, text: "悄悄跟了過去。" }] }];
+    return id;
+  });
+  await tap("#ys-day-close"); await tap("#ys-open-day");      // 重畫地圖，讓「！」出現
+  assert.strictEqual(await page.locator('[data-ys-npc="' + who2 + '"].ys-npc-alert').count(), 1, "可以跟上去的人要有「！」");
+  await tap('[data-ys-npc="' + who2 + '"]');
+  await tap("#ys-npc-follow");
+  await tap("#ys-story-skip");
+  r = await run();
+  assert.strictEqual(r.followed.f_ui, true);
+  assert.strictEqual(await page.locator("#ys-npc-follow").count(), 0, "同一段只能跟一次");
   await tap("#ys-day-case");
   assert.strictEqual(await page.locator("#ys-to-board").count(), 1, "從今日畫面回到調查");
   await tap("#ys-back-title");
@@ -317,17 +370,22 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   });
   await page.reload();
   assert.strictEqual(await page.locator('[data-ys-case="case0"]').count(), 1);
-  assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), false);   // 案 0 已結案 → 案 1 已解鎖，壞 run 被丟棄
+  assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), true, "案 1 的壞 run 被丟棄；沒通關又沒有 run → 要從地圖開始");
+  assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("第 3 日") >= 0);
 
   // 案 4：一開始未解鎖；解鎖後開場 →「開場後」小劇場 → 追問時本案配角（【人物】宣告）的名字顯示成說話者
   assert.strictEqual(await page.locator('[data-ys-case="case4"]').isDisabled(), true, "案 4 一開始要鎖住");
   await page.evaluate(function () {
     var s = JSON.parse(localStorage.getItem("pritest-yakushi-save"));
-    s.unlocked.push("case4");
+    ["case1", "case2", "case3"].forEach(function (id) { s.cases[id] = { cleared: true }; });
+    ["case2", "case3", "case4"].forEach(function (id) { if (s.unlocked.indexOf(id) < 0) s.unlocked.push(id); });
+    s.time = 20 * 12; s.active = null;
     localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
   });
   await page.reload();
-  await tap('[data-ys-case="case4"]');
+  await tap("#ys-open-day");
+  await tap('[data-ys-mplace="garden"]');
+  await tap("#ys-place-case");
   await tap("#ys-story-skip");                       // 開場
   assert.ok((await page.textContent("#ys-skit-title")).indexOf("小劇場") >= 0, "案 4「開場後」的小劇場");
   await tap("#ys-story-skip");
