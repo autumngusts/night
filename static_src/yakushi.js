@@ -143,7 +143,7 @@
     MapR.walkersAt(time).forEach(function (w) {
       h += '<span class="ys-walker" aria-hidden="true" ' + tokenPos("w:" + w.id, w.x, w.y) + "></span>";
     });
-    MapR.peopleAt(time).forEach(function (p) {
+    MapR.peopleAt(time, state).forEach(function (p) {
       var k = 0;
       if (p.place) { k = stay[p.place] || 0; stay[p.place] = k + 1; }
       // 同一地點的人錯開排（每列 3 人）
@@ -164,7 +164,7 @@
   function placePanelHtml() {
     var pl = ui.mplace ? MapR.place(ui.mplace) : null;
     if (!pl) return "";
-    var mark = MapR.storyMark(state), here = MapR.peopleAt(state.time).filter(function (p) { return p.place === pl.id; });
+    var mark = MapR.storyMark(state), here = MapR.peopleAt(state.time, state).filter(function (p) { return p.place === pl.id; });
     var h = '<div id="ys-place-panel" class="ys-npc-card"><p class="ys-npc-name">' + esc(pl.name) + "</p>";
     if (pl.text) h += '<p class="ys-npc-doing">' + esc(pl.text) + "</p>";
     if (mark && mark.place === pl.id) {
@@ -178,7 +178,7 @@
     return h + "</div>" + smallBtn("ys-place-close", "ys_place_close", false, true) + "</div>";
   }
   function npcCardHtml() {
-    var id = ui.npc, pos = id ? MapR.positionAt(id, state.time) : null, p = id ? MapR.person(id) : null;
+    var id = ui.npc, pos = id ? MapR.positionAt(id, state.time, state) : null, p = id ? MapR.person(id) : null;
     if (!pos || !p) return "";
     var met = MapR.known(state, id), c = Cast.get(id), f = MapR.followable(state, id);
     var run = Core.activeRun(state), busy = !!run && run.phase !== "investigate", tags = [];
@@ -951,7 +951,7 @@
       case "ys-npc-contact":
         if (ui.npc) {
           var who = ui.npc, ct = MapR.contact(state, who);
-          if (!ct.ok) { ui.npcNote = t("ys_npc_busy"); render(); break; }
+          if (!ct.ok) { ui.npcNote = t(ct.error === "absent" ? "ys_npc_absent" : "ys_npc_busy"); render(); break; }
           ui.npc = null; save();
           playLines(ct.lines.length ? ct.lines : [{ who: who, text: t("ys_npc_contact_default") }],
             function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_contacted"); render(); });
@@ -968,8 +968,8 @@
         break;
       case "ys-open-day": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = "day"; render(); break;
       case "ys-day-close": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = "title"; render(); break;
-      case "ys-rest": if (Core.restSlot(state).ok) { ui.dayNote = dayNoteAfter("ys_rested"); done(); } break;
-      case "ys-sleep": if (Core.sleep(state).ok) { ui.dayNote = dayNoteAfter("ys_slept"); done(); } break;
+      case "ys-rest": if (Core.restSlot(state).ok) { ui.npc = null; ui.npcNote = ""; ui.dayNote = dayNoteAfter("ys_rested"); done(); } break;
+      case "ys-sleep": if (Core.sleep(state).ok) { ui.npc = null; ui.npcNote = ""; ui.dayNote = dayNoteAfter("ys_slept"); done(); } break;
       case "ys-day-case": { var ar = Core.activeRun(state); if (ar) openCase(ar.caseId); } break;
       case "ys-reset":
         if (window.confirm(t("ys_reset_confirm"))) { state = Core.newSave(); ui.caseId = null; ui.ending = null; resetLabUi(); ui.bookHerb = null; ui.bookQ = ""; save(); render(); }

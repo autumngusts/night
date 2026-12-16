@@ -348,7 +348,16 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-story-skip");
   r = await run();
   assert.strictEqual(r.followed.f_ui, true);
-  assert.strictEqual(await page.locator("#ys-npc-follow").count(), 0, "同一段只能跟一次");
+  var fCard = await page.evaluate(function () { return Object.keys(window.PriTestYakushiCore.getCase("case1").cards)[0]; });
+  assert.ok(r.cards.indexOf(fCard) >= 0, "跟上去拿到的卡要進手上");
+  assert.strictEqual((await st()).time, tBefore + 6, "接觸＋跟上去，共 2 時段");
+  // 同一段只能跟一次：重新點同一個人，資訊卡上不能再有「跟上去」
+  if (await page.locator('[data-ys-npc="' + who2 + '"]').count()) {
+    await tap('[data-ys-npc="' + who2 + '"]');
+    assert.strictEqual(await page.locator("#ys-npc-card").count(), 1);
+    assert.strictEqual(await page.locator("#ys-npc-follow").count(), 0, "同一段只能跟一次");
+    await tap("#ys-npc-close");
+  }
   await tap("#ys-day-case");
   assert.strictEqual(await page.locator("#ys-to-board").count(), 1, "從今日畫面回到調查");
   await tap("#ys-back-title");

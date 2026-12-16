@@ -523,6 +523,7 @@ def calendar_place():
             ys.parse_calendar(bad, "cal.txt", CAL_HOURS, {"a", "b"})
         except ys.ScriptError as e:
             assert needle in str(e), str(e)
+            assert str(e).startswith("cal.txt:4:" if needle == "地點" else "cal.txt:10:"), "行號要指向那一筆【劇情日】：" + str(e)
         else:
             raise AssertionError("沒有被擋下：" + needle)
 

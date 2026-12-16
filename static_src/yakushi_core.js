@@ -136,7 +136,10 @@
       board: { who: null, what: null, how: null, why: null, deep: null },
       solved: {}, qtries: {}, skits: {}, pressed: {},
       submits: 0, mispresent: 0, accuseFails: 0, accuseStep: 0, phase: "investigate", result: null,
-      world: world, spent: 0, synced: 0, followed: {}
+      world: world, spent: 0, synced: 0, followed: {},
+      // M3b：實際開始的日子（晚開始時，案件第 N 天從這天算）。回顧模式沿用上一次的，地圖上的日程覆寫才不會跳回日曆日
+      startDay: world ? Math.floor(save.time / HOURS_PER_DAY) + 1
+        : (save.cases[caseId] && save.cases[caseId].run && typeof save.cases[caseId].run.startDay === "number" ? save.cases[caseId].run.startDay : null)
     };
     (def.patients || []).forEach(function (p) { run.patients[p.id] = { level: 0, cured: false, lost: false }; });
     save.cases[caseId] = save.cases[caseId] || {};

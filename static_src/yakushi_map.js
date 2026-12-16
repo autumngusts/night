@@ -26,15 +26,23 @@
   }
 
   // ---- 日程與位置 ----
-  function overrideDay(ov) {
-    if (!ov["case"]) return ov.day;
-    var e = C().calendarEntry(ov["case"]);
-    return e ? e.day + ov.day - 1 : -1;
+  // 案件第 1 天＝實際開始那天（run.startDay，晚開始時往後挪）；還沒開始就用日曆的劇情日
+  function caseStartDay(save, caseId) {
+    var cs = save && save.cases && own(save.cases, caseId) ? save.cases[caseId] : null, run = cs && cs.run;
+    if (run && typeof run.startDay === "number" && run.startDay >= 1) return run.startDay;
+    var e = C().calendarEntry(caseId);
+    return e ? e.day : -1;
   }
-  function scheduleAt(id, time) {
+  function overrideDay(ov, save) {
+    if (!ov["case"]) return ov.day;
+    var d = caseStartDay(save, ov["case"]);
+    return d > 0 ? d + ov.day - 1 : -1;
+  }
+  // save 可省略（省略時案件日的覆寫照日曆算）
+  function scheduleAt(id, time, save) {
     var p = person(id); if (!p) return null;
     var c = C().clockOf(time), ovs = p.schedule.overrides || [];
-    for (var i = 0; i < ovs.length; i++) if (overrideDay(ovs[i]) === c.day && own(ovs[i].slots, c.slot)) return ovs[i].slots[c.slot];
+    for (var i = 0; i < ovs.length; i++) if (overrideDay(ovs[i], save) === c.day && own(ovs[i].slots, c.slot)) return ovs[i].slots[c.slot];
     return own(p.schedule.base, c.slot) ? p.schedule.base[c.slot] : null;
   }
   function center(pl) { return [pl.pos[0] + pl.pos[2] / 2, pl.pos[1] + pl.pos[3] / 2]; }
@@ -63,8 +71,8 @@
   // 走動中的人：一個時段 3 時辰，依時辰走到 1/6、3/6、5/6 的位置
   function walkFrac(time) { var h = C().clockOf(time).hour % C().HOURS_PER_SLOT; return (h + 0.5) / C().HOURS_PER_SLOT; }
   function round(v) { return Math.round(v * 100) / 100; }
-  function positionAt(id, time) {
-    var e = scheduleAt(id, time); if (!e) return null;
+  function positionAt(id, time, save) {
+    var e = scheduleAt(id, time, save); if (!e) return null;
     var day = C().clockOf(time).day;
     if (e.place) {
       var pl = place(e.place);
@@ -76,10 +84,10 @@
     var xy = along(routePoints(e), walkFrac(time));
     return { x: round(xy[0]), y: round(xy[1]), place: null, from: e.from, to: e.to, walking: true, doing: e.doing };
   }
-  function peopleAt(time) {
+  function peopleAt(time, save) {
     var out = [];
     Object.keys(world.people).forEach(function (id) {
-      var p = positionAt(id, time);
+      var p = positionAt(id, time, save);
       if (p) { p.id = id; out.push(p); }
     });
     return out;
@@ -114,7 +122,7 @@
   // ---- 行動 ----
   function observe(save, id) {
     var p = person(id);
-    if (!p || !positionAt(id, save.time)) return { error: "absent" };
+    if (!p || !positionAt(id, save.time, save)) return { error: "absent" };
     if (observed(save, id)) return { error: "done" };
     ws(save).observed[id] = slotIndex(save.time);
     var slot = C().clockOf(save.time).slot;
@@ -122,19 +130,23 @@
   }
   function contact(save, id) {
     var p = person(id);
-    if (!p || !positionAt(id, save.time)) return { error: "absent" };
-    var w = ws(save), c = C().clockOf(save.time), first = !(own(w.met, id) && w.met[id] === true);
+    if (!p || !positionAt(id, save.time, save)) return { error: "absent" };
+    var w = ws(save), c = C().clockOf(save.time), wasKnown = known(save, id);
+    // 時段專用的對白（例：夜裡在睡覺）優先；沒有才看是不是第一次見面（在案件裡見過也算見過）
+    var slotLines = own(p.contact, c.slot) && p.contact[c.slot] && p.contact[c.slot].length ? p.contact[c.slot] : null;
+    var first = !slotLines && !wasKnown;
     var r = C().passTime(save, C().HOURS_PER_SLOT);
     if (r.error) return r;
-    w.met[id] = true; save.castSeen[id] = true; w.talked[id] = c.day;
-    var lines = (first && p.contact.first) || (own(p.contact, c.slot) && p.contact[c.slot]) || p.contact["default"] || [];
+    w.talked[id] = c.day;
+    if (!slotLines || wasKnown) { w.met[id] = true; save.castSeen[id] = true; }
+    var lines = slotLines || (first && p.contact.first) || p.contact["default"] || [];
     return { ok: true, first: first, lines: lines };
   }
   function followable(save, id) {
     var run = C().activeRun(save);
-    if (!run || run.phase !== "investigate" || !positionAt(id, save.time)) return null;
-    var def = C().getCase(run.caseId), e = C().calendarEntry(run.caseId), c = C().clockOf(save.time);
-    var caseDay = e ? c.day - e.day + 1 : 0, list = (def && def.follows) || [];
+    if (!run || run.phase !== "investigate" || !positionAt(id, save.time, save)) return null;
+    var def = C().getCase(run.caseId), c = C().clockOf(save.time), start = caseStartDay(save, run.caseId);
+    var caseDay = start > 0 ? c.day - start + 1 : 0, list = (def && def.follows) || [];
     for (var i = 0; i < list.length; i++) {
       var f = list[i];
       if (f.npc !== id || (run.followed && run.followed[f.id] === true)) continue;

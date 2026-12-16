@@ -970,6 +970,7 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int], place_ids: 
             raise err(lineno, f"這裡不能寫「{key}」")
 
     vol_ids = {v["id"] for v in volumes}
+    lines = {e["caseId"]: e["_line"] for e in entries}
     for e in entries:
         ln = e.pop("_line")
         if e["volume"] is None or e["day"] is None:
@@ -998,9 +999,9 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int], place_ids: 
                 del e["place"]
             continue
         if e["place"] is None:
-            raise err(cur_line or 1, f"【劇情日 {e['caseId']}】要寫「地點」（內廷地圖上的地點 id）")
+            raise err(lines[e["caseId"]], f"【劇情日 {e['caseId']}】要寫「地點」（內廷地圖上的地點 id）")
         if e["place"] not in place_ids:
-            raise err(cur_line or 1, f"【劇情日 {e['caseId']}】的地點 {e['place']} 不是地圖上的地點")
+            raise err(lines[e["caseId"]], f"【劇情日 {e['caseId']}】的地點 {e['place']} 不是地圖上的地點")
     return {"volumes": volumes, "entries": entries}
 
 

@@ -140,4 +140,44 @@ test("storyMark：劇情日到了才出現；開始後標成進行中", function
   assert.deepStrictEqual(Map.storyMark(s), { caseId: "case0", place: "a", active: true });
 });
 
+test("晚開始：睡過劇情日才開始，案件第 1 天從實際開始那天算（跟上去、日程覆寫都一起挪）", function () {
+  var s = Core.newSave();
+  s.time = 2 * 12;                                       // 第 3 日早（case0 的劇情日是第 2 日）
+  var run = Core.startCase(s, "case0", { world: true });
+  assert.strictEqual(run.startDay, 3);
+  assert.strictEqual(Map.scheduleAt("xiaoman", 24, s).place, "b", "覆寫挪到第 3 日");
+  assert.strictEqual(Map.scheduleAt("xiaoman", 12, s).place, "a", "第 2 日早不再套用覆寫");
+  assert.strictEqual(Map.scheduleAt("xiaoman", 12).place, "b", "沒給 save 時照日曆");
+  assert.strictEqual(Map.followable(s, "xiaoman").id, "f1", "f1（案件第 1 天早上）晚開始也跟得到");
+});
+test("回顧（非 world）沿用 startDay；舊存檔沒有／壞的 startDay 用日曆劇情日", function () {
+  var s = Core.newSave();
+  s.time = 2 * 12;
+  Core.startCase(s, "case0", { world: true });
+  s.active = null; s.cases.case0.cleared = true;
+  assert.strictEqual(Core.startCase(s, "case0", null).startDay, 3, "回顧沿用第 3 日");
+  assert.strictEqual(Map.scheduleAt("xiaoman", 24, s).place, "b");
+  [undefined, "3", 0, null].forEach(function (v) {
+    s.cases.case0.run.startDay = v;
+    assert.strictEqual(Map.scheduleAt("xiaoman", 12, s).place, "b", "startDay=" + v + " → 日曆第 2 日");
+  });
+});
+test("contact：在案件裡見過（castSeen）就不播初次；時段專用的對白優先", function () {
+  var s = Core.newSave(); s.castSeen.xiaoman = true;
+  var r = Map.contact(s, "xiaoman");
+  assert.strictEqual(r.first, false); assert.strictEqual(r.lines[0].text, "平常");
+  var s2 = Core.newSave(); s2.time = 4 * 12 + 9;         // 夜：小滿在睡覺
+  r = Map.contact(s2, "xiaoman");
+  assert.strictEqual(r.first, false); assert.strictEqual(r.lines[0].text, "睡了");
+  assert.strictEqual(Map.known(s2, "xiaoman"), false, "睡著的人沒有自我介紹，還是不認識");
+});
+test("壞的 save.world：observe／known 照常運作", function () {
+  var s = Core.newSave(); s.world = null;
+  assert.strictEqual(Map.known(s, "xiaoman"), false);
+  assert.ok(Map.observe(s, "xiaoman").ok);
+  s.world = { met: "x", observed: 3, talked: null };
+  assert.strictEqual(Map.known(s, "xiaoman"), false);
+  assert.ok(Map.observe(s, "xiaoman").ok);
+});
+
 console.log("\n" + passed + " passed");

@@ -157,6 +157,7 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_npc_tag_case", "！ 案件關係人"),
     ("ys_npc_tag_talked", "今天已經談過"),
     ("ys_npc_observe_none", "看不出什麼特別的。"),
+    ("ys_npc_absent", "對方已經走開了。"),
     ("ys_npc_busy", "推理還沒結束，現在沒空找人說話。"),
     ("ys_npc_contact_default", "……（對方只是點了點頭。）"),
     ("ys_npc_contacted", "聊了一陣子。"),
