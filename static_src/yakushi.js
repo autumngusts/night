@@ -24,6 +24,7 @@
         try { ok = validRun(id, c.run) && !!Core.normalizeRun(Core.getCase(id), c.run); } catch (e) { ok = false; }
         if (!ok) delete c.run;
       });
+      if (s.active && !(s.cases[s.active] && s.cases[s.active].run)) s.active = null;   // 壞 run 被丟掉時，進行中的案件也一起清
     } catch (e) { return Core.newSave(); }
     return s;
   }
@@ -37,15 +38,18 @@
     if (["investigate", "board", "accuse", "done"].indexOf(r.phase) < 0) return false;
     return def.places.some(function (p) { return p.id === r.place; });
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function save() {
+    Core.syncTime(state);   // 案件內用掉的時辰記到日曆上（M3a）
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
 
   // ===== UI 狀態（不存檔）=====
-  // screen: title | story | investigate | board | lab | book
+  // screen: title | story | investigate | board | lab | book | day（今日，M3a）
   var ui = { screen: "title", caseId: null, story: null, spotText: "", hoursOutShown: false,
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
-    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null };
+    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "" };
   var appEl = null;
 
   function curRun() { return ui.caseId && state.cases[ui.caseId] ? state.cases[ui.caseId].run || null : null; }
@@ -85,8 +89,37 @@
   // ===== 畫面 =====
   function bestOf(id) { var c = state.cases[id]; return c && c.best ? c.best : null; }
 
+  // ===== 日與時段（M3a）=====
+  var VOL_NUM = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+  function clockText(time) {
+    var c = Core.clockOf(time), v = Core.volumeAt(c.day), slot = t("ys_slot_" + c.slot);
+    return v ? t("ys_clock", { vol: VOL_NUM[v.id] || String(v.id), vtitle: v.title, day: c.day, slot: slot })
+      : t("ys_clock_novol", { day: c.day, slot: slot });
+  }
+  function clockBar() {
+    var dl = Core.deadlineOf(state);
+    return '<div class="ys-clock-bar"><span id="ys-clock">' + esc(clockText(state.time)) + "</span>" +
+      (dl ? '<span id="ys-deadline">' + esc(t("ys_deadline", { day: dl.day, slot: t("ys_slot_" + dl.slot) })) + "</span>" : "") + "</div>";
+  }
+  function screenDay() {
+    var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, next = Core.nextStory(state);
+    var h = clockBar() + '<div id="ys-day" class="ys-day">';
+    if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
+    if (run && def) {
+      h += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
+        esc(t(run.phase === "investigate" ? "ys_day_case" : "ys_day_board", { title: def.title })) + "</button>";
+    } else {
+      h += '<p class="ys-day-note">' + esc(t(next && next.due ? "ys_day_story_due" : "ys_day_quiet")) + "</p>";
+    }
+    var busy = !!run && run.phase !== "investigate";
+    h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-rest"' + (busy ? " disabled" : "") + ">" + esc(t("ys_rest")) + "</button>" +
+      '<button type="button" class="ys-btn" id="ys-sleep"' + (busy ? " disabled" : "") + ">" + esc(t("ys_sleep")) + "</button></div>" +
+      '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-day-close">' + esc(t("ys_day_close")) + "</button></div></div>";
+    return h;
+  }
+
   function screenTitle() {
-    var h = '<div class="ys-head"><h2 class="ys-title">' + esc(t("ys_title")) + '</h2></div><div class="ys-cases">';
+    var h = '<div class="ys-head"><h2 class="ys-title">' + esc(t("ys_title")) + "</h2></div>" + clockBar() + '<div class="ys-cases">';
     Core.CASE_ORDER.forEach(function (id) {
       var def = Core.getCase(id);
       if (!def) return;
@@ -101,6 +134,7 @@
         (canRestart ? '<button type="button" class="ys-btn ys-btn-quiet ys-restart" data-ys-restart="' + esc(id) + '">' + esc(t("ys_restart")) + "</button>" : "") + "</div>";
     });
     h += '</div><div class="ys-row">' +
+      '<button type="button" class="ys-btn ys-btn-main" id="ys-open-day">' + esc(t("ys_day")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-book">' + esc(t("ys_book")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-journal">' + esc(t("ys_journal")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-cast">' + esc(t("ys_cast")) + "</button></div>" +
@@ -202,7 +236,7 @@
   function screenInvestigate() {
     var run = curRun(), def = curDef();
     if (!run || !def) { ui.screen = "title"; return screenTitle(); }
-    var h = '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
+    var h = (run.world ? clockBar() : "") + '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
     h += '<div class="ys-tabs">';
     def.places.forEach(function (p) {
       h += '<button type="button" class="ys-tab' + (p.id === run.place ? " ys-on" : "") + '" data-ys-place="' + esc(p.id) + '">' + esc(p.name) + "</button>";
@@ -543,7 +577,7 @@
   function screenLab() {
     var run = curRun();
     if (!run) { ui.screen = "title"; return screenTitle(); }
-    var h = '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
+    var h = (run.world ? clockBar() : "") + '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
     h += '<div class="ys-tabs">';
     ["identify", "test", "remedy"].forEach(function (k) {
       h += '<button type="button" class="ys-tab' + (ui.lab === k ? " ys-on" : "") + '" data-ys-lab="' + k + '">' + esc(t("ys_lab_" + k)) + "</button>";
@@ -595,10 +629,11 @@
   }
 
   var SCREENS = { title: screenTitle, story: screenStory, investigate: screenInvestigate, board: screenBoard, lab: screenLab, book: screenBook,
-    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes };
+    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay };
 
   function render() {
     if (!appEl) return;
+    Core.syncTime(state);   // 日期顯示不落後（M3a）
     var run = curRun();
     // 調查中時辰用完 → 先顯示一句再切推理板
     if ((ui.screen === "investigate" || ui.screen === "lab") && run && run.phase === "board") {
@@ -652,8 +687,10 @@
     }
     beginCase(id);
   }
+  // 已通關的案件是回顧（照舊用劇本時辰、不動日曆）；其他走日曆模式（M3a）
   function beginCase(id) {
-    var run = Core.startCase(state, id);
+    var cleared = !!(state.cases[id] && state.cases[id].cleared);
+    var run = Core.startCase(state, id, cleared ? null : { world: true });
     if (run.error) return;
     save();
     var def = Core.getCase(id);
@@ -804,7 +841,12 @@
       case "ys-open-journal": ui.screen = "journal"; render(); break;
       case "ys-open-cast": ui.screen = "cast"; render(); break;
       case "ys-journal-close": case "ys-cast-close": ui.screen = "title"; render(); break;
-      case "ys-back-title": ui.screen = "title"; ui.story = null; render(); break;
+      case "ys-back-title": ui.story = null; ui.dayNote = ""; ui.screen = run && run.world ? "day" : "title"; render(); break;
+      case "ys-open-day": ui.dayNote = ""; ui.screen = "day"; render(); break;
+      case "ys-day-close": ui.dayNote = ""; ui.screen = "title"; render(); break;
+      case "ys-rest": if (Core.restSlot(state).ok) { ui.dayNote = t("ys_rested"); done(); } break;
+      case "ys-sleep": if (Core.sleep(state).ok) { ui.dayNote = t("ys_slept"); done(); } break;
+      case "ys-day-case": { var ar = Core.activeRun(state); if (ar) openCase(ar.caseId); } break;
       case "ys-reset":
         if (window.confirm(t("ys_reset_confirm"))) { state = Core.newSave(); ui.caseId = null; ui.ending = null; resetLabUi(); ui.bookHerb = null; ui.bookQ = ""; save(); render(); }
         break;

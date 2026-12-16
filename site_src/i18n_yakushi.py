@@ -128,6 +128,24 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_group_fragrant_wood", "香木"),
     ("ys_group_raw_tuber", "生塊莖"),
     ("ys_group_mad_honey", "蜂蜜與蜜源"),
+    # M3a 日與時段
+    ("ys_clock", "卷{vol}「{vtitle}」　第 {day} 日・{slot}"),
+    ("ys_clock_novol", "第 {day} 日・{slot}"),
+    ("ys_slot_morning", "早"),
+    ("ys_slot_noon", "午"),
+    ("ys_slot_dusk", "暮"),
+    ("ys_slot_night", "夜"),
+    ("ys_deadline", "期限：第 {day} 日・{slot}"),
+    ("ys_day", "今日"),
+    ("ys_day_case", "前往調查：{title}"),
+    ("ys_day_board", "回到推理：{title}"),
+    ("ys_day_story_due", "今天似乎會發生什麼事。"),
+    ("ys_day_quiet", "今天沒有特別的事。"),
+    ("ys_rest", "休息到下一個時段"),
+    ("ys_sleep", "睡到明天早上"),
+    ("ys_day_close", "回標題"),
+    ("ys_rested", "休息了一會兒。"),
+    ("ys_slept", "一夜過去了。"),
 )
 
 YAKUSHI_ZH: dict[str, str] = {k: zh for k, zh in _ROWS}

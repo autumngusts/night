@@ -22,13 +22,22 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await page.evaluate(function () { localStorage.removeItem("pritest-yakushi-save"); });
   await page.reload();
   assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), true);
+  assert.ok((await page.textContent("#ys-clock")).indexOf("卷一「入宮」　第 1 日・早") >= 0, "標題要顯示日期");
 
   // 序章：劇情 → 調查
   // 預期值從劇本資料讀出（序章改寫時不用改測試，但觸發壞掉仍會失敗）
+  // M3a：日曆模式的開局時辰＝期限天數 × 12（不是劇本的時辰）
   var def0 = await page.evaluate(function () {
-    var d = window.PriTestYakushiCore.getCase("case0");
-    return JSON.parse(JSON.stringify({ hours: d.hours, skits: d.skits || [] }));
+    var C = window.PriTestYakushiCore, d = C.getCase("case0");
+    return JSON.parse(JSON.stringify({ hours: C.caseDays("case0") * C.HOURS_PER_DAY, skits: d.skits || [] }));
   });
+  // 日曆模式（重新）開始時的時辰：從今天早上起算期限天數
+  async function worldHours(id) {
+    return page.evaluate(function (id) {
+      var C = window.PriTestYakushiCore, s = window.PriTestYakushi._debugState();
+      return (Math.floor(s.time / C.HOURS_PER_DAY) + C.caseDays(id)) * C.HOURS_PER_DAY - s.time;
+    }, id);
+  }
   function skitTitle(type, ref, def) {
     var k = (def || def0).skits.filter(function (s) { return s.when.type === type && (ref == null || s.when.ref === ref); })[0];
     return k ? k.title : null;
@@ -45,7 +54,9 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-story-skip");
   await expectSkit("start", null, "「開場後」");
   var r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def0.hours, "開局時辰要照劇本");
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def0.hours, "開局時辰要照日曆");
+  assert.ok((await page.textContent("#ys-clock")).indexOf("第 1 日") >= 0, "調查畫面要顯示日期");
+  assert.strictEqual(await page.locator("#ys-deadline").count(), 1, "日曆上的案件要顯示期限");
   // 之後的時辰斷言以 8 為起點（序章的時辰可以是 8～10）
   await page.evaluate(function () { window.PriTestYakushi._debugRun().hours = 8; });
   await tap('[data-ys-spot="d_sick"]');
@@ -169,8 +180,14 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await page.locator("#ys-board").count(), 1);
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0, "時辰用完不能回去調查");
 
-  // 圖鑑：未見過顯示剪影
+  // M3a：日曆上的案件「回標題」先回到今日畫面；推理中不能休息
   await tap("#ys-back-title");
+  assert.strictEqual(await page.locator("#ys-day").count(), 1, "日曆上的案件回到今日畫面");
+  assert.ok((await page.textContent("#ys-day-case")).indexOf("回到推理") >= 0);
+  assert.strictEqual(await page.locator("#ys-rest").isDisabled(), true, "推理中不能休息");
+  await tap("#ys-day-close");
+
+  // 圖鑑：未見過顯示剪影
   await tap("#ys-open-book");
   await tap('[data-ys-cat="poison"]');
   var sil = await page.textContent('[data-ys-book-herb="gouwen"]');
@@ -217,7 +234,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
     var other = d.places.filter(function (p) { return p.id !== d.startPlace; })[0];
     var startPlace = d.places.filter(function (p) { return p.id === d.startPlace; })[0];
     var freeSpot = startPlace.spots.filter(function (s) { return !(s.requires && s.requires.length); })[0];
-    return JSON.parse(JSON.stringify({ hours: d.hours, skits: d.skits || [], req: d.requiredPuzzles || [],
+    return JSON.parse(JSON.stringify({ hours: window.PriTestYakushiCore.caseDays("case1") * window.PriTestYakushiCore.HOURS_PER_DAY,
+      skits: d.skits || [], req: d.requiredPuzzles || [],
       other: other.id, spot: freeSpot.id }));
   });
   async function enterCase1() {
@@ -232,6 +250,9 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   }
   await tap('[data-ys-case="case1"]');
   await enterCase1();
+  var s1 = await st();
+  assert.strictEqual(s1.time, 2 * 12, "案 1 從第 3 日早上開始");
+  assert.strictEqual((await run()).hours, def1.hours, "案 1 的開局時辰＝期限天數 × 12");
   await solveRequired1();
   await tap("#ys-to-board");
   await expectSkit("board", null, "案 1「推理前」", def1);
@@ -255,18 +276,36 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-restart");                          // confirm 由 dialog handler accept
   await enterCase1();
   r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def1.hours); assert.deepStrictEqual(r.cards, []);
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, await worldHours("case1"), "重新調查：期限從今天早上重新算");
+  assert.deepStrictEqual(r.cards, []);
   assert.strictEqual(await page.locator("#ys-to-board").count(), 1);
 
   // 標題的「重新調查此案」：有進行中的 run 才出現；顯示「繼續」
   await tap('[data-ys-spot="' + def1.spot + '"]');
+  // M3a：今日畫面。休息、睡覺會推日曆，也會扣進行中案件的時辰
   await tap("#ys-back-title");
+  r = await run();
+  assert.strictEqual(r.world, true); assert.strictEqual(r.phase, "investigate");
+  var before = (await st()).time, hoursBefore = r.hours;
+  assert.strictEqual(await page.locator("#ys-day").count(), 1, "日曆上的案件回到今日畫面");
+  await tap("#ys-rest");
+  var after = (await st()).time;
+  assert.ok(after > before && after % 3 === 0, "休息到下一個時段");
+  r = await run();
+  assert.strictEqual(r.hours, hoursBefore - (after - before), "休息也扣案件時辰");
+  assert.ok((await page.textContent("#ys-day")).indexOf("休息了一會兒") >= 0);
+  await tap("#ys-sleep");
+  assert.strictEqual((await st()).time % 12, 0, "睡到明天早上");
+  await tap("#ys-day-case");
+  assert.strictEqual(await page.locator("#ys-to-board").count(), 1, "從今日畫面回到調查");
+  await tap("#ys-back-title");
+  await tap("#ys-day-close");
   assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("繼續") >= 0);
   assert.strictEqual(await page.locator('[data-ys-restart="case0"]').count(), 0, "已結案的案件不該有重新調查");
   await tap('[data-ys-restart="case1"]');
   await enterCase1();
   r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, def1.hours); assert.deepStrictEqual(r.cards, []);
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, await worldHours("case1")); assert.deepStrictEqual(r.cards, []);
   await solveRequired1();
   await tap("#ys-to-board");
 
