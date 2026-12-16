@@ -78,7 +78,7 @@
       var prev = s.cases[CASE_ORDER[i - 1]];
       if (prev && typeof prev === "object" && prev.cleared === true && s.unlocked.indexOf(CASE_ORDER[i]) < 0) s.unlocked.push(CASE_ORDER[i]);
     }
-    if (raw.v !== 2) { migrateV1(s); return s; }
+    if (!(typeof raw.v === "number" && raw.v >= 2)) { migrateV1(s); return s; }   // 只有 v1（或沒有版本）才升級
     if (typeof raw.time === "number" && raw.time >= 0 && isFinite(raw.time)) s.time = Math.floor(raw.time);
     if (typeof raw.active === "string" && own(s.cases, raw.active)) {
       var c = s.cases[raw.active];
@@ -121,6 +121,7 @@
       var e = calendarEntry(caseId);
       if (e && save.time < storyStart(e)) save.time = storyStart(e);
       hours = Math.floor(save.time / HOURS_PER_DAY) * HOURS_PER_DAY + caseDays(caseId) * HOURS_PER_DAY - save.time;
+      hours = Math.max(hours, def.hours);   // 午後才開始／重新調查時，至少給劇本需要的時辰（qa 2026-12-16）
     }
     var run = {
       caseId: caseId, hours: hours, stamina: START_STAMINA, trust: START_TRUST, place: def.startPlace,

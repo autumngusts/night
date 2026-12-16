@@ -45,6 +45,20 @@ test("日曆模式：每一案從劇情日早上開始，時辰≥劇本時辰",
     assert.ok(run.hours >= Core.getCase(id).hours, id + " 時辰比劇本少");
   });
 });
+test("日曆模式：午後才開始、開始後重新調查，時辰仍≥劇本時辰", function () {
+  Core.CASE_ORDER.forEach(function (id) {
+    [1, 6, 11].forEach(function (late) {
+      var s = Core.newSave();
+      s.unlocked = Core.CASE_ORDER.slice();
+      s.time = (Core.calendarEntry(id).day - 1) * Core.HOURS_PER_DAY + late;
+      var run = Core.startCase(s, id, { world: true });
+      assert.ok(run.hours >= Core.getCase(id).hours, id + " 晚 " + late + " 時辰開始，時辰比劇本少");
+      Core.passTime(s, 3);
+      var again = Core.startCase(s, id, { world: true });
+      assert.ok(again.hours >= Core.getCase(id).hours, id + " 重新調查後時辰比劇本少");
+    });
+  });
+});
 
 test("已登記案件數 ≥ " + REQUIRED, function () { assert.ok(defs.length >= REQUIRED, "只有 " + defs.length + " 案"); });
 

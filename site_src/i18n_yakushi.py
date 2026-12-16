@@ -139,6 +139,7 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_day", "今日"),
     ("ys_day_case", "前往調查：{title}"),
     ("ys_day_board", "回到推理：{title}"),
+    ("ys_day_ending", "回到結案：{title}"),
     ("ys_day_story_due", "今天似乎會發生什麼事。"),
     ("ys_day_quiet", "今天沒有特別的事。"),
     ("ys_rest", "休息到下一個時段"),

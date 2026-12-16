@@ -101,13 +101,18 @@
     return '<div class="ys-clock-bar"><span id="ys-clock">' + esc(clockText(state.time)) + "</span>" +
       (dl ? '<span id="ys-deadline">' + esc(t("ys_deadline", { day: dl.day, slot: t("ys_slot_" + dl.slot) })) + "</span>" : "") + "</div>";
   }
+  // 休息／睡覺把案件的期限用完時，提示「時辰到了」（之後 openCase 直接進推理板，不會再提示）
+  function dayNoteAfter(key) {
+    var ar = Core.activeRun(state);
+    return t(key) + (ar && ar.phase === "board" && ar.hours === 0 ? " " + t("ys_hours_out") : "");
+  }
   function screenDay() {
     var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, next = Core.nextStory(state);
     var h = clockBar() + '<div id="ys-day" class="ys-day">';
     if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
     if (run && def) {
       h += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
-        esc(t(run.phase === "investigate" ? "ys_day_case" : "ys_day_board", { title: def.title })) + "</button>";
+        esc(t(run.phase === "investigate" ? "ys_day_case" : run.phase === "done" ? "ys_day_ending" : "ys_day_board", { title: def.title })) + "</button>";
     } else {
       h += '<p class="ys-day-note">' + esc(t(next && next.due ? "ys_day_story_due" : "ys_day_quiet")) + "</p>";
     }
@@ -844,8 +849,8 @@
       case "ys-back-title": ui.story = null; ui.dayNote = ""; ui.screen = run && run.world ? "day" : "title"; render(); break;
       case "ys-open-day": ui.dayNote = ""; ui.screen = "day"; render(); break;
       case "ys-day-close": ui.dayNote = ""; ui.screen = "title"; render(); break;
-      case "ys-rest": if (Core.restSlot(state).ok) { ui.dayNote = t("ys_rested"); done(); } break;
-      case "ys-sleep": if (Core.sleep(state).ok) { ui.dayNote = t("ys_slept"); done(); } break;
+      case "ys-rest": if (Core.restSlot(state).ok) { ui.dayNote = dayNoteAfter("ys_rested"); done(); } break;
+      case "ys-sleep": if (Core.sleep(state).ok) { ui.dayNote = dayNoteAfter("ys_slept"); done(); } break;
       case "ys-day-case": { var ar = Core.activeRun(state); if (ar) openCase(ar.caseId); } break;
       case "ys-reset":
         if (window.confirm(t("ys_reset_confirm"))) { state = Core.newSave(); ui.caseId = null; ui.ending = null; resetLabUi(); ui.bookHerb = null; ui.bookQ = ""; save(); render(); }

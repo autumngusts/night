@@ -125,6 +125,28 @@ test("passTime：休息會一起扣案件時辰；期限到了強制進推理板
   assert.strictEqual(s.time, 36); assert.strictEqual(run.hours, 0); assert.strictEqual(run.phase, "board");
   assert.deepStrictEqual(Core.passTime(s, 3), { error: "busy" }, "推理中不能休息");
 });
+test("passTime：期限中途用完，時間仍完整前進 n", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });
+  run.hours = 2;
+  assert.ok(Core.passTime(s, 5).ok);
+  assert.strictEqual(s.time, 17); assert.strictEqual(run.hours, 0); assert.strictEqual(run.phase, "board");
+});
+test("startCase（日曆模式）：晚開始也至少給劇本時辰", function () {
+  var s = Core.newSave(); s.time = 12 + 11;        // 第 2 日夜裡最後一個時辰，期限只剩 1 天多
+  var run = Core.startCase(s, "case0", { world: true });
+  assert.strictEqual(run.hours, 13);               // 今天早上起算 2 天＝24-11＝13 ≥ 8
+  var t = Core.newSave(); t.time = 35;             // 第 3 日夜裡最後一個時辰：今天早上起算只剩 13，但劇本要 8 → 13
+  assert.strictEqual(Core.startCase(t, "case0", { world: true }).hours, 13);
+  var u = Core.newSave(); u.time = 12 + 11;
+  Core.registerCalendar({ volumes: TCAL.volumes, entries: [{ caseId: "case0", volume: 1, day: 2, days: 1 }] });
+  try {
+    assert.strictEqual(Core.startCase(u, "case0", { world: true }).hours, 8, "期限 1 天、夜裡開始 → 至少劇本的 8 時辰");
+  } finally { Core.registerCalendar(TCAL); }   // 失敗時也換回，避免後面的測試連鎖失敗
+});
+test("normalizeSave：未來版本（v>2）不會被當成 v1 重算時間", function () {
+  var s = Core.normalizeSave({ v: 3, time: 50 });
+  assert.strictEqual(s.time, 50);
+});
 test("回顧（非日曆模式）：照舊用劇本時辰、不動日曆", function () {
   var s = Core.newSave(), run = Core.startCase(s, "case0");
   assert.strictEqual(run.world, false); assert.strictEqual(run.hours, 8); assert.strictEqual(s.active, null);
