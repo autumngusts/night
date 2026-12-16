@@ -10,7 +10,7 @@
   var COLLAPSE_HOURS = 2;     // 體力歸零休息消耗的時辰
   var START_TRUST = 3;        // 指認時的信任
   var REMEDY_MAX_LEVEL = 3;   // 調藥錯誤惡化到這一級就被太醫接手
-  var CASE_ORDER = ["case0", "case1", "case2", "case3", "case4"];
+  var CASE_ORDER = ["case0", "case1", "case2", "case3", "case4", "case5"];
   var SLOTS = ["who", "what", "how", "why"];
 
   // 用沒有原型的物件，"__proto__"、"toString" 之類的鍵永遠查不到東西
