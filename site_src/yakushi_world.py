@@ -15,9 +15,12 @@ WORLD_FILE = "world/map.txt"
 NPC_DIR = "npc"
 WORLD_JS = "yakushi_world.js"
 SLOTS = {"早": "morning", "午": "noon", "暮": "dusk", "夜": "night"}
-CONTACT_KEYS = {"初次": "first", "其他": "default", **SLOTS}
+TRUST_KEYS = {f"信賴{i}": f"trust{i}" for i in range(1, 6)}   # M4：【接觸 id】信賴N（信賴到 N 以上時的對白）
+CONTACT_KEYS = {"初次": "first", "其他": "default", **SLOTS, **TRUST_KEYS}
 MAP_KINDS = {"區域": {"背景"}, "地點": {"區域", "位置", "背景", "開放"}, "路徑": {"從", "到", "點"}, "路人": {"外觀", "路線"}}
-NPC_KINDS = {"人物": {"外觀", "觀察", "觀察早", "觀察午", "觀察暮", "觀察夜"}, "日程": set(SLOTS), "接觸": set()}
+# M4：支線與人物頁也寫在人物檔，由 yakushi_bonds.py 解析；這裡只登記段落種類，parse_npcs 跳過它們
+BOND_KINDS = {"支線": {"條件", "地點", "提示", "完成", "獎勵"}, "支線完成": set(), "人物頁": {"解鎖"}}
+NPC_KINDS = {"人物": {"外觀", "觀察", "觀察早", "觀察午", "觀察暮", "觀察夜"}, "日程": set(SLOTS), "接觸": set(), **BOND_KINDS}
 _HEAD = re.compile(r"^【\s*(\S+?)((?:\s+[^】\s]+)*)\s*】\s*(.*)$")
 _FIELD = re.compile(r"^([^\s：:「（(]{1,5})\s*[：:]\s*(.*)$")
 _SAY = re.compile(r"^([^：:「（(]{1,8})\s*[：:]\s*(.*)$")
@@ -224,6 +227,8 @@ def parse_npcs(world: dict, files: list[tuple[str, str]], cast: dict[str, str]) 
     contacts: list[dict] = []
     for name, text in files:
         for b in _blocks(text, name, NPC_KINDS):
+            if b["kind"] in BOND_KINDS:
+                continue
             if b["kind"] == "人物":
                 pid = b["id"]
                 if cast.get(pid) != pid:
@@ -274,9 +279,9 @@ def parse_npcs(world: dict, files: list[tuple[str, str]], cast: dict[str, str]) 
         p = people.get(b["id"])
         if p is None:
             raise _err(b, f"【接觸 {b['id']}】的人物沒有【人物 {b['id']}】")
-        key = CONTACT_KEYS.get(b["title"])
+        key = CONTACT_KEYS.get(b["title"].replace(" ", "").replace("　", ""))
         if key is None or b["args"]:
-            raise _err(b, "【接觸 人物id】後面要寫：初次／其他／早／午／暮／夜")
+            raise _err(b, "【接觸 人物id】後面要寫：初次／其他／早／午／暮／夜／信賴N（N 是 1～5）")
         if key in p["contact"]:
             raise _err(b, f"【接觸 {b['id']}】{b['title']} 重複")
         if not b["body"]:

@@ -1042,6 +1042,8 @@ def build(out_dir: Path) -> list[str]:
     world = yw.load_world(cast)
     cal = load_calendar(defs, {p["id"] for p in world["places"]})
     yw.check_links(world, defs, cal)
+    from site_src import yakushi_bonds as yb   # 延後 import，理由同 yakushi_world
+    yb.load_bonds(world, set(defs), cast)
     from site_src import yakushi_daily as yd   # 延後 import，理由同 yakushi_world
     daily = yd.load_daily(world, cast)
     (out_dir / yd.DAILY_JS).write_text(yd.daily_to_js(daily), encoding="utf-8")
@@ -1095,6 +1097,9 @@ def main(argv: list[str]) -> int:
                 yw.check_links(world, defs, cal)
                 print("日曆檢查通過")
                 print("地圖與人物檢查通過")
+                from site_src import yakushi_bonds as yb
+                yb.load_bonds(world, set(defs), cast)
+                print("支線與人物頁檢查通過")
                 from site_src import yakushi_daily as yd
                 yd.load_daily(world, cast)
                 print("日課檢查通過")

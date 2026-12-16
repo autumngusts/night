@@ -16,6 +16,7 @@ if hasattr(sys.stdout, "reconfigure"):
 from site_src import yakushi_script as ys  # noqa: E402
 from site_src import yakushi_world as yw  # noqa: E402
 from site_src import yakushi_daily as yd  # noqa: E402
+from site_src import yakushi_bonds as yb  # noqa: E402
 
 BASE = """// 測試用最小劇本
 【需求】
@@ -672,6 +673,145 @@ def daily_cross_files():
 
 
 check("日課檔錯誤：跨檔案（地點重複、題目 id 重複）", daily_cross_files)
+
+
+BOND_NPC = NPC_OK + """
+【接觸 xiaoman】信賴2
+小滿：今天的飯幫你多盛了。
+
+【支線 xiaoman_1】寄不出去的家書
+條件：日 2、信賴 1、通關 t1
+地點：a
+提示：先湊 2 文錢。
+完成：付 錢 2
+獎勵：信賴 1、錢 1、許可 1、藥材 甘草
+小滿：你識字對吧？
+旁白：她搓著手。
+
+【支線完成 xiaoman_1】
+小滿：謝謝你。
+
+【支線 xiaoman_2】娘的咳嗽
+提示：認得桔梗。
+完成：交 藥材 桔梗
+獎勵：信賴 1
+小滿：娘入冬就咳。
+
+【支線完成 xiaoman_2】
+卯卯：先給大夫看。
+
+【人物頁 xiaoman_p1】同寢的小滿
+話多，嘴快。
+第二段。
+
+【人物頁 xiaoman_p2】識字的人
+解鎖：支線 xiaoman_1
+只會寫自己的名字。
+
+【人物頁 xiaoman_p3】棗樹
+解鎖：信賴 3
+棗樹。
+"""
+
+
+def _bond_world(npc_text):
+    w = yw.parse_map(MAP_OK, "map.txt")
+    files = [("xiaoman.txt", npc_text)]
+    yw.parse_npcs(w, files, ys.load_cast())
+    yw.finalize(w)
+    yb.parse_bonds(w, files, ys.load_cast(), ys.load_herb_names(), {"t1"})
+    return w
+
+
+def bonds_ok():
+    w = _bond_world(BOND_NPC)
+    p = w["people"]["xiaoman"]
+    assert p["contact"]["trust2"] == [{"who": "xiaoman", "text": "今天的飯幫你多盛了。"}], p["contact"]
+    q1, q2 = p["quests"]
+    assert (q1["id"], q1["title"], q1["hint"], q1["place"]) == ("xiaoman_1", "寄不出去的家書", "先湊 2 文錢。", "a"), q1
+    assert q1["needs"] == {"day": 2, "trust": 1, "cleared": ["t1"]}, q1["needs"]
+    assert q1["finish"] == {"kind": "money", "n": 2}, q1["finish"]
+    assert q1["gives"] == [{"kind": "trust", "n": 1}, {"kind": "money", "n": 1}, {"kind": "pass", "n": 1}, {"kind": "herb", "id": "gancao"}], q1["gives"]
+    assert q1["ask"] == [{"who": "xiaoman", "text": "你識字對吧？"}, {"who": None, "text": "她搓著手。"}], q1["ask"]
+    assert q1["done"] == [{"who": "xiaoman", "text": "謝謝你。"}], q1["done"]
+    assert q2["place"] is None and q2["needs"] == {"day": 0, "trust": 0, "cleared": []}
+    assert q2["finish"] == {"kind": "herb", "id": "jiegeng"}, q2["finish"]
+    pg = p["pages"]
+    assert [x["id"] for x in pg] == ["xiaoman_p1", "xiaoman_p2", "xiaoman_p3"]
+    assert pg[0] == {"id": "xiaoman_p1", "title": "同寢的小滿", "text": "話多，嘴快。\n第二段。", "unlock": {"kind": "met"}}, pg[0]
+    assert pg[1]["unlock"] == {"kind": "quest", "id": "xiaoman_1"} and pg[2]["unlock"] == {"kind": "trust", "n": 3}
+    assert "_b" not in str(w), "內部欄位不能輸出"
+
+
+check("支線與人物頁：正確範例", bonds_ok)
+
+
+def bonds_default_empty():
+    w = _bond_world(NPC_OK)
+    assert w["people"]["xiaoman"]["quests"] == [] and w["people"]["xiaoman"]["pages"] == []
+
+
+check("支線與人物頁：沒寫就是空陣列", bonds_default_empty)
+
+# (說明, 錯的人物檔, 錯誤訊息要包含的字)
+BOND_BAD = [
+    ("id 沒用人物 id 開頭", BOND_NPC.replace("【支線 xiaoman_2】", "【支線 mom_2】").replace("【支線完成 xiaoman_2】", "【支線完成 mom_2】"), "xiaoman_ 開頭"),
+    ("沒寫提示", BOND_NPC.replace("提示：先湊 2 文錢。\n", ""), "提示"),
+    ("沒寫獎勵", BOND_NPC.replace("獎勵：信賴 1\n小滿：娘入冬就咳。", "小滿：娘入冬就咳。"), "獎勵"),
+    ("沒寫標題", BOND_NPC.replace("【支線 xiaoman_2】娘的咳嗽", "【支線 xiaoman_2】"), "標題"),
+    ("沒有請託對白", BOND_NPC.replace("小滿：娘入冬就咳。\n", ""), "請託"),
+    ("沒有支線完成", BOND_NPC.replace("【支線完成 xiaoman_2】\n卯卯：先給大夫看。\n", ""), "【支線完成 xiaoman_2】"),
+    ("支線完成沒有對應", BOND_NPC + "\n【支線完成 xiaoman_9】\n小滿：咦？\n", "沒有對應"),
+    ("支線完成沒有對白", BOND_NPC.replace("【支線完成 xiaoman_1】\n小滿：謝謝你。\n", "【支線完成 xiaoman_1】\n"), "對白"),
+    ("支線 id 重複", BOND_NPC.replace("【支線 xiaoman_2】", "【支線 xiaoman_1】").replace("【支線完成 xiaoman_2】", "【支線完成 xiaoman_1】"), "重複"),
+    ("條件寫錯", BOND_NPC.replace("條件：日 2、信賴 1、通關 t1", "條件：月 2"), "條件"),
+    ("條件的信賴超過上限", BOND_NPC.replace("信賴 1、通關 t1", "信賴 6、通關 t1"), "1～5"),
+    ("條件的案件不存在", BOND_NPC.replace("通關 t1", "通關 t9"), "t9"),
+    ("地點不存在", BOND_NPC.replace("地點：a\n提示：先湊", "地點：zz\n提示：先湊"), "zz"),
+    # NPC_OK 的覆寫（案 t1 日 1 早：b）會讓 b 算停留，先拿掉；剩下的 b 只在「午：b→a」的走動路線上
+    ("日程從不停在那個地點", BOND_NPC.replace("【日程 xiaoman 案 t1 日 1】\n早：b｜在乙處張望\n", "").replace("地點：a\n提示：先湊", "地點：b\n提示：先湊"), "永遠接不到"),
+    ("完成寫錯", BOND_NPC.replace("完成：付 錢 2", "完成：跳舞"), "完成"),
+    ("完成的藥材不存在", BOND_NPC.replace("完成：交 藥材 桔梗", "完成：交 藥材 仙丹"), "仙丹"),
+    ("獎勵寫錯", BOND_NPC.replace("獎勵：信賴 1、錢 1", "獎勵：金子 1、錢 1"), "獎勵"),
+    ("獎勵的信賴是 0", BOND_NPC.replace("獎勵：信賴 1\n", "獎勵：信賴 0\n"), "1～5"),
+    ("人物頁沒寫正文", BOND_NPC.replace("【人物頁 xiaoman_p3】棗樹\n解鎖：信賴 3\n棗樹。\n", "【人物頁 xiaoman_p3】棗樹\n解鎖：信賴 3\n"), "正文"),
+    ("人物頁解鎖寫錯", BOND_NPC.replace("解鎖：信賴 3", "解鎖：天亮"), "解鎖"),
+    ("人物頁解鎖的支線不存在", BOND_NPC.replace("解鎖：支線 xiaoman_1", "解鎖：支線 xiaoman_9"), "xiaoman_9"),
+    ("人物頁 id 重複", BOND_NPC.replace("【人物頁 xiaoman_p3】", "【人物頁 xiaoman_p2】"), "重複"),
+    ("接觸信賴超過上限", BOND_NPC.replace("【接觸 xiaoman】信賴2", "【接觸 xiaoman】信賴6"), "信賴N"),
+]
+
+
+def bonds_bad(npc_text, needle):
+    def fn():
+        try:
+            _bond_world(npc_text)
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+            assert str(e).startswith("xiaoman.txt"), str(e)
+            return
+        raise AssertionError("沒有被擋下")
+    return fn
+
+
+for label, n_text, needle in BOND_BAD:
+    check("支線檔錯誤：" + label, bonds_bad(n_text, needle))
+
+
+def bonds_main_character():
+    w = yw.parse_map(MAP_OK, "map.txt")
+    npc = NPC_OK.replace("【人物 xiaoman】小滿", "【人物 xuanshi】玄氏").replace("xiaoman", "xuanshi").replace("小滿：", "玄氏：")
+    files = [("xuanshi.txt", npc + "\n【支線 xuanshi_1】秘密\n提示：無\n獎勵：信賴 1\n玄氏：嗯。\n\n【支線完成 xuanshi_1】\n玄氏：好。\n")]
+    yw.parse_npcs(w, files, ys.load_cast())
+    try:
+        yb.parse_bonds(w, files, ys.load_cast(), ys.load_herb_names(), set())
+    except ys.ScriptError as e:
+        assert "主線人物" in str(e), str(e)
+        return
+    raise AssertionError("主線人物的支線沒有被擋下")
+
+
+check("支線檔錯誤：主線人物不做支線", bonds_main_character)
 
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)
