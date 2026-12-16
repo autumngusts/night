@@ -978,8 +978,12 @@ def build(out_dir: Path) -> list[str]:
         (out_dir / dst).write_text(to_js(p.d, src), encoding="utf-8")
         defs[p.d["id"]] = p.d
         written.append(dst)
-    (out_dir / CALENDAR_JS).write_text(calendar_to_js(load_calendar(defs)), encoding="utf-8")
-    written.append(CALENDAR_JS)
+    from site_src import yakushi_world as yw   # 延後 import：yakushi_world 用到這個檔案的常數
+    world = yw.load_world(cast)
+    cal = load_calendar(defs)
+    (out_dir / CALENDAR_JS).write_text(calendar_to_js(cal), encoding="utf-8")
+    (out_dir / yw.WORLD_JS).write_text(yw.world_to_js(world), encoding="utf-8")
+    written += [CALENDAR_JS, yw.WORLD_JS]
     return written
 
 
@@ -1023,6 +1027,9 @@ def main(argv: list[str]) -> int:
                     defs[d["id"]] = d
                 load_calendar(defs)
                 print("日曆檢查通過")
+                from site_src import yakushi_world as yw
+                yw.load_world(cast)
+                print("地圖與人物檢查通過")
             print(f"劇本檢查通過（{len(files)} 份）")
         elif len(files) > 1:
             print(f"合計：{len(files)} 份，玩家看得到的中文字約 {total_chars:,}（全作目標 100,000）")

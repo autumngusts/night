@@ -1,0 +1,107 @@
+// 少女藥師的獨語：內廷地圖（M3b；擴張計畫 §4.2、§5.7）
+// 位置＝左 上 寬 高（地圖的百分比，地圖是 16:9）；點＝路徑中途經過的座標。
+// 加 ?ysedit=1 開遊戲，在地圖上拖曳會顯示座標。
+
+【區域 inner】內廷
+
+【地點 dorm】下女宿舍
+區域：inner
+位置：4 64 16 14
+低矮的長屋，十幾個下女擠一間，被褥永遠曬不乾。
+
+【地點 laundry】浣衣局
+區域：inner
+位置：24 78 16 14
+井邊總是蹲著一排人，搓衣聲和閒話一樣停不下來。
+
+【地點 kitchen】膳房
+區域：inner
+位置：46 76 14 14
+宮人吃的大鍋飯在這裡煮，灶火從天亮燒到天黑。
+
+【地點 spice】香料庫
+區域：inner
+位置：68 72 14 14
+各宮的香、蠟、胭脂都從這裡出庫，帳本比人還多。
+
+【地點 garden】御花園
+區域：inner
+位置：38 38 22 18
+假山、池塘、亭子。妃嬪散步的地方，下女只能遠遠繞過去。
+
+【地點 changle】長樂宮
+區域：inner
+位置：68 30 18 16
+梁昭儀的寢宮。門前的侍衛換得比別處勤。
+
+【地點 clinic】太醫署
+區域：inner
+位置：8 26 16 14
+藥櫃一路排到屋梁，整間屋子是苦的。
+
+【地點 gate】宮門
+區域：inner
+位置：82 4 16 14
+出宮要有腰牌。守衛認得每一張常進出的臉。
+
+【路徑 dorm_laundry】宿舍到浣衣局
+從：dorm
+到：laundry
+點：22 80
+
+【路徑 laundry_kitchen】浣衣局到膳房
+從：laundry
+到：kitchen
+點：43 86
+
+【路徑 kitchen_spice】膳房到香料庫
+從：kitchen
+到：spice
+點：64 84
+
+【路徑 dorm_garden】宿舍到御花園
+從：dorm
+到：garden
+點：24 60、34 52
+
+【路徑 garden_kitchen】御花園到膳房
+從：garden
+到：kitchen
+點：52 64
+
+【路徑 garden_changle】御花園到長樂宮
+從：garden
+到：changle
+點：64 44
+
+【路徑 garden_clinic】御花園到太醫署
+從：garden
+到：clinic
+點：30 40
+
+【路徑 changle_gate】長樂宮到宮門
+從：changle
+到：gate
+點：84 24
+
+【路徑 clinic_gate】太醫署到宮門
+從：clinic
+到：gate
+點：30 14、60 10
+
+【路徑 spice_changle】香料庫到長樂宮
+從：spice
+到：changle
+點：78 60
+
+【路人 w_eunuch】抱著卷軸的小宦官
+路線：dorm→garden、garden→changle、changle→garden
+
+【路人 w_maid】提著水桶的宮女
+路線：laundry→kitchen、kitchen→spice、spice→kitchen
+
+【路人 w_guard】巡邏的侍衛
+路線：gate→changle、changle→garden、garden→clinic、clinic→gate
+
+【路人 w_old】駝背的老宦官
+路線：clinic→garden、garden→kitchen、kitchen→garden

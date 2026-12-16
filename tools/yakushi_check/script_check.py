@@ -14,6 +14,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from site_src import yakushi_script as ys  # noqa: E402
+from site_src import yakushi_world as yw  # noqa: E402
 
 BASE = """// 測試用最小劇本
 【需求】
@@ -356,6 +357,116 @@ def real_calendar():
 
 
 check("yakushi_story/calendar.txt 通過", real_calendar)
+
+MAP_OK = """【區域 inner】內廷
+
+【地點 a】甲處
+區域：inner
+位置：0 0 10 10
+甲處的說明。
+
+【地點 b】乙處
+區域：inner
+位置：50 0 10 10
+
+【地點 c】丙處
+區域：inner
+位置：0 50 10 10
+開放：卷 2
+
+【路徑 ab】甲到乙
+從：a
+到：b
+點：30 5
+
+【路人 w1】小宦官
+路線：a→b、b→a
+"""
+
+NPC_OK = """【人物 xiaoman】小滿
+外觀：綁著兩條辮子的下女
+觀察：指尖有皂角味。
+觀察午：袖口沾了麵粉。
+
+【日程 xiaoman】
+早：a｜在井邊洗衣
+午：b→a｜提著籃子往甲處走
+夜：c｜已經睡了
+
+【日程 xiaoman 案 t1 日 1】
+早：b｜在乙處張望
+
+【接觸 xiaoman】初次
+小滿：你就是新來的？
+
+【接觸 xiaoman】其他
+小滿：又是你。
+"""
+
+
+def world_ok():
+    w = yw.parse_map(MAP_OK, "map.txt")
+    yw.parse_npcs(w, [("xiaoman.txt", NPC_OK)], ys.load_cast())
+    yw.finalize(w)
+    assert [p["id"] for p in w["places"]] == ["a", "b", "c"]
+    assert w["places"][0]["text"] == "甲處的說明。" and w["places"][2]["open"] == 2
+    assert w["paths"][0] == {"id": "ab", "name": "甲到乙", "from": "a", "to": "b", "points": [[30, 5]]}, w["paths"][0]
+    assert w["walkers"][0]["routes"][1] == {"from": "b", "to": "a", "path": "ab", "reverse": True}
+    p = w["people"]["xiaoman"]
+    assert p["observe"] == {"default": "指尖有皂角味。", "noon": "袖口沾了麵粉。"}, p["observe"]
+    assert p["schedule"]["base"]["noon"] == {"from": "b", "to": "a", "path": "ab", "reverse": True, "doing": "提著籃子往甲處走"}
+    assert p["schedule"]["overrides"] == [{"case": "t1", "day": 1, "slots": {"morning": {"place": "b", "doing": "在乙處張望"}}}]
+    assert p["contact"]["first"] == [{"who": "xiaoman", "text": "你就是新來的？"}]
+    assert "_b" not in str(w), "內部欄位不能輸出"
+    js = yw.world_to_js(w)
+    assert "registerWorld(DEF)" in js and "PriTestYakushiMap" in js
+
+
+check("世界檔：正確範例", world_ok)
+
+# (說明, 地圖檔, 人物檔, 錯誤訊息要包含的字)
+WORLD_BAD = [
+    ("地點的區域不存在", MAP_OK.replace("區域：inner\n位置：50", "區域：outer\n位置：50"), NPC_OK, "區域「outer」"),
+    ("位置超出地圖", MAP_OK.replace("位置：50 0 10 10", "位置：95 0 10 10"), NPC_OK, "超出地圖"),
+    ("路徑端點不存在", MAP_OK.replace("到：b", "到：z"), NPC_OK, "z 不是任何【地點】"),
+    ("路人路線沒有路徑", MAP_OK.replace("路線：a→b、b→a", "路線：a→c"), NPC_OK, "沒有【路徑】"),
+    ("不認得的段落", MAP_OK + "\n【商店 s】雜貨\n", NPC_OK, "不認得的段落"),
+    ("人物不在人物表", MAP_OK, NPC_OK.replace("【人物 xiaoman】小滿", "【人物 nobody】路人"), "yakushi_cast.js"),
+    ("人物沒寫外觀", MAP_OK, NPC_OK.replace("外觀：綁著兩條辮子的下女\n", ""), "外觀"),
+    ("日程的地點不存在", MAP_OK, NPC_OK.replace("早：a｜在井邊洗衣", "早：zz｜在井邊洗衣"), "zz"),
+    ("日程沒寫在做什麼", MAP_OK, NPC_OK.replace("早：a｜在井邊洗衣", "早：a"), "在做什麼"),
+    ("日程走動沒有路徑", MAP_OK, NPC_OK.replace("午：b→a｜", "午：a→c｜"), "沒有【路徑】"),
+    ("缺少初次接觸", MAP_OK, NPC_OK.replace("【接觸 xiaoman】初次\n小滿：你就是新來的？\n", ""), "初次"),
+    ("接觸標題寫錯", MAP_OK, NPC_OK.replace("【接觸 xiaoman】其他", "【接觸 xiaoman】平常"), "初次／其他"),
+    ("沒有日程", MAP_OK, NPC_OK.replace("【日程 xiaoman】\n早：a｜在井邊洗衣\n午：b→a｜提著籃子往甲處走\n夜：c｜已經睡了\n", ""), "沒有【日程"),
+    ("卯卯不放在地圖上", MAP_OK, NPC_OK.replace("xiaoman", "maomao").replace("小滿", "卯卯"), "主角"),
+]
+
+
+def world_bad(map_text, npc_text, needle):
+    def fn():
+        try:
+            w = yw.parse_map(map_text, "map.txt")
+            yw.parse_npcs(w, [("xiaoman.txt", npc_text)], ys.load_cast())
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+            assert ("map.txt:" in str(e)) or ("xiaoman.txt:" in str(e)), str(e)
+            return
+        raise AssertionError("沒有被擋下")
+    return fn
+
+
+for label, m_text, n_text, needle in WORLD_BAD:
+    check("世界檔錯誤：" + label, world_bad(m_text, n_text, needle))
+
+
+def real_world():
+    w = yw.load_world(ys.load_cast())
+    assert len(w["places"]) == 8, [p["id"] for p in w["places"]]
+    assert sorted(w["people"]) == ["handang", "liang", "qin", "xiaoman", "xuanshi", "zhou"], sorted(w["people"])
+
+
+check("yakushi_story/world、npc 通過", real_world)
 
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)
