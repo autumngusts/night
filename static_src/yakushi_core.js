@@ -52,7 +52,8 @@
     return null;
   }
 
-  function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {} }; }
+  function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
+      world: { met: {}, observed: {}, talked: {} } }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -73,6 +74,12 @@
     ["cases", "herbsSeen", "monologues", "castSeen"].forEach(function (k) {
       if (raw[k] && typeof raw[k] === "object" && !Array.isArray(raw[k])) s[k] = raw[k];
     });
+    if (raw.world && typeof raw.world === "object" && !Array.isArray(raw.world)) {   // M3b：地圖上的人物狀態
+      ["met", "observed", "talked"].forEach(function (k) {
+        var v = raw.world[k];
+        if (v && typeof v === "object" && !Array.isArray(v)) s.world[k] = v;
+      });
+    }
     // 新增案件後，舊存檔已通關前一案的，補解鎖下一案（finish() 只在結案當下解鎖）
     for (var i = 1; i < CASE_ORDER.length; i++) {
       var prev = s.cases[CASE_ORDER[i - 1]];
@@ -129,7 +136,7 @@
       board: { who: null, what: null, how: null, why: null, deep: null },
       solved: {}, qtries: {}, skits: {}, pressed: {},
       submits: 0, mispresent: 0, accuseFails: 0, accuseStep: 0, phase: "investigate", result: null,
-      world: world, spent: 0, synced: 0
+      world: world, spent: 0, synced: 0, followed: {}
     };
     (def.patients || []).forEach(function (p) { run.patients[p.id] = { level: 0, cured: false, lost: false }; });
     save.cases[caseId] = save.cases[caseId] || {};
@@ -479,7 +486,7 @@
       if (typeof st.level !== "number" || !(st.level >= 0)) st.level = 0;
       st.cured = st.cured === true; st.lost = st.lost === true;
     });
-    ["solved", "qtries", "skits", "pressed"].forEach(function (k) {   // M1 以前的存檔沒有這些欄位
+    ["solved", "qtries", "skits", "pressed", "followed"].forEach(function (k) {   // M1（followed 是 M3b） 以前的存檔沒有這些欄位
       if (!run[k] || typeof run[k] !== "object" || Array.isArray(run[k])) run[k] = {};
     });
     run.world = run.world === true;                                  // M3a 以前的存檔沒有這些欄位
@@ -496,7 +503,7 @@
     registerCalendar: registerCalendar, calendarEntry: calendarEntry, caseDays: caseDays, clockOf: clockOf, volumeAt: volumeAt,
     activeRun: activeRun, syncTime: syncTime, passTime: passTime, restSlot: restSlot, sleep: sleep,
     deadlineOf: deadlineOf, nextStory: nextStory,
-    registerCase: registerCase, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
+    registerCase: registerCase, addCard: addCard, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
     startCase: startCase, normalizeRun: normalizeRun, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
     toBoard: toBoard, backToInvestigate: backToInvestigate,
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,

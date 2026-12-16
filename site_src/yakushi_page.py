@@ -2,7 +2,8 @@
 
 架空中華後宮的推理冒險：調查 → 鑑定 → 試藥／調藥 → 推理板 → 指認。
 載入順序：yakushi_herbs.js（registry）→ yakushi_herbs_*.js（6 類藥材）→ yakushi_cast.js（人物）
-→ yakushi_core.js（規則）→ yakushi_case_*.js（案件，由劇本檔產生）→ yakushi.js（畫面、存檔）。
+→ yakushi_core.js（規則）→ yakushi_map.js（地圖規則）→ yakushi_case_*.js（案件，由劇本檔產生）
+→ yakushi_calendar.js（日曆）→ yakushi_world.js（地圖、人物）→ yakushi.js（畫面、存檔）。
 2026-11-24 依使用者需求新增；放在首頁「付款」分頁（page_shell(paid=True)）。
 """
 
@@ -22,6 +23,7 @@ YAKUSHI_SCRIPTS: tuple[str, ...] = (
     "yakushi_herbs_boudoir.js",
     "yakushi_cast.js",
     "yakushi_core.js",
+    "yakushi_map.js",
     "yakushi.js",
 )
 

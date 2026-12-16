@@ -551,7 +551,14 @@ test("M1 讀檔：舊存檔的 run 補上 solved／qtries／skits／pressed", fu
   var run = m1Run();
   delete run.solved; delete run.qtries; run.skits = []; run.pressed = null;
   Core.normalizeRun(MCASE, run);
-  ["solved", "qtries", "skits", "pressed"].forEach(function (k) { assert.deepStrictEqual(run[k], {}, k); });
+  ["solved", "qtries", "skits", "pressed", "followed"].forEach(function (k) { assert.deepStrictEqual(run[k], {}, k); });
+});
+
+test("M3b：存檔的 world 欄位補齊；壞資料丟掉", function () {
+  assert.deepStrictEqual(Core.newSave().world, { met: {}, observed: {}, talked: {} });
+  var s = Core.normalizeSave({ v: 2, world: { met: { xiaoman: true }, observed: [1], talked: "x" } });
+  assert.deepStrictEqual(s.world, { met: { xiaoman: true }, observed: {}, talked: {} });
+  assert.deepStrictEqual(Core.normalizeSave({ v: 2, world: [1] }).world, { met: {}, observed: {}, talked: {} });
 });
 
 console.log("\n" + passed + " passed");

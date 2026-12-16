@@ -1,0 +1,180 @@
+// 少女藥師的獨語（yakushi）：地圖與人物走動的規則（M3b，擴張計畫 §4.2.1）。不碰 DOM、不讀寫 localStorage。
+// 世界資料由 yakushi_world.js（建置時從 site_src/yakushi_story/world、npc 產生）用 registerWorld() 登記。
+// 位置只由「時間＋日程」決定（同一時刻每次算都一樣）；畫面只負責補間動畫。
+(function () {
+  "use strict";
+  var root = typeof window !== "undefined" ? window : globalThis;
+  function C() { return root.PriTestYakushiCore; }
+  function own(o, k) { return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k); }
+
+  var EMPTY = { areas: [], places: [], paths: [], walkers: [], people: {} };
+  var world = EMPTY;
+  function registerWorld(w) {
+    world = w && Array.isArray(w.places) && Array.isArray(w.paths) && Array.isArray(w.walkers) && w.people && typeof w.people === "object" ? w : EMPTY;
+  }
+  function getWorld() { return world; }
+  function find(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+  function place(id) { return find(world.places, id); }
+  function path(id) { return find(world.paths, id); }
+  function person(id) { return own(world.people, id) ? world.people[id] : null; }
+
+  function volumeOf(day) { var v = C().volumeAt(day); return v ? v.id : 1; }
+  function placeOpen(pl, day) { return !!pl && (pl.open || 1) <= volumeOf(day); }
+  function openPlaces(time) {
+    var day = C().clockOf(time).day;
+    return world.places.filter(function (p) { return placeOpen(p, day); });
+  }
+
+  // ---- 日程與位置 ----
+  function overrideDay(ov) {
+    if (!ov["case"]) return ov.day;
+    var e = C().calendarEntry(ov["case"]);
+    return e ? e.day + ov.day - 1 : -1;
+  }
+  function scheduleAt(id, time) {
+    var p = person(id); if (!p) return null;
+    var c = C().clockOf(time), ovs = p.schedule.overrides || [];
+    for (var i = 0; i < ovs.length; i++) if (overrideDay(ovs[i]) === c.day && own(ovs[i].slots, c.slot)) return ovs[i].slots[c.slot];
+    return own(p.schedule.base, c.slot) ? p.schedule.base[c.slot] : null;
+  }
+  function center(pl) { return [pl.pos[0] + pl.pos[2] / 2, pl.pos[1] + pl.pos[3] / 2]; }
+  function routePoints(r) {
+    var pa = path(r.path), mid = pa ? pa.points.slice() : [];
+    if (r.reverse) mid.reverse();
+    return [center(place(r.from))].concat(mid, [center(place(r.to))]);
+  }
+  function along(pts, f) {
+    var segs = [], total = 0, i;
+    for (i = 1; i < pts.length; i++) {
+      var d = Math.sqrt(Math.pow(pts[i][0] - pts[i - 1][0], 2) + Math.pow(pts[i][1] - pts[i - 1][1], 2));
+      segs.push(d); total += d;
+    }
+    if (!total) return pts[0].slice();
+    var left = f * total;
+    for (i = 0; i < segs.length; i++) {
+      if (left <= segs[i] || i === segs.length - 1) {
+        var t = segs[i] ? Math.min(1, left / segs[i]) : 0;
+        return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+      }
+      left -= segs[i];
+    }
+    return pts[pts.length - 1].slice();
+  }
+  // 走動中的人：一個時段 3 時辰，依時辰走到 1/6、3/6、5/6 的位置
+  function walkFrac(time) { var h = C().clockOf(time).hour % C().HOURS_PER_SLOT; return (h + 0.5) / C().HOURS_PER_SLOT; }
+  function round(v) { return Math.round(v * 100) / 100; }
+  function positionAt(id, time) {
+    var e = scheduleAt(id, time); if (!e) return null;
+    var day = C().clockOf(time).day;
+    if (e.place) {
+      var pl = place(e.place);
+      if (!placeOpen(pl, day)) return null;
+      var c = center(pl);
+      return { x: round(c[0]), y: round(c[1]), place: e.place, walking: false, doing: e.doing };
+    }
+    if (!placeOpen(place(e.from), day) || !placeOpen(place(e.to), day)) return null;
+    var xy = along(routePoints(e), walkFrac(time));
+    return { x: round(xy[0]), y: round(xy[1]), place: null, from: e.from, to: e.to, walking: true, doing: e.doing };
+  }
+  function peopleAt(time) {
+    var out = [];
+    Object.keys(world.people).forEach(function (id) {
+      var p = positionAt(id, time);
+      if (p) { p.id = id; out.push(p); }
+    });
+    return out;
+  }
+  function slotIndex(time) { return Math.floor(Math.max(0, Math.floor(Number(time)) || 0) / C().HOURS_PER_SLOT); }
+  // 路人：每個時段換一條路線（依序輪流），不能點
+  function walkersAt(time) {
+    var day = C().clockOf(time).day, n = slotIndex(time), out = [];
+    world.walkers.forEach(function (w, i) {
+      if (!w.routes.length) return;
+      var r = w.routes[(n + i) % w.routes.length];
+      if (!placeOpen(place(r.from), day) || !placeOpen(place(r.to), day)) return;
+      var xy = along(routePoints(r), walkFrac(time));
+      out.push({ id: w.id, x: round(xy[0]), y: round(xy[1]), looks: w.looks });
+    });
+    return out;
+  }
+
+  // ---- 人物狀態（save.world）----
+  function ws(save) {
+    if (!save.world || typeof save.world !== "object") save.world = { met: {}, observed: {}, talked: {} };
+    ["met", "observed", "talked"].forEach(function (k) { if (!save.world[k] || typeof save.world[k] !== "object") save.world[k] = {}; });
+    return save.world;
+  }
+  function known(save, id) {
+    var w = ws(save);
+    return (own(w.met, id) && w.met[id] === true) || (own(save.castSeen, id) && save.castSeen[id] === true);
+  }
+  function observed(save, id) { var w = ws(save); return own(w.observed, id) && w.observed[id] === slotIndex(save.time); }
+  function talkedToday(save, id) { var w = ws(save); return own(w.talked, id) && w.talked[id] === C().clockOf(save.time).day; }
+
+  // ---- 行動 ----
+  function observe(save, id) {
+    var p = person(id);
+    if (!p || !positionAt(id, save.time)) return { error: "absent" };
+    if (observed(save, id)) return { error: "done" };
+    ws(save).observed[id] = slotIndex(save.time);
+    var slot = C().clockOf(save.time).slot;
+    return { ok: true, text: (own(p.observe, slot) && p.observe[slot]) || p.observe["default"] || "" };
+  }
+  function contact(save, id) {
+    var p = person(id);
+    if (!p || !positionAt(id, save.time)) return { error: "absent" };
+    var w = ws(save), c = C().clockOf(save.time), first = !(own(w.met, id) && w.met[id] === true);
+    var r = C().passTime(save, C().HOURS_PER_SLOT);
+    if (r.error) return r;
+    w.met[id] = true; save.castSeen[id] = true; w.talked[id] = c.day;
+    var lines = (first && p.contact.first) || (own(p.contact, c.slot) && p.contact[c.slot]) || p.contact["default"] || [];
+    return { ok: true, first: first, lines: lines };
+  }
+  function followable(save, id) {
+    var run = C().activeRun(save);
+    if (!run || run.phase !== "investigate" || !positionAt(id, save.time)) return null;
+    var def = C().getCase(run.caseId), e = C().calendarEntry(run.caseId), c = C().clockOf(save.time);
+    var caseDay = e ? c.day - e.day + 1 : 0, list = (def && def.follows) || [];
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (f.npc !== id || (run.followed && run.followed[f.id] === true)) continue;
+      if (f.day && f.day !== caseDay) continue;
+      if (f.slots && f.slots.length && f.slots.indexOf(c.slot) < 0) continue;
+      if (!(f.requires || []).every(function (x) { return run.cards.indexOf(x) >= 0; })) continue;
+      return f;
+    }
+    return null;
+  }
+  function follow(save, id) {
+    var f = followable(save, id);
+    if (!f) return { error: "none" };
+    var run = C().activeRun(save);
+    if (!run.followed || typeof run.followed !== "object") run.followed = {};
+    run.followed[f.id] = true;
+    f.gives.forEach(function (x) { C().addCard(run, x); });
+    C().passTime(save, C().HOURS_PER_SLOT);
+    return { ok: true, lines: f.lines, gives: f.gives.slice() };
+  }
+
+  // 地圖上的「！」：進行中的案件，或劇情日已到、還沒開始的案件
+  function storyMark(save) {
+    var run = C().activeRun(save), e;
+    if (run) {
+      e = C().calendarEntry(run.caseId);
+      return e && e.place ? { caseId: run.caseId, place: e.place, active: true } : null;
+    }
+    var n = C().nextStory(save);
+    if (!n || !n.due || save.unlocked.indexOf(n.caseId) < 0) return null;
+    e = C().calendarEntry(n.caseId);
+    return e && e.place ? { caseId: n.caseId, place: e.place, active: false } : null;
+  }
+
+  var api = {
+    registerWorld: registerWorld, getWorld: getWorld, place: place, person: person, openPlaces: openPlaces,
+    scheduleAt: scheduleAt, positionAt: positionAt, peopleAt: peopleAt, walkersAt: walkersAt,
+    known: known, observed: observed, talkedToday: talkedToday,
+    observe: observe, contact: contact, followable: followable, follow: follow, storyMark: storyMark
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  root.PriTestYakushiMap = api;
+})();

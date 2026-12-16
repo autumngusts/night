@@ -60,6 +60,28 @@ test("日曆模式：午後才開始、開始後重新調查，時辰仍≥劇�
   });
 });
 
+// M3b：地圖與人物（require 時就會 registerWorld）
+var MapRules = require(path.join(SRC, "yakushi_map.js"));
+global.PriTestYakushiMap = MapRules;
+MapRules.registerWorld(require(path.join(CASES, "yakushi_world.js")));
+test("地圖：每一案的劇情日，地圖上那個地點有「！」", function () {
+  var s = Core.newSave();
+  Core.CASE_ORDER.forEach(function (id) {
+    var e = Core.calendarEntry(id);
+    s.unlocked = Core.CASE_ORDER.slice(); s.active = null;
+    s.time = (e.day - 1) * Core.HOURS_PER_DAY;
+    assert.ok(MapRules.place(e.place), id + " 的地點不在地圖上");
+    assert.deepStrictEqual(MapRules.storyMark(s), { caseId: id, place: e.place, active: false }, id);
+    s.cases[id] = { cleared: true };
+  });
+});
+test("地圖：每個時段至少有一位人物在地圖上，路人不超過 8 位", function () {
+  for (var t = 0; t < 12; t += 3) {
+    assert.ok(MapRules.peopleAt(t).length >= 1, "時辰 " + t + " 地圖上沒有人");
+    assert.ok(MapRules.walkersAt(t).length <= 8);
+  }
+});
+
 test("已登記案件數 ≥ " + REQUIRED, function () { assert.ok(defs.length >= REQUIRED, "只有 " + defs.length + " 案"); });
 
 test("人物：12 人，案件 cast 都存在", function () {

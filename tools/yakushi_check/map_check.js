@@ -1,0 +1,143 @@
+// 少女藥師的獨語（yakushi）地圖規則檢查（M3b）。執行：node tools/yakushi_check/map_check.js
+"use strict";
+var path = require("path"), assert = require("assert");
+var SRC = path.join(__dirname, "..", "..", "static_src");
+global.PriTestYakushiHerbs = require(path.join(SRC, "yakushi_herbs.js"));
+var Core = require(path.join(SRC, "yakushi_core.js"));
+global.PriTestYakushiCore = Core;
+var Map = require(path.join(SRC, "yakushi_map.js"));
+var passed = 0;
+function test(name, fn) { fn(); passed++; console.log("ok - " + name); }
+function near(a, b, msg) { assert.ok(Math.abs(a - b) < 0.05, msg + "：" + a + " ≠ " + b); }
+
+var TCASE = {
+  id: "case0", title: "測試", hours: 8, startPlace: "p1", cast: [], startCards: [],
+  places: [{ id: "p1", name: "某處", spots: [] }],
+  cards: { ev_x: { kind: "evidence", name: "X", text: "" }, ev_need: { kind: "evidence", name: "N", text: "" } },
+  follows: [
+    { id: "f1", title: "跟", npc: "xiaoman", day: 1, slots: ["morning"], requires: [], gives: ["ev_x"], lines: [{ who: null, text: "跟上去了。" }] },
+    { id: "f2", title: "跟２", npc: "xiaoman", day: null, slots: [], requires: ["ev_need"], gives: ["ev_x"], lines: [{ who: null, text: "又跟。" }] }
+  ]
+};
+Core.registerCase(TCASE);
+Core.registerCase(Object.assign({}, TCASE, { id: "case1", follows: [] }));
+Core.registerCalendar({
+  volumes: [{ id: 1, title: "一", season: "" }, { id: 2, title: "二", season: "" }],
+  entries: [{ caseId: "case0", volume: 1, day: 2, days: 2, place: "a" }, { caseId: "case1", volume: 2, day: 5, days: 3, place: "b" }]
+});
+Map.registerWorld({
+  areas: [{ id: "inner", name: "內廷", bg: null }],
+  places: [
+    { id: "a", name: "甲", area: "inner", pos: [0, 0, 10, 10], bg: null, open: 1, text: "" },
+    { id: "b", name: "乙", area: "inner", pos: [50, 0, 10, 10], bg: null, open: 1, text: "" },
+    { id: "c", name: "丙", area: "inner", pos: [0, 50, 10, 10], bg: null, open: 2, text: "" }
+  ],
+  paths: [{ id: "ab", name: "", from: "a", to: "b", points: [[30, 5]] }],
+  walkers: [{ id: "w1", looks: "宦官", routes: [{ from: "a", to: "b", path: "ab", reverse: false }] }],
+  people: {
+    xiaoman: {
+      id: "xiaoman", looks: "辮子", observe: { "default": "皂角味", noon: "麵粉" },
+      contact: { first: [{ who: "xiaoman", text: "初次" }], "default": [{ who: "xiaoman", text: "平常" }], night: [{ who: null, text: "睡了" }] },
+      schedule: {
+        base: { morning: { place: "a", doing: "洗衣" }, noon: { from: "b", to: "a", path: "ab", reverse: true, doing: "走" }, night: { place: "c", doing: "睡" } },
+        overrides: [{ "case": "case0", day: 1, slots: { morning: { place: "b", doing: "案件中" } } }]
+      }
+    }
+  }
+});
+
+test("scheduleAt：平常的日程與案件日的覆寫", function () {
+  assert.strictEqual(Map.scheduleAt("xiaoman", 0).place, "a");            // 第 1 日早
+  assert.strictEqual(Map.scheduleAt("xiaoman", 12).place, "b");           // 第 2 日早＝case0 第 1 天 → 覆寫
+  assert.strictEqual(Map.scheduleAt("xiaoman", 15).from, "b");            // 第 2 日午：覆寫沒寫午 → 平常的日程
+  assert.strictEqual(Map.scheduleAt("xiaoman", 6), null);                 // 暮沒有日程
+  assert.strictEqual(Map.scheduleAt("nobody", 0), null);
+});
+test("positionAt：停留在地點中心；走動照時辰沿路徑前進", function () {
+  var p = Map.positionAt("xiaoman", 0);
+  assert.strictEqual(p.walking, false); near(p.x, 5, "x"); near(p.y, 5, "y"); assert.strictEqual(p.place, "a");
+  // 午 hour 3 → 1/6；路線 b 中心(55,5) → (30,5) → a 中心(5,5)，全長 50
+  var w = Map.positionAt("xiaoman", 3);
+  assert.strictEqual(w.walking, true); assert.strictEqual(w.place, null); near(w.x, 55 - 50 / 6, "x"); near(w.y, 5, "y");
+  near(Map.positionAt("xiaoman", 5).x, 55 - 50 * 5 / 6, "hour 5 → 5/6");
+});
+test("地點開放：卷 2 的地點在卷 1 不出現，人也不在", function () {
+  assert.deepStrictEqual(Map.openPlaces(0).map(function (p) { return p.id; }), ["a", "b"]);
+  assert.strictEqual(Map.positionAt("xiaoman", 9), null, "第 1 日夜在丙處，丙處還沒開放");
+  assert.strictEqual(Map.positionAt("xiaoman", 4 * 12 + 9).place, "c", "第 5 日（卷 2）夜");
+});
+test("peopleAt／walkersAt", function () {
+  assert.deepStrictEqual(Map.peopleAt(0).map(function (p) { return p.id; }), ["xiaoman"]);
+  assert.strictEqual(Map.peopleAt(6).length, 0);
+  var w = Map.walkersAt(0);
+  assert.strictEqual(w.length, 1); assert.strictEqual(w[0].id, "w1");
+});
+test("observe：不耗時間、每人每時段一次、依時段換內容", function () {
+  var s = Core.newSave();
+  assert.deepStrictEqual(Map.observe(s, "xiaoman"), { ok: true, text: "皂角味" });
+  assert.strictEqual(s.time, 0);
+  assert.deepStrictEqual(Map.observe(s, "xiaoman"), { error: "done" });
+  assert.strictEqual(Map.observed(s, "xiaoman"), true);
+  s.time = 3;
+  assert.deepStrictEqual(Map.observe(s, "xiaoman"), { ok: true, text: "麵粉" });
+  s.time = 6;
+  assert.deepStrictEqual(Map.observe(s, "xiaoman"), { error: "absent" });
+});
+test("contact：耗 1 時段；第一次播初次、之後依時段或其他；認識後顯示名字", function () {
+  var s = Core.newSave();
+  assert.strictEqual(Map.known(s, "xiaoman"), false);
+  var r = Map.contact(s, "xiaoman");
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.first, true); assert.strictEqual(r.lines[0].text, "初次");
+  assert.strictEqual(s.time, 3); assert.strictEqual(Map.known(s, "xiaoman"), true); assert.strictEqual(s.castSeen.xiaoman, true);
+  assert.strictEqual(Map.talkedToday(s, "xiaoman"), true);
+  r = Map.contact(s, "xiaoman");
+  assert.strictEqual(r.first, false); assert.strictEqual(r.lines[0].text, "平常");
+  s.time = 4 * 12 + 9;
+  assert.strictEqual(Map.contact(s, "xiaoman").lines[0].text, "睡了");
+  assert.strictEqual(s.world.talked.xiaoman, 5, "記的是接觸當下那一天");
+  assert.strictEqual(Map.talkedToday(s, "xiaoman"), false, "夜裡接觸完已經是隔天早上，不算「今天」談過");
+  s.time = 6;
+  assert.deepStrictEqual(Map.contact(s, "xiaoman"), { error: "absent" });
+});
+test("known：在案件裡見過（castSeen）也算認識", function () {
+  var s = Core.newSave(); s.castSeen.xiaoman = true;
+  assert.strictEqual(Map.known(s, "xiaoman"), true);
+});
+test("contact：進行中的案件一起扣時辰；推理中不能接觸", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });   // 第 2 日早上，hours 24
+  assert.ok(Map.contact(s, "xiaoman").ok);
+  assert.strictEqual(run.hours, 21); assert.strictEqual(s.time, 15);
+  run.phase = "board";
+  assert.deepStrictEqual(Map.contact(s, "xiaoman"), { error: "busy" });
+});
+test("followable／follow：案件第 1 天早上、對象在地圖上；拿到卡、耗 1 時段、只能一次", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });
+  assert.strictEqual(Map.followable(s, "xiaoman").id, "f1");
+  var r = Map.follow(s, "xiaoman");
+  assert.strictEqual(r.ok, true); assert.deepStrictEqual(r.gives, ["ev_x"]); assert.strictEqual(r.lines[0].text, "跟上去了。");
+  assert.ok(run.cards.indexOf("ev_x") >= 0); assert.strictEqual(run.followed.f1, true);
+  assert.strictEqual(run.hours, 21); assert.strictEqual(s.time, 15);
+  assert.strictEqual(Map.followable(s, "xiaoman"), null, "f1 用過了；f2 需要 ev_need");
+  run.cards.push("ev_need");
+  assert.strictEqual(Map.followable(s, "xiaoman").id, "f2");
+  assert.deepStrictEqual(Map.follow(Core.newSave(), "xiaoman"), { error: "none" }, "沒有案件就不能跟");
+});
+test("followable：時段不對、人不在、推理中都不行", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });
+  s.time = 15;                                  // 午：f1 只在早
+  assert.strictEqual(Map.followable(s, "xiaoman"), null);
+  s.time = 18;                                  // 暮：人不在
+  assert.strictEqual(Map.followable(s, "xiaoman"), null);
+  s.time = 12; run.phase = "board";
+  assert.strictEqual(Map.followable(s, "xiaoman"), null);
+});
+test("storyMark：劇情日到了才出現；開始後標成進行中", function () {
+  var s = Core.newSave();
+  assert.strictEqual(Map.storyMark(s), null, "第 1 日：case0 的劇情日是第 2 日");
+  s.time = 12;
+  assert.deepStrictEqual(Map.storyMark(s), { caseId: "case0", place: "a", active: false });
+  Core.startCase(s, "case0", { world: true });
+  assert.deepStrictEqual(Map.storyMark(s), { caseId: "case0", place: "a", active: true });
+});
+
+console.log("\n" + passed + " passed");
