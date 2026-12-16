@@ -21,6 +21,31 @@ var defs = [];
 });
 var REQUIRED = Number(process.env.YS_CASES || 1);   // Task 8：1；Task 9：4
 
+// M3a：日曆（require 時就會 registerCalendar；這裡再登記一次讓意圖清楚）
+var CAL = require(path.join(CASES, "yakushi_calendar.js"));
+Core.registerCalendar(CAL);
+test("日曆：每一案都有劇情日，期限夠用，依案件順序遞增", function () {
+  var prevEnd = 0;
+  Core.CASE_ORDER.forEach(function (id) {
+    var e = Core.calendarEntry(id), d = Core.getCase(id);
+    assert.ok(e, id + " 沒有劇情日");
+    assert.ok(e.days * Core.HOURS_PER_DAY >= d.hours, id + " 期限不夠");
+    assert.ok(e.day >= prevEnd, id + " 的劇情日和上一案重疊");
+    prevEnd = e.day + e.days;
+  });
+});
+test("日曆模式：每一案從劇情日早上開始，時辰≥劇本時辰", function () {
+  var s = Core.newSave();
+  s.unlocked = Core.CASE_ORDER.slice();
+  Core.CASE_ORDER.forEach(function (id) {
+    s.active = null;
+    var run = Core.startCase(s, id, { world: true });
+    assert.ok(!run.error, id + " " + run.error);
+    assert.strictEqual(s.time, (Core.calendarEntry(id).day - 1) * Core.HOURS_PER_DAY, id + " 沒有從劇情日早上開始");
+    assert.ok(run.hours >= Core.getCase(id).hours, id + " 時辰比劇本少");
+  });
+});
+
 test("已登記案件數 ≥ " + REQUIRED, function () { assert.ok(defs.length >= REQUIRED, "只有 " + defs.length + " 案"); });
 
 test("人物：12 人，案件 cast 都存在", function () {

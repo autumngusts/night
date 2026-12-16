@@ -46,11 +46,17 @@ var TCASE = {
 };
 Core.registerCase(TCASE);
 Core.registerCase(Object.assign({}, TCASE, { id: "case1" }));   // 只為了測「已登記但未解鎖」→ locked
+// 測試用日曆（M3a）：TCASE 的時辰是 8
+var TCAL = {
+  volumes: [{ id: 1, title: "入宮", season: "春" }],
+  entries: [{ caseId: "case0", volume: 1, day: 2, days: 2 }, { caseId: "case1", volume: 1, day: 5, days: 3 }]
+};
+Core.registerCalendar(TCAL);
 
 test("newSave：只解鎖序章", function () {
   var s = Core.newSave();
   assert.deepStrictEqual(s.unlocked, ["case0"]);
-  assert.strictEqual(s.v, 1);
+  assert.strictEqual(s.v, 2);   // M3a 起存檔 v2
 });
 test("normalizeSave：壞資料重建、缺欄位補齊", function () {
   assert.deepStrictEqual(Core.normalizeSave(null), Core.newSave());
@@ -68,6 +74,102 @@ test("normalizeSave：舊存檔已通關前一案就補解鎖下一案", functio
   assert.deepStrictEqual(u.unlocked, ["case0", "case1"]);   // 已解鎖的不重複加入
   var w = Core.normalizeSave({ unlocked: ["case0"], cases: { case0: null, case1: "x", case2: [1], case3: { cleared: "true" } } });
   assert.deepStrictEqual(w.unlocked, ["case0"]);             // 壞資料不拋例外、不解鎖
+});
+test("clockOf：一日 12 時辰、早午暮夜各 3", function () {
+  assert.deepStrictEqual(Core.clockOf(0), { day: 1, slot: "morning", hour: 0 });
+  assert.deepStrictEqual(Core.clockOf(5), { day: 1, slot: "noon", hour: 5 });
+  assert.deepStrictEqual(Core.clockOf(11), { day: 1, slot: "night", hour: 11 });
+  assert.deepStrictEqual(Core.clockOf(12), { day: 2, slot: "morning", hour: 0 });
+  assert.deepStrictEqual(Core.clockOf(-3), { day: 1, slot: "morning", hour: 0 });
+});
+test("日曆：期限、卷", function () {
+  assert.strictEqual(Core.caseDays("case0"), 2);
+  assert.strictEqual(Core.calendarEntry("case1").day, 5);
+  assert.strictEqual(Core.calendarEntry("nope"), null);
+  assert.strictEqual(Core.volumeAt(1).title, "入宮");
+});
+test("startCase（日曆模式）：跳到劇情日早上，期限＝劇情日起算的天數", function () {
+  var s = Core.newSave();
+  var run = Core.startCase(s, "case0", { world: true });
+  assert.strictEqual(s.time, 12);                 // 第 2 日早上
+  assert.strictEqual(run.world, true);
+  assert.strictEqual(run.hours, 24);              // 2 天
+  assert.strictEqual(s.active, "case0");
+  assert.deepStrictEqual(Core.deadlineOf(s), { day: 3, slot: "night", hour: 11 });
+});
+test("startCase（日曆模式）：別的案件進行中就不能開始；重新調查會先記上已用的時辰", function () {
+  var s = Core.newSave();
+  s.unlocked = ["case0", "case1"];
+  var run = Core.startCase(s, "case0", { world: true });
+  assert.deepStrictEqual(Core.startCase(s, "case1", { world: true }), { error: "busy" });
+  Core.visit(run, "s_sick");
+  var again = Core.startCase(s, "case0", { world: true });
+  assert.strictEqual(s.time, 13);
+  assert.strictEqual(again.hours, 23, "期限從今天早上重新算");
+});
+test("syncTime：案件內用掉的時辰記到日曆上", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });
+  Core.visit(run, "s_sick");                      // 1 時辰
+  assert.strictEqual(s.time, 12, "規則函式不直接動 save");
+  assert.strictEqual(Core.syncTime(s), 1);
+  assert.strictEqual(s.time, 13);
+  assert.strictEqual(Core.syncTime(s), 0, "重複同步不重算");
+});
+test("passTime：休息會一起扣案件時辰；期限到了強制進推理板，時間照走", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });
+  var r = Core.restSlot(s);
+  assert.ok(r.ok); assert.strictEqual(s.time, 15); assert.strictEqual(run.hours, 21);
+  Core.sleep(s);                                   // 睡到第 3 日早上
+  assert.strictEqual(s.time, 24); assert.strictEqual(run.hours, 12);
+  Core.sleep(s);                                   // 第 4 日早上：期限已過
+  assert.strictEqual(s.time, 36); assert.strictEqual(run.hours, 0); assert.strictEqual(run.phase, "board");
+  assert.deepStrictEqual(Core.passTime(s, 3), { error: "busy" }, "推理中不能休息");
+});
+test("回顧（非日曆模式）：照舊用劇本時辰、不動日曆", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0");
+  assert.strictEqual(run.world, false); assert.strictEqual(run.hours, 8); assert.strictEqual(s.active, null);
+  Core.visit(run, "s_sick"); Core.syncTime(s);
+  assert.strictEqual(s.time, 0);
+});
+test("passTime：沒有案件時只推時間", function () {
+  var s = Core.newSave();
+  assert.ok(Core.sleep(s).ok); assert.strictEqual(s.time, 12);
+  assert.ok(Core.restSlot(s).ok); assert.strictEqual(s.time, 15);
+});
+test("nextStory：下一件還沒通關的劇情日", function () {
+  var s = Core.newSave();
+  assert.deepStrictEqual(Core.nextStory(s), { caseId: "case0", day: 2, due: false });
+  s.time = 12;
+  assert.strictEqual(Core.nextStory(s).due, true);
+  s.cases.case0 = { cleared: true };
+  assert.deepStrictEqual(Core.nextStory(s), { caseId: "case1", day: 5, due: false });
+});
+test("normalizeSave：v1 存檔升級成 v2", function () {
+  var s = Core.normalizeSave({ v: 1, unlocked: ["case0", "case1"], cases: { case0: { cleared: true, best: "A" } }, herbsSeen: { banxia: true } });
+  assert.strictEqual(s.v, 2);
+  assert.strictEqual(s.time, 48, "放到下一件（case1）劇情日的早上");
+  assert.strictEqual(s.active, null);
+  assert.strictEqual(s.cases.case0.best, "A"); assert.strictEqual(s.herbsSeen.banxia, true);
+  var run = { caseId: "case0", hours: 5, phase: "investigate", cards: [] };
+  var t = Core.normalizeSave({ v: 1, unlocked: ["case0"], cases: { case0: { run: run } } });
+  assert.strictEqual(t.active, "case0", "進行中的案件接成日曆上的案件");
+  assert.strictEqual(t.time, 12);
+  assert.strictEqual(t.cases.case0.run.world, true); assert.strictEqual(t.cases.case0.run.hours, 5);
+});
+test("normalizeSave：v2 的壞欄位", function () {
+  var s = Core.normalizeSave({ v: 2, time: -5, active: "case0", cases: {} });
+  assert.strictEqual(s.time, 0); assert.strictEqual(s.active, null, "active 指向沒有 run 的案件 → 清掉");
+  var t = Core.normalizeSave({ v: 2, time: "x", active: 3 });
+  assert.strictEqual(t.time, 0); assert.strictEqual(t.active, null);
+  var u = Core.normalizeSave({ v: 2, time: 30, active: "__proto__", cases: {} });
+  assert.strictEqual(u.time, 30); assert.strictEqual(u.active, null);
+});
+test("finish：日曆上的案件結案後清掉 active，時間保留", function () {
+  var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });
+  Core.visit(run, "s_sick");
+  run.phase = "done";
+  Core.finish(s, run);
+  assert.strictEqual(s.active, null); assert.strictEqual(s.time, 13);
 });
 test("startCase：鎖住的案件不能開始", function () {
   var s = Core.newSave();

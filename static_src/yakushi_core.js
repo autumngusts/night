@@ -13,6 +13,12 @@
   var CASE_ORDER = ["case0", "case1", "case2", "case3", "case4", "case5"];
   var SLOTS = ["who", "what", "how", "why"];
 
+  // ---- 日與時段（擴張計畫 M3a，2026-12-16 定案：一日 12 時辰，早午暮夜各 3）----
+  var HOURS_PER_DAY = 12;
+  var HOURS_PER_SLOT = 3;
+  var SLOT_KEYS = ["morning", "noon", "dusk", "night"];
+  var CASE_SLACK_DAYS = 1;    // 暫定：日曆沒寫「期限」時，比需要的時辰多給幾天（與 yakushi_script.py 一致）
+
   // 用沒有原型的物件，"__proto__"、"toString" 之類的鍵永遠查不到東西
   var cases = Object.create(null);
   function own(o, k) { return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k); }
@@ -20,7 +26,46 @@
   function getCase(id) { return (typeof id === "string" && cases[id]) || null; }
   function cardDef(def, id) { return def && own(def.cards, id) ? def.cards[id] : null; }
 
-  function newSave() { return { v: 1, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {} }; }
+  // ---- 日曆（yakushi_calendar.js 用 registerCalendar 登記）----
+  var calendar = { volumes: [], entries: [] };
+  function registerCalendar(cal) {
+    calendar = cal && Array.isArray(cal.entries) && Array.isArray(cal.volumes) ? cal : { volumes: [], entries: [] };
+  }
+  function calendarEntry(caseId) {
+    for (var i = 0; i < calendar.entries.length; i++) if (calendar.entries[i].caseId === caseId) return calendar.entries[i];
+    return null;
+  }
+  function caseDays(caseId) {
+    var e = calendarEntry(caseId), def = getCase(caseId);
+    if (e && e.days > 0) return e.days;
+    return Math.max(1, Math.ceil(((def && def.hours) || HOURS_PER_DAY) / HOURS_PER_DAY)) + CASE_SLACK_DAYS;
+  }
+  function storyStart(e) { return (e.day - 1) * HOURS_PER_DAY; }
+  function clockOf(time) {
+    var t = Math.max(0, Math.floor(Number(time)) || 0), h = t % HOURS_PER_DAY;
+    return { day: Math.floor(t / HOURS_PER_DAY) + 1, slot: SLOT_KEYS[Math.floor(h / HOURS_PER_SLOT)], hour: h };
+  }
+  function volumeAt(day) {
+    var v = calendar.entries.length ? calendar.entries[0].volume : null;
+    calendar.entries.forEach(function (e) { if (e.day <= day) v = e.volume; });
+    for (var i = 0; i < calendar.volumes.length; i++) if (calendar.volumes[i].id === v) return calendar.volumes[i];
+    return null;
+  }
+
+  function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {} }; }
+  // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
+  function migrateV1(s) {
+    for (var i = 0; i < calendar.entries.length; i++) {
+      var e = calendar.entries[i], c = own(s.cases, e.caseId) ? s.cases[e.caseId] : null;
+      if (c && typeof c === "object" && c.cleared === true) { s.time = storyStart(e) + caseDays(e.caseId) * HOURS_PER_DAY; continue; }
+      s.time = Math.max(s.time, storyStart(e));
+      var run = c && typeof c === "object" ? c.run : null;
+      if (run && typeof run === "object" && !Array.isArray(run) && run.phase !== "done") {
+        run.world = true; run.spent = 0; run.synced = 0; s.active = e.caseId;
+      }
+      return;
+    }
+  }
   function normalizeSave(raw) {
     var s = newSave();
     if (!raw || typeof raw !== "object") return s;
@@ -33,13 +78,21 @@
       var prev = s.cases[CASE_ORDER[i - 1]];
       if (prev && typeof prev === "object" && prev.cleared === true && s.unlocked.indexOf(CASE_ORDER[i]) < 0) s.unlocked.push(CASE_ORDER[i]);
     }
+    if (raw.v !== 2) { migrateV1(s); return s; }
+    if (typeof raw.time === "number" && raw.time >= 0 && isFinite(raw.time)) s.time = Math.floor(raw.time);
+    if (typeof raw.active === "string" && own(s.cases, raw.active)) {
+      var c = s.cases[raw.active];
+      if (c && typeof c === "object" && c.run && typeof c.run === "object" && c.run.world === true) s.active = raw.active;
+    }
     return s;
   }
 
   function has(run, cardId) { return run.cards.indexOf(cardId) >= 0; }
   function addCard(run, id) { if (!has(run, id)) run.cards.push(id); }
   function spend(run, n) {
-    run.hours = Math.max(0, run.hours - n);
+    var used = Math.min(run.hours, Math.max(0, n));
+    run.hours -= used;
+    run.spent = (run.spent || 0) + used;
     if (run.hours === 0 && run.phase === "investigate") run.phase = "board";
   }
   function findPlace(def, id) {
@@ -54,20 +107,33 @@
     return null;
   }
 
-  function startCase(save, caseId) {
+  // startCase(save, caseId, opts) → run|{error}
+  //   opts.world：日曆模式（M3a）。時間跳到劇情日早上（已過就從現在），期限＝今天早上起算 caseDays 天；save.active 設為這一案。
+  //   沒有 opts：回顧模式，照舊用劇本的「時辰」，不動日曆。
+  function startCase(save, caseId, opts) {
     var def = getCase(caseId);
     if (!def) return { error: "case" };
     if (save.unlocked.indexOf(caseId) < 0) return { error: "locked" };
+    var world = !!(opts && opts.world), hours = def.hours;
+    if (world) {
+      if (save.active && save.active !== caseId) return { error: "busy" };
+      syncTime(save);   // 重新調查時，舊 run 用掉還沒記上的時辰先記到日曆
+      var e = calendarEntry(caseId);
+      if (e && save.time < storyStart(e)) save.time = storyStart(e);
+      hours = Math.floor(save.time / HOURS_PER_DAY) * HOURS_PER_DAY + caseDays(caseId) * HOURS_PER_DAY - save.time;
+    }
     var run = {
-      caseId: caseId, hours: def.hours, stamina: START_STAMINA, trust: START_TRUST, place: def.startPlace,
+      caseId: caseId, hours: hours, stamina: START_STAMINA, trust: START_TRUST, place: def.startPlace,
       cards: (def.startCards || []).slice(), done: {}, identified: {}, tested: {}, patients: {},
       board: { who: null, what: null, how: null, why: null, deep: null },
       solved: {}, qtries: {}, skits: {}, pressed: {},
-      submits: 0, mispresent: 0, accuseFails: 0, accuseStep: 0, phase: "investigate", result: null
+      submits: 0, mispresent: 0, accuseFails: 0, accuseStep: 0, phase: "investigate", result: null,
+      world: world, spent: 0, synced: 0
     };
     (def.patients || []).forEach(function (p) { run.patients[p.id] = { level: 0, cured: false, lost: false }; });
     save.cases[caseId] = save.cases[caseId] || {};
     save.cases[caseId].run = run;
+    if (world) save.active = caseId;
     return run;
   }
 
@@ -337,11 +403,49 @@
     for (var i = 0; i < def.deep.options.length; i++) if (id && def.deep.options[i].card === id) return def.deep.options[i];
     return { key: "none", card: null, monologue: def.deep.none };
   }
+  // ---- 時間推進（M3a）：規則函式只動 run；畫面每次存檔前呼叫 syncTime，把用掉的時辰記到日曆 ----
+  function activeRun(save) {
+    var c = save.active && own(save.cases, save.active) ? save.cases[save.active] : null;
+    return c && c.run && c.run.world === true ? c.run : null;
+  }
+  function syncTime(save) {
+    var run = activeRun(save); if (!run) return 0;
+    var d = (run.spent || 0) - (run.synced || 0);
+    if (!(d > 0)) return 0;
+    save.time += d; run.synced = run.spent;
+    return d;
+  }
+  function passTime(save, n) {
+    n = Math.max(0, Math.floor(Number(n)) || 0);
+    syncTime(save);
+    var run = activeRun(save);
+    if (run && run.phase !== "investigate") return { error: "busy" };
+    var used = 0;
+    if (run) { var before = run.spent; spend(run, n); used = run.spent - before; syncTime(save); }
+    save.time += n - used;
+    return { ok: true, clock: clockOf(save.time) };
+  }
+  function restSlot(save) { return passTime(save, HOURS_PER_SLOT - (save.time % HOURS_PER_SLOT)); }
+  function sleep(save) { return passTime(save, HOURS_PER_DAY - (save.time % HOURS_PER_DAY)); }
+  function deadlineOf(save) {
+    var run = activeRun(save);
+    return run && run.hours > 0 ? clockOf(save.time + run.hours - 1) : null;
+  }
+  function nextStory(save) {
+    for (var i = 0; i < calendar.entries.length; i++) {
+      var e = calendar.entries[i], c = own(save.cases, e.caseId) ? save.cases[e.caseId] : null;
+      if (c && c.cleared === true) continue;
+      return { caseId: e.caseId, day: e.day, due: clockOf(save.time).day >= e.day };
+    }
+    return null;
+  }
+
   function finish(save, run) {
     if (run.phase !== "done") return { error: "phase" };
     var def = getCase(run.caseId), entry = save.cases[run.caseId] || (save.cases[run.caseId] = {});
     var r = rating(run), order = "SABC";
     if (!entry.best || order.indexOf(r) < order.indexOf(entry.best)) entry.best = r;
+    if (save.active === run.caseId) { syncTime(save); save.active = null; }
     entry.cleared = true;
     Object.keys(run.identified).forEach(function (e) {
       var c = cardDef(def, e);
@@ -377,6 +481,9 @@
     ["solved", "qtries", "skits", "pressed"].forEach(function (k) {   // M1 以前的存檔沒有這些欄位
       if (!run[k] || typeof run[k] !== "object" || Array.isArray(run[k])) run[k] = {};
     });
+    run.world = run.world === true;                                  // M3a 以前的存檔沒有這些欄位
+    if (typeof run.spent !== "number" || !(run.spent >= 0)) run.spent = 0;
+    if (typeof run.synced !== "number" || !(run.synced >= 0) || run.synced > run.spent) run.synced = run.spent;
     if (!run.board || typeof run.board !== "object" || Array.isArray(run.board)) run.board = {};
     SLOTS.concat(["deep"]).forEach(function (k) { if (!own(run.board, k) || run.board[k] === undefined) run.board[k] = null; });
     return run;
@@ -384,7 +491,11 @@
 
   var api = {
     CASE_ORDER: CASE_ORDER, SLOTS: SLOTS,
-    registerCase: registerCase, registerCalendar: function () {}, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
+    HOURS_PER_DAY: HOURS_PER_DAY, HOURS_PER_SLOT: HOURS_PER_SLOT, SLOT_KEYS: SLOT_KEYS,
+    registerCalendar: registerCalendar, calendarEntry: calendarEntry, caseDays: caseDays, clockOf: clockOf, volumeAt: volumeAt,
+    activeRun: activeRun, syncTime: syncTime, passTime: passTime, restSlot: restSlot, sleep: sleep,
+    deadlineOf: deadlineOf, nextStory: nextStory,
+    registerCase: registerCase, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
     startCase: startCase, normalizeRun: normalizeRun, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
     toBoard: toBoard, backToInvestigate: backToInvestigate,
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
