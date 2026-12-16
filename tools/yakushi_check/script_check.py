@@ -468,6 +468,16 @@ def real_world():
     w = yw.load_world(ys.load_cast())
     assert len(w["places"]) == 8, [p["id"] for p in w["places"]]
     assert sorted(w["people"]) == ["handang", "liang", "qin", "xiaoman", "xuanshi", "zhou"], sorted(w["people"])
+    yb.load_bonds(w, {src[:-4] for src, _ in ys.CASE_FILES})   # "case1.txt" → "case1"
+    xm = w["people"]["xiaoman"]
+    assert [q["id"] for q in xm["quests"]] == ["xiaoman_1", "xiaoman_2", "xiaoman_3"], xm["quests"]
+    q1 = xm["quests"][0]
+    assert q1["place"] == "garden" and q1["needs"]["day"] == 2 and q1["finish"] == {"kind": "money", "n": 2}, q1
+    assert xm["quests"][1]["finish"] == {"kind": "herb", "id": "jiegeng"}
+    assert xm["quests"][2]["finish"] == {"kind": "talk"}
+    assert [p["id"] for p in xm["pages"]] == ["xiaoman_p1", "xiaoman_p2", "xiaoman_p3"]
+    assert "trust2" in xm["contact"]
+    assert w["people"]["xuanshi"]["quests"] == []
 
 
 check("yakushi_story/world、npc 通過", real_world)
