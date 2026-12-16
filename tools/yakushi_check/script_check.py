@@ -606,7 +606,10 @@ DAILY_BAD = [
     ("答案不在選項裡", DAILY_OK.replace("答案：薑黃", "答案：硃砂"), "選項"),
     ("只有一個選項", DAILY_OK.replace("選項：紅花、胭脂", "選項：胭脂"), "2～4"),
     ("選項重複", DAILY_OK.replace("選項：紅花、胭脂", "選項：胭脂、胭脂"), "重複"),
-    ("沒寫問", DAILY_OK.replace("問：這是什麼？\n選項：紅花", "選項：紅花"), "問"),
+    ("沒寫問", DAILY_OK.replace("問：這是什麼？\n選項：紅花", "選項：紅花"), "要寫「問」"),
+    ("選項超過 4 個", DAILY_OK.replace("選項：紅花、胭脂", "選項：紅花、胭脂、血、墨、泥"), "2～4"),
+    ("獲得 0", DAILY_OK.replace("獲得：錢 2", "獲得：錢 0"), "錢 N"),
+    ("對了寫在問之前", DAILY_OK.replace("旁白：袖口一圈黃。", "對了：卯卯：太早了。"), "之後"),
     ("沒寫對了", DAILY_OK.replace("對了：卯卯：胭脂。\n", ""), "對了"),
     ("沒寫錯了", DAILY_OK.replace("錯了：旁白：沒洗掉。\n", ""), "錯了"),
     ("獲得寫錯", DAILY_OK.replace("獲得：錢 2", "獲得：金子 2"), "錢 N"),
@@ -642,6 +645,33 @@ def real_daily():
 
 
 check("yakushi_story/daily 通過", real_daily)
+
+
+def daily_cross_files():
+    from pathlib import Path
+    import tempfile
+    w = yw.load_world(ys.load_cast())
+    old_dir = yd.STORY_DIR
+    other = DAILY_OK.replace("【日課 laundry】洗衣\n地點：a", "【日課 carry】搬藥\n地點：clinic")
+    for second, needle in ((other.replace("地點：clinic", "地點：laundry"), "一個地點只能有一種日課"),
+                           (other, "日課題 id")):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / yd.DAILY_DIR
+            d.mkdir()
+            (d / "a.txt").write_text(DAILY_OK.replace("地點：a", "地點：laundry"), encoding="utf-8")
+            (d / "b.txt").write_text(second, encoding="utf-8")
+            yd.STORY_DIR = Path(tmp)
+            try:
+                yd.load_daily(w)
+            except ys.ScriptError as e:
+                assert needle in str(e), str(e)
+            else:
+                raise AssertionError("沒有被擋下：" + needle)
+            finally:
+                yd.STORY_DIR = old_dir
+
+
+check("日課檔錯誤：跨檔案（地點重複、題目 id 重複）", daily_cross_files)
 
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)

@@ -881,7 +881,7 @@
       var out = res.lines.concat([{ who: null, text: t("ys_chore_pay", { n: res.pay }) }]);
       res.gives.forEach(function (g) {
         out.push({ who: null, text: g.kind === "money" ? t("ys_chore_gain_money", { n: g.n }) : g.kind === "pass" ? t("ys_chore_gain_pass", { n: g.n })
-          : t("ys_chore_gain_herb", { name: herbName(g.id) }) });
+          : t(g.fresh ? "ys_chore_gain_herb" : "ys_chore_gain_herb_seen", { name: herbName(g.id) }) });
       });
       playLines(out, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_chore_finished"); render(); }, cty ? cty.name : "");
       return;

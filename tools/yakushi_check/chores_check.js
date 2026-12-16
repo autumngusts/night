@@ -49,6 +49,7 @@ test("answer 答對：工錢＋獲得、耗 1 時段、記錄", function () {
   assert.strictEqual(r.ok, true); assert.strictEqual(r.correct, true); assert.strictEqual(r.lines[0].text, "對");
   assert.strictEqual(r.pay, Ch.CHORE_BASE_PAY);
   assert.strictEqual(s.money, Ch.CHORE_BASE_PAY + 2); assert.strictEqual(s.passes, 1); assert.strictEqual(s.herbsSeen.gancao, true);
+  assert.strictEqual(r.gives[2].fresh, true, "第一次認得的藥材");
   assert.strictEqual(s.time, 3); assert.strictEqual(s.chores.day, 1); assert.strictEqual(s.chores.done.l1, 1);
   assert.deepStrictEqual(Ch.answer(s, "laundry", "l2", 1), { error: "slot" }, "已經不是早上");
   s.time = 12;
@@ -78,6 +79,19 @@ test("answer：壞參數；推理中不能做；案件中做會扣案件時辰",
   assert.deepStrictEqual(Ch.available(s2), { error: "busy" });
   assert.deepStrictEqual(Ch.answer(s2, "laundry", "l1", 1), { error: "busy" });
   assert.strictEqual(s2.money, 0);
+});
+
+test("answer：已經認得的藥材 fresh 是 false；題庫資料不被改到", function () {
+  var s = Core.newSave(); s.herbsSeen.gancao = true;
+  var r = Ch.answer(s, "laundry", "l1", 1);
+  assert.strictEqual(r.gives[2].fresh, false);
+  assert.strictEqual(Ch.type("laundry").questions[0].gives[2].fresh, undefined);
+});
+test("questionFor：出題不受日課在清單中的位置影響", function () {
+  var s = Core.newSave(), before = Ch.questionFor(s, "carry").id, def = Ch.getChores();
+  Ch.registerChores({ types: [def.types[1], def.types[0]] });
+  assert.strictEqual(Ch.questionFor(s, "carry").id, before);
+  Ch.registerChores(def);
 });
 
 console.log("\n" + passed + " passed");

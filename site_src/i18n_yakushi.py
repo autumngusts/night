@@ -178,6 +178,7 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_chore_gain_money", "另外得到 {n} 文。"),
     ("ys_chore_gain_pass", "出宮許可 +{n}。"),
     ("ys_chore_gain_herb", "認得了藥材：{name}（記進藥材冊）"),
+    ("ys_chore_gain_herb_seen", "又見到了藥材：{name}"),
     ("ys_chore_finished", "日課做完了。"),
 )
 

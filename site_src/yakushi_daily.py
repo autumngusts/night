@@ -69,9 +69,11 @@ def parse_daily(text: str, name: str, place_ids: set[str], cast: dict[str, str],
         ask_line = f["問"][1]
         lines, right, wrong = [], [], []
         for s, lno in b["body"]:
-            m = _LINE_FIELD.match(s)
+            m = _LINE_FIELD.match(s) if lno > ask_line else None
             if m:
                 (right if m.group(1) == "對了" else wrong).append(_say(m.group(2).strip(), cast))
+            elif _LINE_FIELD.match(s):
+                raise _err(b, "「對了：」「錯了：」要寫在「問」之後", lno)
             elif lno > ask_line:
                 raise _err(b, f"「問」之後只能寫選項、答案、獲得、對了、錯了：{s[:20]}", lno)
             else:
@@ -103,13 +105,16 @@ def load_daily(world: dict, cast: dict[str, str] | None = None, herbs: dict[str,
     cast = cast if cast is not None else load_cast()
     herbs = herbs if herbs is not None else load_herb_names()
     place_ids = {p["id"] for p in world["places"]}
-    types, ids = [], set()
+    types, ids, places = [], set(), {}
     for p in sorted((STORY_DIR / DAILY_DIR).glob("*.txt")):
         name = f"{DAILY_DIR}/{p.name}"
         t = parse_daily(p.read_text(encoding="utf-8"), name, place_ids, cast, herbs)
         if t["id"] in ids:
             raise ScriptError(f"{name}: 日課 {t['id']} 和別的檔案重複")
         ids.add(t["id"])
+        if t["place"] in places:
+            raise ScriptError(f"{name}: 地點 {t['place']} 已經有日課 {places[t['place']]}（一個地點只能有一種日課）")
+        places[t["place"]] = t["id"]
         types.append(t)
     qids = [q["id"] for t in types for q in t["questions"]]
     dup = sorted({x for x in qids if qids.count(x) > 1})

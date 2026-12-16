@@ -33,7 +33,9 @@
   // 確定性出題：同一天、同一個存檔一定是同一題
   function questionFor(save, typeId) {
     var t = type(typeId); if (!t || !t.questions.length) return null;
-    var done = cs(save).done, idx = chores.types.indexOf(t);
+    // 種子用日課 id 算（不用在清單中的位置），新增日課檔不會讓別種日課換題
+    var done = cs(save).done, idx = 0;
+    for (var i = 0; i < t.id.length; i++) idx += t.id.charCodeAt(i);
     var pool = t.questions.filter(function (q) { return !(own(done, q.id) && done[q.id] === 1); });
     if (!pool.length) pool = t.questions;
     return pool[(today(save) * 7 + idx * 3) % pool.length];
@@ -50,7 +52,11 @@
     c.day = day;
     c.done[q.id] = correct || (own(c.done, q.id) && c.done[q.id] === 1) ? 1 : 0;
     save.money = (save.money || 0) + CHORE_BASE_PAY;
-    var gives = correct ? q.gives.slice() : [];
+    var gives = correct ? q.gives.map(function (g) {
+      var o = { kind: g.kind };
+      if (g.kind === "herb") { o.id = g.id; o.fresh = !(own(save.herbsSeen, g.id) && save.herbsSeen[g.id] === true); } else o.n = g.n;
+      return o;
+    }) : [];
     gives.forEach(function (g) {
       if (g.kind === "money") save.money += g.n;
       else if (g.kind === "pass") save.passes = (save.passes || 0) + g.n;

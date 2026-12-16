@@ -282,12 +282,15 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-place-chore");
   if (cq.n) await tap("#ys-story-skip");            // 題目的演出
   assert.strictEqual(await page.locator("#ys-chore").count(), 1, "演出播完要進選擇畫面");
-  await tap('[data-ys-chore-opt="' + cq.answer + '"]');
+  // 答錯（第 1 個選項是正解就選第 2 個）：只有工錢、沒有獲得
+  var wrong = cq.answer === 0 ? 1 : 0;
+  await tap('[data-ys-chore-opt="' + wrong + '"]');
   await tap("#ys-story-skip");                       // 結果
   var sc = await st();
   assert.strictEqual(sc.time, tChore + 3, "日課耗 1 時段");
-  assert.strictEqual(sc.chores.done[cq.id], 1);
-  assert.ok(sc.money >= 1);
+  assert.strictEqual(sc.chores.done[cq.id], 0, "答錯記 0");
+  assert.strictEqual(sc.money, 1, "答錯只有工錢 1 文");
+  assert.strictEqual(sc.passes, 0);
   assert.ok((await page.textContent("#ys-day")).indexOf("日課做完了") >= 0);
   assert.ok((await page.textContent("#ys-wallet")).indexOf("錢 " + sc.money + " 文") >= 0);
   await tap('[data-ys-mplace="laundry"]');
@@ -302,6 +305,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   if (cn) await tap("#ys-story-skip");
   await tap("#ys-chore-back");
   assert.strictEqual((await st()).time, 24, "先不做不耗時間");
+  assert.strictEqual(await page.locator("#ys-chore").count(), 0, "先不做了回到地圖");
   assert.strictEqual(await page.locator('[data-ys-mplace="changle"] .ys-mark').count(), 1, "案 1 的地點要有「！」");
   await tap('[data-ys-mplace="changle"]');
   await tap("#ys-place-case");

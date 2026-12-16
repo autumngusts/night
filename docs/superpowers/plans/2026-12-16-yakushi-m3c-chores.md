@@ -16,6 +16,8 @@
   - 先播題目的演出，再進新的選擇畫面（`ui.screen === "chore"`）。
   - 答完播結果，回地圖。
 
+> **實作後註記（2026-12-16）**：QA 之後修正了示範題的對白、出題種子（改用日課 id）、藥材「又見到了」等；本計畫內的題目與程式片段是當初的版本，以實際檔案為準。
+
 **Tech Stack:** Vanilla ES5 IIFE、Python 轉換器、Node `assert` 檢查、Playwright（`ui_check.js`）。
 
 ## Global Constraints
