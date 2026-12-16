@@ -384,7 +384,7 @@
 
   var api = {
     CASE_ORDER: CASE_ORDER, SLOTS: SLOTS,
-    registerCase: registerCase, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
+    registerCase: registerCase, registerCalendar: function () {}, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
     startCase: startCase, normalizeRun: normalizeRun, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
     toBoard: toBoard, backToInvestigate: backToInvestigate,
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,

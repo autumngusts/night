@@ -857,17 +857,129 @@ def to_js(d: dict, source: str) -> str:
     )
 
 
+CALENDAR_FILE = "calendar.txt"
+CALENDAR_JS = "yakushi_calendar.js"
+HOURS_PER_DAY = 12          # 與 static_src/yakushi_core.js 的 HOURS_PER_DAY 一致
+CASE_SLACK_DAYS = 1         # 與 static_src/yakushi_core.js 的 CASE_SLACK_DAYS 一致
+_CAL_HEAD = re.compile(r"^【(卷|劇情日)\s+([^】\s]+)】\s*(.*)$")
+
+
+def _min_days(hours: int) -> int:
+    return max(1, -(-hours // HOURS_PER_DAY))
+
+
+def parse_calendar(text: str, name: str, case_hours: dict[str, int]) -> dict:
+    """日曆檔 → {"volumes": [...], "entries": [...]}。case_hours：案件 id → 劇本的「時辰」，依 CASE_FILES 的順序。"""
+    volumes: list[dict] = []
+    entries: list[dict] = []
+    cur: dict | None = None
+    cur_line = 0
+
+    def err(lineno: int, msg: str) -> ScriptError:
+        return ScriptError(f"{name}:{lineno}: {msg}")
+
+    def num(lineno: int, key: str, value: str) -> int:
+        if not re.fullmatch(r"\d+", value):
+            raise err(lineno, f"「{key}」要寫數字：{value}")
+        return int(value)
+
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("//"):
+            continue
+        m = _CAL_HEAD.match(line)
+        if m:
+            kind, ident, title = m.groups()
+            cur_line = lineno
+            if kind == "卷":
+                vid = num(lineno, "卷", ident)
+                if any(v["id"] == vid for v in volumes):
+                    raise err(lineno, f"【卷 {vid}】重複")
+                cur = {"id": vid, "title": title.strip(), "season": ""}
+                volumes.append(cur)
+            else:
+                if ident not in case_hours:
+                    raise err(lineno, f"不認得的案件 {ident}（要是 CASE_FILES 裡的案件）")
+                if any(e["caseId"] == ident for e in entries):
+                    raise err(lineno, f"【劇情日 {ident}】重複")
+                cur = {"caseId": ident, "volume": None, "day": None, "days": None, "_line": lineno}
+                entries.append(cur)
+            continue
+        if cur is None or "：" not in line:
+            raise err(lineno, f"看不懂這一行：{line}")
+        key, value = (x.strip() for x in line.split("：", 1))
+        if "season" in cur and key == "季節":
+            cur["season"] = value
+        elif "caseId" in cur and key == "卷":
+            cur["volume"] = num(lineno, key, value)
+        elif "caseId" in cur and key == "日":
+            cur["day"] = num(lineno, key, value)
+        elif "caseId" in cur and key == "期限":
+            cur["days"] = num(lineno, key, value)
+        else:
+            raise err(lineno, f"這裡不能寫「{key}」")
+
+    vol_ids = {v["id"] for v in volumes}
+    for e in entries:
+        ln = e.pop("_line")
+        if e["volume"] is None or e["day"] is None:
+            raise err(ln, f"【劇情日 {e['caseId']}】要寫「卷」與「日」")
+        if e["day"] < 1:
+            raise err(ln, f"【劇情日 {e['caseId']}】的「日」要從 1 開始")
+        if e["volume"] not in vol_ids:
+            raise err(ln, f"【劇情日 {e['caseId']}】的卷 {e['volume']} 沒有宣告（要先寫【卷 {e['volume']}】）")
+        need = _min_days(case_hours[e["caseId"]])
+        if e["days"] is None:
+            e["days"] = need + CASE_SLACK_DAYS
+        elif e["days"] < need:
+            raise err(ln, f"【劇情日 {e['caseId']}】期限 {e['days']} 天不夠：劇本要 {case_hours[e['caseId']]} 時辰，至少 {need} 天")
+    seen = [e["caseId"] for e in entries]
+    for cid in case_hours:
+        if cid not in seen:
+            raise err(cur_line or 1, f"日曆少了案件 {cid}")
+    order = list(case_hours)
+    entries.sort(key=lambda e: order.index(e["caseId"]))
+    for a, b in zip(entries, entries[1:]):
+        if b["day"] < a["day"] + a["days"]:
+            raise err(cur_line or 1, f"{b['caseId']} 的劇情日（第 {b['day']} 日）和 {a['caseId']} 的期限（到第 {a['day'] + a['days'] - 1} 日）重疊")
+    return {"volumes": volumes, "entries": entries}
+
+
+def calendar_to_js(cal: dict) -> str:
+    body = json.dumps(cal, ensure_ascii=False, indent=1)
+    return (
+        f"// 由 generate.py 從 site_src/yakushi_story/{CALENDAR_FILE} 產生，請改日曆檔，不要改這個檔案。\n"
+        "(function () {\n"
+        '  "use strict";\n'
+        '  var root = typeof window !== "undefined" ? window : globalThis;\n'
+        f"  var DEF = {body};\n"
+        '  if (typeof module !== "undefined" && module.exports) module.exports = DEF;\n'
+        "  if (root.PriTestYakushiCore) root.PriTestYakushiCore.registerCalendar(DEF);\n"
+        "})();\n"
+    )
+
+
+def load_calendar(case_defs: dict[str, dict]) -> dict:
+    """case_defs：案件 id → 轉換後的案件資料（依 CASE_FILES 順序）。"""
+    hours = {cid: d["hours"] for cid, d in case_defs.items()}
+    return parse_calendar((STORY_DIR / CALENDAR_FILE).read_text(encoding="utf-8"), CALENDAR_FILE, hours)
+
+
 def build(out_dir: Path) -> list[str]:
-    """轉換全部劇本到 out_dir，回傳輸出的檔名。有錯就丟 ScriptError；【需求】未達成（草稿）只印警告。"""
+    """轉換全部劇本與日曆到 out_dir，回傳輸出的檔名。有錯就丟 ScriptError；【需求】未達成（草稿）只印警告。"""
     cast = load_cast()
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
+    defs: dict[str, dict] = {}
     for src, dst in CASE_FILES:
         p = parse_full((STORY_DIR / src).read_text(encoding="utf-8"), src, cast)
         for w in p.warnings:
             print("劇本警告：" + w)
         (out_dir / dst).write_text(to_js(p.d, src), encoding="utf-8")
+        defs[p.d["id"]] = p.d
         written.append(dst)
+    (out_dir / CALENDAR_JS).write_text(calendar_to_js(load_calendar(defs)), encoding="utf-8")
+    written.append(CALENDAR_JS)
     return written
 
 
@@ -904,6 +1016,13 @@ def main(argv: list[str]) -> int:
                 for w in p.warnings:
                     print("劇本警告：" + w)
         if herbs is None:
+            if not [a for a in argv if not a.startswith("--")]:
+                defs = {}
+                for src, _ in CASE_FILES:
+                    d = parse_full((STORY_DIR / src).read_text(encoding="utf-8"), src, cast).d
+                    defs[d["id"]] = d
+                load_calendar(defs)
+                print("日曆檢查通過")
             print(f"劇本檢查通過（{len(files)} 份）")
         elif len(files) > 1:
             print(f"合計：{len(files)} 份，玩家看得到的中文字約 {total_chars:,}（全作目標 100,000）")

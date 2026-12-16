@@ -291,5 +291,71 @@ def real_files():
 
 check("yakushi_story 的正式劇本全部通過", real_files)
 
+CAL_OK = """【卷 1】入宮
+季節：春
+
+【劇情日 t1】
+卷：1
+日：2
+期限：1
+
+【劇情日 t2】
+卷：1
+日：4
+"""
+CAL_HOURS = {"t1": 6, "t2": 30}
+
+
+def calendar_ok():
+    cal = ys.parse_calendar(CAL_OK, "cal.txt", CAL_HOURS)
+    assert cal["volumes"] == [{"id": 1, "title": "入宮", "season": "春"}], cal
+    assert cal["entries"] == [
+        {"caseId": "t1", "volume": 1, "day": 2, "days": 1},
+        {"caseId": "t2", "volume": 1, "day": 4, "days": 4},   # 沒寫期限：ceil(30/12)+1
+    ], cal
+
+
+check("日曆：正確範例", calendar_ok)
+
+CAL_BAD = [
+    ("不認得的案件", CAL_OK.replace("劇情日 t2", "劇情日 t9"), "t9"),
+    ("卷不存在", CAL_OK.replace("卷：1\n日：4", "卷：2\n日：4"), "卷 2"),
+    ("期限是 0", CAL_OK.replace("期限：1", "期限：0"), "期限"),
+    ("期限比需要的時辰短", CAL_OK.replace("日：4\n", "日：4\n期限：2\n"), "期限"),
+    ("日數重疊", CAL_OK.replace("日：4", "日：2"), "重疊"),
+    ("日不是數字", CAL_OK.replace("日：4", "日：四"), "日"),
+    ("少了案件", CAL_OK.replace("【劇情日 t2】\n卷：1\n日：4\n", ""), "t2"),
+    ("案件重複", CAL_OK + "\n【劇情日 t1】\n卷：1\n日：9\n", "重複"),
+]
+
+
+def calendar_bad(text, needle):
+    def fn():
+        assert text != CAL_OK, "測試字串沒有被替換"
+        try:
+            ys.parse_calendar(text, "cal.txt", CAL_HOURS)
+        except ys.ScriptError as e:
+            assert "cal.txt" in str(e) and needle in str(e), str(e)
+            return
+        raise AssertionError("沒有被擋下")
+    return fn
+
+
+for label, text, needle in CAL_BAD:
+    check("日曆錯誤：" + label, calendar_bad(text, needle))
+
+
+def real_calendar():
+    cast = ys.load_cast()
+    defs = {}
+    for src, _ in ys.CASE_FILES:
+        d = ys.parse_full((ys.STORY_DIR / src).read_text(encoding="utf-8"), src, cast).d
+        defs[d["id"]] = d
+    cal = ys.load_calendar(defs)
+    assert [e["caseId"] for e in cal["entries"]] == list(defs), cal
+
+
+check("yakushi_story/calendar.txt 通過", real_calendar)
+
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)

@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from site_src.layout import page_shell
-from site_src.yakushi_script import CASE_FILES
+from site_src.yakushi_script import CALENDAR_JS, CASE_FILES
 
 YAKUSHI_SCRIPTS: tuple[str, ...] = (
     "yakushi_herbs.js",
@@ -26,7 +26,7 @@ YAKUSHI_SCRIPTS: tuple[str, ...] = (
 
 # 案件資料不在 static_src：由 site_src/yakushi_story/*.txt（劇本檔）在建置時產生
 # （site_src/yakushi_script.py，2026-12-08 起；寫法見 docs/yakushi_script_guide.md）。
-YAKUSHI_CASE_SCRIPTS: tuple[str, ...] = tuple(dst for _, dst in CASE_FILES)
+YAKUSHI_CASE_SCRIPTS: tuple[str, ...] = tuple(dst for _, dst in CASE_FILES) + (CALENDAR_JS,)
 
 # 頁面的載入順序：藥材 → 人物 → 規則 → 案件 → 畫面
 YAKUSHI_PAGE_SCRIPTS: tuple[str, ...] = YAKUSHI_SCRIPTS[:-1] + YAKUSHI_CASE_SCRIPTS + YAKUSHI_SCRIPTS[-1:]
