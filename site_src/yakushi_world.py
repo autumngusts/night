@@ -19,7 +19,8 @@ TRUST_KEYS = {f"信賴{i}": f"trust{i}" for i in range(1, 6)}   # M4：【接觸
 CONTACT_KEYS = {"初次": "first", "其他": "default", **SLOTS, **TRUST_KEYS}
 VOL_KEYS = {f"卷{i}" for i in range(1, 10)}   # M5：【採藥】【市集】依卷（季節）列出藥材
 # M5：地點的「設施」。調製＝可以調方劑；委託板＝委託出現的地方；市集＝可以買藥材
-FACILITIES = {"調製": "brew", "委託板": "board", "市集": "market"}
+# M6：出宮＝從這裡出去城下（只能在第一個區域）
+FACILITIES = {"調製": "brew", "委託板": "board", "市集": "market", "出宮": "gate"}
 ITEM_MAP_KINDS = {"採藥": VOL_KEYS, "市集": VOL_KEYS}   # 由 yakushi_items.py 解析；parse_map 跳過
 MAP_KINDS = {"區域": {"背景"}, "地點": {"區域", "位置", "背景", "開放", "設施"}, "路徑": {"從", "到", "點"}, "路人": {"外觀", "路線"},
              **ITEM_MAP_KINDS}
@@ -187,6 +188,16 @@ def parse_map(text: str, name: str) -> dict:
                 raise _err(pa["_b"], f"路徑 {pa['id']} 的「{label}」{pa[k]} 不是任何【地點】")
         if pa["from"] == pa["to"]:
             raise _err(pa["_b"], f"路徑 {pa['id']} 的起點和終點一樣")
+        pa_area = {p["id"]: p["area"] for p in places}
+        if pa_area[pa["from"]] != pa_area[pa["to"]]:
+            raise _err(pa["_b"], f"路徑 {pa['id']} 跨了區域（{pa['from']} 和 {pa['to']} 不在同一區域；宮內外要從「出宮」設施的地點進出）")
+    # M6：第一個區域是宮內；其他區域要有「出宮」設施的地點才去得了
+    home = areas[0]["id"]
+    for p in places:
+        if "gate" in p["facilities"] and p["area"] != home:
+            raise _err(p["_b"], f"地點 {p['id']} 的「出宮」設施只能放在第一個區域（{home}）")
+    if any(p["area"] != home for p in places) and not any("gate" in p["facilities"] for p in places):
+        raise ScriptError(f"{name}: 有宮外的地點，但沒有地點寫「設施：出宮」，去不了")
     world = {"areas": areas, "places": places, "paths": paths, "walkers": [], "people": {}}
     for b in raw_walkers:
         v, ln = b["fields"]["路線"]
@@ -366,6 +377,8 @@ def check_links(world: dict, case_defs: dict[str, dict], cal: dict) -> None:
     entries = {e["caseId"]: e for e in cal["entries"]}
     for e in cal["entries"]:
         pl = places[e["place"]]
+        if pl["area"] != world["areas"][0]["id"]:   # M6：宮外的案件暫時從宮門出發（出宮要許可，不能卡住主線）
+            raise ScriptError(f"calendar.txt: 【劇情日 {e['caseId']}】的地點 {pl['id']} 在宮外；劇情地點要在 {world['areas'][0]['id']}（宮外的案件從宮門出發）")
         if pl["open"] > e["volume"]:
             raise ScriptError(f"calendar.txt: 【劇情日 {e['caseId']}】的地點 {pl['id']} 要到卷 {pl['open']} 才開放")
     for pid, p in world["people"].items():
@@ -379,6 +392,18 @@ def check_links(world: dict, case_defs: dict[str, dict], cal: dict) -> None:
                 raise ScriptError(f"{NPC_DIR}/{pid}.txt: 日程覆寫「案 {ov['case']} 日 {ov['day']}」超過期限（{e['days']} 天）")
     for cid, d in case_defs.items():
         e = entries[cid]
+        for p in d["places"]:   # M5e：調查點的「日」「信賴」
+            for s in p["spots"]:
+                if s.get("day") and s["day"] > e["days"]:
+                    raise ScriptError(f"{cid}.txt: 調查點 {s['id']} 的「日」{s['day']} 超過期限（{e['days']} 天），永遠不會出現")
+                if s.get("trust") and s["trust"]["who"] not in world["people"]:
+                    raise ScriptError(f"{cid}.txt: 調查點 {s['id']} 的「信賴」對象 {s['trust']['who']} 不是地圖上的人物（信賴拿不到）")
+        for sk in d.get("skits", []):
+            if sk["when"]["type"] == "time" and sk["when"]["day"] > e["days"]:
+                raise ScriptError(f"{cid}.txt: 小劇場 {sk['id']} 的時機「日 {sk['when']['day']}」超過期限（{e['days']} 天）")
+        for t in (d.get("aftermath") or {}).get("trust", []):
+            if t["who"] not in world["people"]:
+                raise ScriptError(f"{cid}.txt: 【餘韻】的信賴對象 {t['who']} 不是地圖上的人物")
         for f in d.get("follows", []):
             where = f"{cid}.txt: 【跟上去 {f['id']}】"
             if f["npc"] not in world["people"]:

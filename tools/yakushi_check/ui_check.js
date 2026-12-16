@@ -533,6 +533,61 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-codex-tab="poison"]');
   assert.ok(await page.locator("[data-ys-poison-group]").count() > 0, "毒物冊依群組列出");
   await tap("#ys-codex-close");
+  // M5e：餘韻在到了日子後、進今日畫面時先播（示範用：在頁面上替序章補一段餘韻）
+  await page.evaluate(function () {
+    window.PriTestYakushiCore.getCase("case0").aftermath = { trust: [], lines: [{ who: null, text: "餘韻測試" }] };
+    var s = window.PriTestYakushi._debugState();
+    s.aftermath = [{ caseId: "case0", day: 1, gives: [{ who: "xiaoman", n: 1, total: 1 }] }];
+  });
+  await tap("#ys-open-day");
+  assert.ok((await page.textContent("#ys-story")).indexOf("餘韻測試") >= 0, "今日畫面先播餘韻");
+  await tap("#ys-story-skip");
+  assert.strictEqual(await page.locator("#ys-open-satchel").count(), 1, "播完回到今日畫面");
+  assert.deepStrictEqual((await st()).aftermath, [], "播過就清掉");
+  await tap("#ys-day-close");
+
+  // M6：卷二第一天（第 9 日）早上，從宮門出宮 → 城下的市集買藥 → 回宮
+  await page.evaluate(function () {
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 8 * 12; s.passes = 1; s.money = 10;
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-open-day");
+  assert.strictEqual(await page.locator('[data-ys-mplace="nanshi"]').count(), 0, "宮內看不到城下的地點");
+  await tap('[data-ys-mplace="gate"]');
+  await tap("#ys-place-out");
+  var s6 = await st();
+  assert.strictEqual(s6.passes, 0); assert.strictEqual(s6.outing, 9); assert.strictEqual(s6.time, 8 * 12 + 3, "出宮耗 1 時段");
+  assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 0, "城下看不到宮內的地點");
+  await tap('[data-ys-mplace="nanshi"]');
+  await page.dispatchEvent('[data-ys-buy="gancao"]', "click");
+  s6 = await st();
+  assert.strictEqual(s6.money, 8); assert.strictEqual(s6.satchel.gancao, 1, "市集買到甘草");
+  await tap("#ys-go-home");
+  s6 = await st();
+  assert.strictEqual(s6.outing, 0); assert.strictEqual(s6.time, 8 * 12 + 6, "回宮也耗 1 時段");
+  assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 1, "回到宮內地圖");
+  await tap('[data-ys-mplace="gate"]');
+  assert.ok((await page.textContent("#ys-place-out-note")).length > 0, "暮時不能出宮");
+  await tap("#ys-day-close");
+  // 出宮中天黑（夜裡自動回宮）：城下的面板不能留著（qa 2026-12-17）
+  await page.evaluate(function () {
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 9 * 12; s.passes = 1; s.money = 10;
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-open-day");
+  await tap('[data-ys-mplace="gate"]');
+  await tap("#ys-place-out");
+  await tap('[data-ys-mplace="nanshi"]');
+  await page.evaluate(function () { window.PriTestYakushi._debugState().time = 9 * 12 + 8; });
+  await tap("#ys-rest");   // 休息到夜 → 自動回宮
+  assert.strictEqual(await page.locator("[data-ys-buy]").count(), 0, "回宮後不能再買城下的東西");
+  assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 1, "夜裡回到宮內地圖");
+  await tap("#ys-day-close");
+
   var noScroll = await page.evaluate(function () { return document.documentElement.scrollWidth <= window.innerWidth; });
   assert.ok(noScroll, "手機寬度出現橫向捲動");
   assert.deepStrictEqual(errors, []);

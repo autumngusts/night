@@ -48,7 +48,8 @@ FIELDS: dict[str, dict[str, str]] = {
     "案件": {"時辰": "hours", "起點": "startPlace", "登場": "cast", "起始卡": "startCards", "藥箱": "medicineBox",
            "必要疑點": "requiredPuzzles"},
     "場所": {"背景": "bg"},
-    "調查點": {"位置": "pos", "需要": "requires", "獲得": "gives", "時辰": "cost"},
+    "調查點": {"位置": "pos", "需要": "requires", "獲得": "gives", "時辰": "cost",
+            "時段": "slots", "日": "day", "信賴": "trust"},   # 時段／日／信賴：M5e（擴張計畫 §5.2、§4.3）
     "卡片": {"種類": "kind", "標籤": "tags", "屬於": "of", "藥材": "herb"},
     "試藥": {"獲得": "gives"},
     "病人": {"解方": "remedy", "獲得": "gives"},
@@ -61,11 +62,12 @@ FIELDS: dict[str, dict[str, str]] = {
     "追問": {"獲得": "gives", "時辰": "cost"},
     "人物": {"身分": "role"},
     "跟上去": {"對象": "npc", "日": "day", "時段": "slots", "需要": "requires", "獲得": "gives"},
+    "餘韻": {"信賴": "trust"},   # M5e：結案隔天早上的後日談（擴張計畫 §3.6）
     "需求": {"負責": "owner", "狀態": "status", "調查點": "n_spots", "問話": "n_talks", "疑點": "n_puzzles",
            "必要疑點": "n_required", "小劇場": "n_skits", "追問": "n_presses", "推論卡": "n_inferences"},
 }
 # 先寫欄位、再寫對白的段落
-MIXED = {"深層選項", "疑點", "小劇場", "追問", "跟上去"}
+MIXED = {"深層選項", "疑點", "小劇場", "追問", "跟上去", "餘韻"}
 REQ_FIELDS = ("n_spots", "n_talks", "n_puzzles", "n_required", "n_skits", "n_presses", "n_inferences")
 STATUSES = ("草稿", "待審", "完成")
 ALL_FIELD_NAMES = {k for f in FIELDS.values() for k in f}
@@ -79,8 +81,9 @@ WHEN_RES = (
     (re.compile(r"^答錯\s*(\S+?)\s*時$"), "missed"),
     (re.compile(r"^查看\s*(\S+?)\s*前$"), "spot"),
     (re.compile(r"^推理前$"), "board"),
+    (re.compile(r"^日\s*(\d+)\s*(早|午|暮|夜)$"), "time"),   # M5e：案件第 N 日的那個時段（或之後）
 )
-WHEN_HELP = "「時機」要寫：開場後／取得 卡片id 後／解開 疑點id 後／答錯 疑點id 時／查看 調查點id 前／推理前"
+WHEN_HELP = "「時機」要寫：開場後／取得 卡片id 後／解開 疑點id 後／答錯 疑點id 時／查看 調查點id 前／推理前／日 N 早（午、暮、夜）"
 
 HEADER_RE = re.compile(r"^【\s*(\S+?)(?:\s+(\S+?))?\s*】\s*(.*)$")
 FIELD_RE = re.compile(r"^([^\s：:「（(]{1,5})\s*[：:]\s*(.*)$")
@@ -127,7 +130,7 @@ class _Parser:
             "places": [], "cards": {}, "tests": [], "patients": [], "medicineBox": [],
             "solution": None, "rebuttals": [], "deep": None,
             "story": {"intro": [], "truth": [], "outro": []}, "monologue": [],
-            "requiredPuzzles": [], "puzzles": [], "skits": [], "presses": [], "follows": [],
+            "requiredPuzzles": [], "puzzles": [], "skits": [], "presses": [], "follows": [], "aftermath": None,
         }
         self.meta: dict = {}                 # 【需求】（不輸出到遊戲）
         self.d["people"] = {}                # 本案配角（【人物 id】名字），只在這一案有效
@@ -164,7 +167,7 @@ class _Parser:
         elif kind == "追問":
             pm = re.fullmatch(r"出示\s*(\S+)", title)
             dup = f"追問 {key} " + (f"出示 {_ref(pm.group(1))}" if pm else title)
-        elif kind in ("案件", "正解", "深層", "深層無答", "需求") or kind in DIALOGUE:
+        elif kind in ("案件", "正解", "深層", "深層無答", "需求", "餘韻") or kind in DIALOGUE:
             dup = kind
         elif dup_key and key:
             dup = f"{dup_key} {key}"
@@ -264,6 +267,9 @@ class _Parser:
             self.obj = {"id": key, "title": title, "npc": None, "day": None, "slots": [], "requires": [], "gives": [], "lines": []}
             d["follows"].append(self.obj)
             self.lines = self.obj["lines"]
+        elif kind == "餘韻":
+            self.obj = d["aftermath"] = {"trust": [], "lines": []}
+            self.lines = self.obj["lines"]
         elif kind == "人物":
             # 名字與 id 已在 parse_full 的預掃描加進 self.cast，這裡只收「身分」與說明
             if not key or key not in d["people"]:
@@ -330,16 +336,32 @@ class _Parser:
                 raise self.err(f"「對象」要寫 yakushi_cast.js 的人物（名字或 id）：{value}")
             o["npc"] = self.cast[value]
             return
-        if self.sec == "跟上去" and key == "day":
+        if self.sec in ("跟上去", "調查點") and key == "day":
             if not re.fullmatch(r"\d+", value) or int(value) < 1:
                 raise self.err(f"「日」要寫數字（案件的第幾天，從 1 開始）：{value}")
             o["day"] = int(value)
             return
-        if self.sec == "跟上去" and key == "slots":
+        if self.sec in ("跟上去", "調查點") and key == "slots":
             names = [x for x in SPLIT_RE.split(value) if x]
             if not names or any(x not in SLOT_NAMES for x in names):
                 raise self.err("「時段」要寫：早／午／暮／夜（可寫多個）")
             o["slots"] = [SLOT_NAMES[x] for x in names]
+            return
+        if key == "trust":
+            out = []
+            for part in (x.strip() for x in re.split(r"[、,，]+", value) if x.strip()):
+                m = re.fullmatch(r"(\S+?)\s*(\d+)", part)
+                if not m or m.group(1) not in self.cast or self.cast[m.group(1)] in self.d["people"] or not 1 <= int(m.group(2)) <= 5:
+                    raise self.err(f"「信賴」要寫「人物 N」（yakushi_cast.js 的人物，N 是 1～5）：{part}")
+                out.append({"who": self.cast[m.group(1)], "n": int(m.group(2))})
+            if not out:
+                raise self.err("「信賴」至少寫一個人物")
+            if self.sec == "調查點":
+                if len(out) != 1:
+                    raise self.err("調查點的「信賴」只能寫一個人物")
+                o["trust"] = out[0]
+            else:
+                o["trust"] = out
             return
         if key == "cast":
             names = _list(value)
@@ -383,6 +405,11 @@ class _Parser:
         elif key == "when":
             for rx, typ in WHEN_RES:
                 m = rx.match(value)
+                if m and typ == "time":
+                    if int(m.group(1)) < 1:
+                        raise self.err("「時機」的日要從 1 開始")
+                    o["when"] = {"type": "time", "ref": None, "day": int(m.group(1)), "slot": SLOT_NAMES[m.group(2)]}
+                    break
                 if m:
                     o["when"] = {"type": typ, "ref": _ref(m.group(1)) if m.groups() else None}
                     break
@@ -447,6 +474,8 @@ class _Parser:
                 raise self.at(sk, f"小劇場 {sk['id']} 沒寫「時機」")
             if not sk["lines"]:
                 raise self.at(sk, f"小劇場 {sk['id']} 沒有對白")
+        if d["aftermath"] is not None and not d["aftermath"]["lines"]:
+            raise ScriptError(f"{self.name}: 【餘韻】沒有對白")
         for pr in d["presses"]:
             if not pr["lines"]:
                 raise self.at(pr, f"【追問 {pr['spot']}】沒有對白")
@@ -568,7 +597,7 @@ class _Parser:
         for sk in d["skits"]:
             w = sk["when"]
             ok = {"start": True, "board": True, "card": w["ref"] in r["cards"], "solved": w["ref"] in r["solved"],
-                  "missed": w["ref"] in r["visible"], "spot": w["ref"] in r["spots"]}[w["type"]]
+                  "missed": w["ref"] in r["visible"], "spot": w["ref"] in r["spots"], "time": True}[w["type"]]
             if not ok:
                 raise self.at(sk, f"小劇場 {sk['id']} 永遠不會播（時機的條件達不到）")
         for k, label in (("who", "誰"), ("what", "用什麼"), ("how", "怎麼下手"), ("why", "為什麼")):
@@ -577,6 +606,30 @@ class _Parser:
         for i, rb in enumerate(d["rebuttals"], 1):
             if not any(x in r["cards"] for x in rb["accepts"]):
                 raise self.at(rb, f"第 {i} 輪【辯解】沒有拿得到的卡可以反駁")
+        # 信賴不夠時看不到「信賴」調查點：正解、必要疑點、辯解都不能只靠它們（M5e）
+        nt = reach(d, with_trust=False)
+        for qid in d["requiredPuzzles"]:
+            if qid not in nt["solved"]:
+                q = next(x for x in d["puzzles"] if x["id"] == qid)
+                raise self.at(q, f"必要疑點 {qid} 只能靠有「信賴」條件的調查點解開（信賴不夠就卡關）")
+        for k, label in (("who", "誰"), ("what", "用什麼"), ("how", "怎麼下手"), ("why", "為什麼")):
+            if d["solution"][k] not in nt["cards"]:
+                raise self.at(d["solution"], f"【正解】的「{label}」{d['solution'][k]} 只能靠有「信賴」條件的調查點取得（信賴不夠就卡關）")
+        for i, rb in enumerate(d["rebuttals"], 1):
+            if not any(x in nt["cards"] for x in rb["accepts"]):
+                raise self.at(rb, f"第 {i} 輪【辯解】只能靠有「信賴」條件的調查點反駁（信賴不夠就卡關）")
+        # 有「時段」「日」的調查點：回顧模式的時辰可能到不了，也不能只靠它們（qa 2026-12-17）
+        tt = reach(d, with_time=False)
+        for qid in d["requiredPuzzles"]:
+            if qid not in tt["solved"]:
+                q = next(x for x in d["puzzles"] if x["id"] == qid)
+                raise self.at(q, f"必要疑點 {qid} 只能靠有「時段」「日」條件的調查點解開（時間不對就卡關）")
+        for k, label in (("who", "誰"), ("what", "用什麼"), ("how", "怎麼下手"), ("why", "為什麼")):
+            if d["solution"][k] not in tt["cards"]:
+                raise self.at(d["solution"], f"【正解】的「{label}」{d['solution'][k]} 只能靠有「時段」「日」條件的調查點取得（時間不對就卡關）")
+        for i, rb in enumerate(d["rebuttals"], 1):
+            if not any(x in tt["cards"] for x in rb["accepts"]):
+                raise self.at(rb, f"第 {i} 輪【辯解】只能靠有「時段」「日」條件的調查點反駁（時間不對就卡關）")
         # 調藥失敗、病人被太醫接手（失去證言）也不能卡關（設計文件 §5.3「不會失敗」）
         np = reach(d, with_patients=False)
         for qid in d["requiredPuzzles"]:
@@ -621,7 +674,7 @@ def requirement_rows(d: dict, m: dict) -> list[tuple[str, str, int]]:
     return [(k, counts[k][0], counts[k][1]) for k in REQ_FIELDS if k in m]
 
 
-def reach(d: dict, with_patients: bool = True) -> dict:
+def reach(d: dict, with_patients: bool = True, with_trust: bool = True, with_time: bool = True) -> dict:
     """反覆套用「拿到 A 才能拿到 B」直到不再變化。回傳拿得到的卡、去得了的調查點、解得開／看得到的疑點，
     以及每張卡最早在第幾輪拿到（layer，大綱的「取得順序」用）。鑑定一律當作鑑定正確。"""
     cards: dict[str, int] = {c: 0 for c in d["startCards"]}
@@ -638,7 +691,8 @@ def reach(d: dict, with_patients: bool = True) -> dict:
         new: list[str] = []
         for p in d["places"]:
             for s in p["spots"]:
-                if all(has(x) for x in s.get("requires", [])):
+                if all(has(x) for x in s.get("requires", [])) and (with_trust or not s.get("trust")) \
+                        and (with_time or not (s.get("slots") or s.get("day"))):
                     spots.add(s["id"])
                     new += s["gives"]
         for cid, c in d["cards"].items():

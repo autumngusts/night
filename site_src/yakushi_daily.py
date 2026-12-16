@@ -20,7 +20,7 @@ _LIST = re.compile(r"[、,，]+")
 _LINE_FIELD = re.compile(r"^(對了|錯了)\s*[：:]\s*(.+)$")
 
 
-def _gives(b: dict, value: str, line: int, herbs: dict[str, str]) -> list[dict]:
+def _gives(b: dict, value: str, line: int, herbs: dict[str, str], people: set[str] | None = None) -> list[dict]:
     by_name = {v: k for k, v in herbs.items()}
     out = []
     for part in (x.strip() for x in _LIST.split(value) if x.strip()):
@@ -35,11 +35,20 @@ def _gives(b: dict, value: str, line: int, herbs: dict[str, str]) -> list[dict]:
                 raise _err(b, f"藥材「{m.group(1)}」不在藥材資料裡（寫 id 或名字，例如 gancao 或 甘草）", line)
             out.append({"kind": "herb", "id": hid})
             continue
-        raise _err(b, f"「獲得」只能寫：錢 N、許可 N、藥材 名字（用「、」分隔）：{part}", line)
+        m = re.fullmatch(r"信賴\s*([a-z0-9_]+)\s+(\d+)", part)
+        if m:   # M5e：日課時遇到的人
+            if people is not None and m.group(1) not in people:
+                raise _err(b, f"「獲得」的信賴對象 {m.group(1)} 不是地圖上的人物", line)
+            if not 1 <= int(m.group(2)) <= 5:
+                raise _err(b, "「信賴」要寫 1～5", line)
+            out.append({"kind": "trust", "who": m.group(1), "n": int(m.group(2))})
+            continue
+        raise _err(b, f"「獲得」只能寫：錢 N、許可 N、藥材 名字、信賴 人物id N（用「、」分隔）：{part}", line)
     return out
 
 
-def parse_daily(text: str, name: str, place_ids: set[str], cast: dict[str, str], herbs: dict[str, str]) -> dict:
+def parse_daily(text: str, name: str, place_ids: set[str], cast: dict[str, str], herbs: dict[str, str],
+                people: set[str] | None = None) -> dict:
     blocks = _blocks(text, name, KINDS)
     heads = [b for b in blocks if b["kind"] == "日課"]
     if len(heads) != 1:
@@ -93,7 +102,7 @@ def parse_daily(text: str, name: str, place_ids: set[str], cast: dict[str, str],
             raise _err(b, f"【日課題 {b['id']}】要寫「錯了：」（答錯時的對白）")
         out["questions"].append({
             "id": b["id"], "title": b["title"], "lines": lines, "ask": f["問"][0], "options": options,
-            "answer": options.index(ans_v), "gives": _gives(b, *f["獲得"], herbs) if "獲得" in f else [],
+            "answer": options.index(ans_v), "gives": _gives(b, *f["獲得"], herbs, people) if "獲得" in f else [],
             "right": right, "wrong": wrong,
         })
     if len(out["questions"]) < CHORE_MIN_QUESTIONS:
@@ -108,7 +117,7 @@ def load_daily(world: dict, cast: dict[str, str] | None = None, herbs: dict[str,
     types, ids, places = [], set(), {}
     for p in sorted((STORY_DIR / DAILY_DIR).glob("*.txt")):
         name = f"{DAILY_DIR}/{p.name}"
-        t = parse_daily(p.read_text(encoding="utf-8"), name, place_ids, cast, herbs)
+        t = parse_daily(p.read_text(encoding="utf-8"), name, place_ids, cast, herbs, set(world["people"]))
         if t["id"] in ids:
             raise ScriptError(f"{name}: 日課 {t['id']} 和別的檔案重複")
         ids.add(t["id"])

@@ -197,4 +197,62 @@ test("contact：信賴到 N 以上換對白（時段對白 > 初次 > 信賴 > �
   } finally { delete p.contact.trust2; delete p.contact.trust4; }
 });
 
+test("M6：區域與出宮（許可、時段、夜裡自動回宮、提早回宮）", function () {
+  Map.registerWorld({
+    areas: [{ id: "inner", name: "內廷", bg: null }, { id: "city", name: "城下", bg: null }],
+    places: [
+      { id: "a", name: "甲", area: "inner", pos: [0, 0, 10, 10], bg: null, open: 1, text: "", facilities: [] },
+      { id: "g", name: "門", area: "inner", pos: [50, 0, 10, 10], bg: null, open: 1, text: "", facilities: ["gate"] },
+      { id: "m", name: "市", area: "city", pos: [0, 50, 10, 10], bg: null, open: 2, text: "", facilities: ["market"] }
+    ],
+    paths: [], walkers: [], people: {}
+  });
+  assert.strictEqual(Map.homeArea(), "inner"); assert.strictEqual(Map.outsideArea(), "city");
+  var s = Core.newSave(); s.time = 0; s.passes = 2;
+  assert.deepStrictEqual(Map.canGoOut(s, "g"), { error: "closed" }, "卷一城下還沒開");
+  s.time = 4 * 12;   // 第 5 日＝卷 2
+  assert.deepStrictEqual(Map.canGoOut(s, "a"), { error: "none" }, "沒有出宮設施");
+  assert.strictEqual(Map.reachable(s, "m"), false); assert.strictEqual(Map.reachable(s, "a"), true);
+  var r = Map.goOut(s, "g");
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(s.passes, 1); assert.strictEqual(s.time, 4 * 12 + 3, "出宮耗 1 時段"); assert.strictEqual(s.outing, 5);
+  assert.strictEqual(Map.isOut(s), true); assert.strictEqual(Map.currentArea(s), "city");
+  assert.strictEqual(Map.reachable(s, "m"), true); assert.strictEqual(Map.reachable(s, "a"), false, "出宮時宮內的地點用不了");
+  assert.deepStrictEqual(Map.areaPlaces(s).map(function (p) { return p.id; }), ["m"]);
+  assert.deepStrictEqual(Map.canGoOut(s, "g"), { error: "out" });
+  s.time = 4 * 12 + 9;   // 夜：自動回宮
+  assert.strictEqual(Map.isOut(s), false); assert.strictEqual(Map.currentArea(s), "inner");
+  s.time = 5 * 12 + 6;   // 隔天暮：出去就到夜了
+  assert.deepStrictEqual(Map.canGoOut(s, "g"), { error: "slot" });
+  s.time = 5 * 12;
+  Map.goOut(s, "g");
+  assert.strictEqual(s.passes, 0);
+  var h = Map.goHome(s);
+  assert.strictEqual(h.ok, true); assert.strictEqual(s.outing, 0); assert.strictEqual(s.time, 5 * 12 + 6, "回宮也耗 1 時段");
+  assert.deepStrictEqual(Map.goHome(s), { error: "home" });
+  s.time = 6 * 12;
+  assert.deepStrictEqual(Map.canGoOut(s, "g"), { error: "pass" });
+  assert.strictEqual(Map.personArea({ place: null, from: "m" }), "city");
+});
+
+test("M6：推理中不能出宮／回宮；不同區域的人碰不到", function () {
+  var s = Core.newSave(); s.time = 4 * 12; s.passes = 2;
+  s.unlocked.push("case1"); var run = Core.startCase(s, "case1", { world: true }); run.phase = "board";
+  assert.deepStrictEqual(Map.canGoOut(s, "g"), { error: "busy" });
+  s.outing = 5; assert.deepStrictEqual(Map.goHome(s), { error: "busy" });
+  // 宮內的人：出宮時碰不到，回宮後碰得到
+  var w = Map.getWorld(), at = { place: "a", doing: "做事" };
+  w.people = { aa: { id: "aa", looks: "人", observe: { "default": "看" }, contact: { first: [{ who: null, text: "嗨" }], "default": [{ who: null, text: "嗨" }] },
+    schedule: { base: { morning: at, noon: at, dusk: at, night: at }, overrides: [] } } };
+  var t = Core.newSave(); t.time = 4 * 12; t.outing = 5;
+  assert.strictEqual(Map.isOut(t), true);
+  assert.strictEqual(Map.hereNow(t, "aa"), false);
+  assert.deepStrictEqual(Map.observe(t, "aa"), { error: "absent" });
+  assert.deepStrictEqual(Map.contact(t, "aa"), { error: "absent" });
+  t.outing = 0;
+  assert.strictEqual(Map.hereNow(t, "aa"), true);
+  assert.strictEqual(Map.observe(t, "aa").ok, true);
+  w.people = {};
+});
+
 console.log("\n" + passed + " passed");

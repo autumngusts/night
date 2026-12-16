@@ -618,4 +618,66 @@ test("M5～M6：存檔新欄位正規化", function () {
   assert.deepStrictEqual([n.satchel, n.formulas, n.aftermath, n.outing], [{}, {}, [], 0]);
 });
 
+test("M5e：調查點的時段／日／信賴條件、小劇場「日 N 時段」、餘韻", function () {
+  var D = JSON.parse(JSON.stringify(TCASE));
+  D.id = "case_m5e";
+  D.places[0].spots.push(
+    { id: "s_night", kind: "look", label: "夜裡看", slots: ["night"], gives: [], text: "" },
+    { id: "s_day2", kind: "look", label: "第二天", day: 2, gives: [], text: "" },
+    { id: "s_trust", kind: "talk", label: "熟人", trust: { who: "xiaoman", n: 2 }, gives: [], text: "" });
+  D.skits = [{ id: "sk_t", title: "時", when: { type: "time", ref: null, day: 1, slot: "dusk" }, lines: [{ who: null, text: "暮" }] }];
+  D.aftermath = { trust: [{ who: "xiaoman", n: 1 }], lines: [{ who: null, text: "後來" }] };
+  Core.registerCase(D);
+  var s = Core.newSave(); s.unlocked.push("case_m5e"); s.time = 0;
+  var r = Core.startCase(s, "case_m5e", { world: true });
+  assert.strictEqual(r.t0, 0);
+  var sp = function (id) { return D.places[0].spots.filter(function (x) { return x.id === id; })[0]; };
+  assert.strictEqual(Core.spotOpen(r, sp("s_night"), s), false, "早上看不到夜的調查點");
+  assert.strictEqual(Core.spotOpen(r, sp("s_day2"), s), false);
+  assert.strictEqual(Core.spotOpen(r, sp("s_trust"), s), false, "信賴不夠");
+  assert.strictEqual(Core.spotOpen(r, sp("s_trust")), false, "沒給存檔：信賴調查點一律不開");
+  assert.deepStrictEqual(Core.visit(r, "s_trust", s), { error: "locked" });
+  Core.addTrust(s, "xiaoman", 2);
+  assert.strictEqual(Core.spotOpen(r, sp("s_trust"), s), true);
+  assert.strictEqual(Core.skitDue(r, D.skits[0]), false);
+  r.spent = 6;   // 暮
+  assert.strictEqual(Core.skitDue(r, D.skits[0]), true);
+  r.spent = 9;   // 夜
+  assert.strictEqual(Core.spotOpen(r, sp("s_night"), s), true);
+  r.spent = 12;  // 第二天早上
+  assert.strictEqual(Core.spotOpen(r, sp("s_day2"), s), true);
+  assert.strictEqual(Core.spotOpen(r, sp("s_night"), s), false);
+  assert.strictEqual(Core.runClock(r).day, 2); assert.strictEqual(Core.runClock(r).slot, "morning");
+  // 晚開始：t0 以開始的時刻為準
+  var s2 = Core.newSave(); s2.unlocked.push("case_m5e"); s2.time = 12 + 3;
+  var r2 = Core.startCase(s2, "case_m5e", { world: true });
+  assert.strictEqual(r2.t0, 15); assert.strictEqual(Core.runClock(r2).day, 1);
+  // 舊存檔沒有 t0：用 startDay 推
+  var old = JSON.parse(JSON.stringify(r2)); delete old.t0;
+  assert.strictEqual(Core.normalizeRun(D, JSON.parse(JSON.stringify(old))).t0, 12, "沒有存檔：用 startDay 的早上");
+  old.spent = 4; old.synced = 4;
+  assert.strictEqual(Core.normalizeRun(D, old, { time: 19 }).t0, 15, "日曆模式：save.time－synced");
+  // 餘韻：第一次結案給信賴，隔天早上才播
+  var s3 = Core.newSave(); s3.unlocked.push("case_m5e"); s3.time = 0;
+  var r3 = Core.startCase(s3, "case_m5e", { world: true });
+  r3.phase = "done";
+  Core.finish(s3, r3);
+  assert.strictEqual(Core.trustOf(s3, "xiaoman"), 1);
+  assert.strictEqual(s3.aftermath.length, 1);
+  s3.active = null;
+  var today = Math.floor(s3.time / 12);
+  s3.time = today * 12;
+  assert.deepStrictEqual(Core.takeAftermath(s3), [], "當天不播");
+  s3.time = (today + 1) * 12;
+  var due = Core.takeAftermath(s3);
+  assert.strictEqual(due.length, 1); assert.strictEqual(due[0].lines[0].text, "後來");
+  assert.deepStrictEqual(due[0].gives, [{ who: "xiaoman", n: 1, total: 1 }]);
+  assert.deepStrictEqual(s3.aftermath, [], "播過就清掉");
+  // 重新結案不再給
+  r3.phase = "done"; Core.finish(s3, r3);
+  assert.strictEqual(Core.trustOf(s3, "xiaoman"), 1);
+  var kept = Core.normalizeSave({ v: 2, aftermath: [{ caseId: "case0", day: 2, gives: [{ who: "zhou", n: 1, total: 1 }, 3] }] });
+  assert.deepStrictEqual(kept.aftermath[0].gives, [{ who: "zhou", n: 1, total: 1 }]);
+});
+
 console.log("\n" + passed + " passed");

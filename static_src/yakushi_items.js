@@ -20,9 +20,8 @@
   function volNow(save) { var v = C().volumeAt(today(save)); return v ? v.id : 1; }
   function seed(str) { var n = 0; for (var i = 0; i < str.length; i++) n += str.charCodeAt(i); return n; }
   function busy(save) { var run = C().activeRun(save); return !!run && run.phase !== "investigate"; }
-  function placeOpenNow(save, placeId) {
-    return M().openPlaces(save.time).some(function (p) { return p.id === placeId; });
-  }
+  // 開放中、而且在目前的區域（M6：出宮時只能用城下的地點，在宮內只能用宮內的）
+  function placeOpenNow(save, placeId) { return M().reachable(save, placeId); }
   function hasFacility(placeId, f) { var p = M().place(placeId); return !!p && (p.facilities || []).indexOf(f) >= 0; }
   function byVol(table, placeId, save) {
     var t = own(table, placeId) ? table[placeId] : null, v = String(volNow(save));

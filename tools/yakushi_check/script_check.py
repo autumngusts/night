@@ -466,7 +466,10 @@ for label, m_text, n_text, needle in WORLD_BAD:
 
 def real_world():
     w = yw.load_world(ys.load_cast())
-    assert len(w["places"]) == 8, [p["id"] for p in w["places"]]
+    home = [p["id"] for p in w["places"] if p["area"] == "inner"]
+    assert len(home) == 8, home
+    assert [a["id"] for a in w["areas"]] == ["inner", "city"], w["areas"]   # M6：城下
+    assert "gate" in next(p for p in w["places"] if p["id"] == "gate")["facilities"]
     assert sorted(w["people"]) == ["handang", "liang", "qin", "xiaoman", "xuanshi", "zhou"], sorted(w["people"])
     yb.load_bonds(w, {src[:-4] for src, _ in ys.CASE_FILES})   # "case1.txt" → "case1"
     xm = w["people"]["xiaoman"]
@@ -1044,6 +1047,155 @@ def items_self_source():
 
 
 check("藥箱資料錯誤：委託需要的藥材只能從自己的獎勵拿到", items_self_source)
+
+
+
+# ---- M5e：調查點的時段／日／信賴、小劇場「日 N 時段」、【餘韻】、日課的信賴 ----
+SPOT_T = "【查看 s3】夜裡再看\n時段：夜\n日：2\n正文。\n\n【問話 s4】熟人\n信賴：小滿 2\n她說了實話。\n"
+AFTER = "\n【餘韻】\n信賴：小滿 1、周太醫 2\n旁白：過了幾天。\n小滿：謝謝。\n"
+
+
+def m5e_ok():
+    d = ys.parse(BASE.replace("【追問 s2】出示 ev1", SPOT_T + "\n【追問 s2】出示 ev1") + AFTER, "base.txt")
+    sp = {s["id"]: s for s in d["places"][0]["spots"]}
+    assert sp["s3"]["slots"] == ["night"] and sp["s3"]["day"] == 2, sp["s3"]
+    assert sp["s4"]["trust"] == {"who": "xiaoman", "n": 2}, sp["s4"]
+    assert d["aftermath"]["trust"] == [{"who": "xiaoman", "n": 1}, {"who": "zhou", "n": 2}], d["aftermath"]
+    assert d["aftermath"]["lines"][1] == {"who": "xiaoman", "text": "謝謝。"}
+    k = ys.parse(BASE.replace("時機：取得 inf1 後", "時機：日 2 暮"), "base.txt")["skits"][0]["when"]
+    assert k == {"type": "time", "ref": None, "day": 2, "slot": "dusk"}, k
+    assert ys.parse(BASE, "base.txt")["aftermath"] is None
+
+
+check("M5e：調查點的時段／日／信賴、時機「日 N 時段」、【餘韻】", m5e_ok)
+
+M5E_BAD = [
+    ("信賴寫錯人", "信賴：小滿 2", "信賴：阿貓 2", "「信賴」要寫"),
+    ("信賴超過 5", "信賴：小滿 2", "信賴：小滿 6", "「信賴」要寫"),
+    ("調查點信賴寫兩人", "信賴：小滿 2", "信賴：小滿 2、周太醫 1", "只能寫一個人物"),
+    ("時段寫錯", "時段：夜", "時段：半夜", "「時段」要寫"),
+    ("日寫 0", "日：2", "日：0", "「日」要寫數字"),
+    ("餘韻沒有對白", "旁白：過了幾天。\n小滿：謝謝。\n", "", "【餘韻】沒有對白"),
+    ("餘韻寫兩次", AFTER, AFTER + AFTER, "重複"),
+]
+
+
+def m5e_bad():
+    full = BASE.replace("【追問 s2】出示 ev1", SPOT_T + "\n【追問 s2】出示 ev1") + AFTER
+    for label, old, new, needle in M5E_BAD:
+        assert old in full, label
+        try:
+            ys.parse(full.replace(old, new), "bad.txt")
+        except ys.ScriptError as e:
+            assert needle in str(e), f"{label}：{e}"
+            continue
+        raise AssertionError("沒有被擋下：" + label)
+
+
+check("M5e 錯誤：信賴、時段、日、餘韻", m5e_bad)
+
+
+def m5e_trust_only():
+    # p1 只能從有信賴條件的問話拿到 → 信賴不夠就卡關
+    bad = BASE.replace("【問話 s2】問\n獲得：p1", "【問話 s2】問\n獲得：p1\n信賴：小滿 2")
+    try:
+        ys.parse(bad, "bad.txt")
+    except ys.ScriptError as e:
+        assert "信賴" in str(e) and "卡關" in str(e), str(e)
+        return
+    raise AssertionError("只靠信賴調查點的正解沒有被擋下")
+
+
+check("擋下：必要疑點／正解只能靠有信賴條件的調查點", m5e_trust_only)
+
+
+def m5e_links():
+    w = yw.parse_map(MAP_OK, "map.txt")
+    yw.parse_npcs(w, [("xiaoman.txt", NPC_OK)], ys.load_cast())
+    yw.finalize(w)
+    cal = {"volumes": [{"id": 1}], "entries": [{"caseId": "t1", "volume": 1, "day": 2, "days": 2, "place": "a"}]}
+    good = BASE.replace("【追問 s2】出示 ev1", SPOT_T + "\n【追問 s2】出示 ev1") + AFTER.replace("、周太醫 2", "")
+    yw.check_links(w, {"t1": ys.parse(good, "base.txt")}, cal)
+    for txt, needle in (
+        (good.replace("日：2", "日：3"), "超過期限"),
+        (good.replace("時機：取得 inf1 後", "時機：日 3 早"), "超過期限"),
+        (good.replace("信賴：小滿 1", "信賴：周太醫 1"), "不是地圖上的人物"),
+        (good.replace("信賴：小滿 2", "信賴：周太醫 2"), "不是地圖上的人物"),
+    ):
+        try:
+            yw.check_links(w, {"t1": ys.parse(txt, "base.txt")}, cal)
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+        else:
+            raise AssertionError("沒有被擋下：" + needle)
+
+
+check("M5e 交叉檢查：日／時機不超過期限、信賴對象要在地圖上", m5e_links)
+
+
+def daily_trust():
+    t = DAILY_OK.replace("獲得：錢 2、藥材 甘草、許可 1", "獲得：錢 2、信賴 xiaoman 1")
+    d = yd.parse_daily(t, "laundry.txt", {"a", "b"}, ys.load_cast(), ys.load_herb_names(), {"xiaoman"})
+    assert d["questions"][0]["gives"][1] == {"kind": "trust", "who": "xiaoman", "n": 1}, d["questions"][0]["gives"]
+    for bad, needle in (("信賴 zhou 1", "不是地圖上的人物"), ("信賴 xiaoman 9", "1～5")):
+        try:
+            yd.parse_daily(t.replace("信賴 xiaoman 1", bad), "laundry.txt", {"a", "b"}, ys.load_cast(), ys.load_herb_names(), {"xiaoman"})
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+        else:
+            raise AssertionError("沒有被擋下：" + bad)
+
+
+check("日課：獲得 信賴 人物id N", daily_trust)
+
+
+
+def m5e_time_only():
+    bad = BASE.replace("【問話 s2】問\n獲得：p1", "【問話 s2】問\n獲得：p1\n時段：夜")
+    try:
+        ys.parse(bad, "bad.txt")
+    except ys.ScriptError as e:
+        assert "時間不對就卡關" in str(e), str(e)
+        return
+    raise AssertionError("只靠時段調查點的正解沒有被擋下")
+
+
+check("擋下：必要疑點／正解只能靠有時段／日條件的調查點", m5e_time_only)
+
+
+
+# ---- M6：城下（第二個區域）與出宮 ----
+CITY = "\n【區域 city】城下\n\n【地點 m】市集\n區域：city\n位置：10 10 10 10\n開放：卷 2\n"
+
+
+def m6_areas():
+    gate_map = MAP_OK.replace("【地點 a】甲處\n區域：inner\n", "【地點 a】甲處\n區域：inner\n設施：出宮\n")
+    w = yw.parse_map(gate_map + CITY, "map.txt")
+    assert [a["id"] for a in w["areas"]] == ["inner", "city"]
+    assert "gate" in w["places"][0]["facilities"]
+    for text, needle in (
+        (MAP_OK + CITY, "沒有地點寫「設施：出宮」"),
+        (MAP_OK + CITY.replace("開放：卷 2\n", "開放：卷 2\n設施：出宮\n"), "只能放在第一個區域"),
+        (gate_map + CITY + "\n【路徑 am】跨\n從：a\n到：m\n", "跨了區域"),
+    ):
+        try:
+            yw.parse_map(text, "map.txt")
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+        else:
+            raise AssertionError("沒有被擋下：" + needle)
+    w = yw.parse_map(gate_map + CITY, "map.txt")
+    yw.finalize(w)
+    cal = {"volumes": [{"id": 1}, {"id": 2}], "entries": [{"caseId": "t1", "volume": 2, "day": 2, "days": 2, "place": "m"}]}
+    try:
+        yw.check_links(w, {"t1": ys.parse(BASE, "base.txt")}, cal)
+    except ys.ScriptError as e:
+        assert "在宮外" in str(e), str(e)
+    else:
+        raise AssertionError("劇情地點在宮外沒有被擋下")
+
+
+check("M6：城下區域、出宮設施、路徑不跨區域、劇情地點要在宮內", m6_areas)
 
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)

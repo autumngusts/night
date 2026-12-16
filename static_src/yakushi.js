@@ -25,7 +25,7 @@
         if (!c || typeof c !== "object") { delete s.cases[id]; return; }
         if (c.run == null) return;
         var ok = false;
-        try { ok = validRun(id, c.run) && !!Core.normalizeRun(Core.getCase(id), c.run); } catch (e) { ok = false; }
+        try { ok = validRun(id, c.run) && !!Core.normalizeRun(Core.getCase(id), c.run, s.active === id ? s : null); } catch (e) { ok = false; }
         if (!ok) delete c.run;
       });
       if (s.active && !(s.cases[s.active] && s.cases[s.active].run)) s.active = null;   // 壞 run 被丟掉時，進行中的案件也一起清
@@ -150,20 +150,24 @@
     return t("ys_trust_marks", { marks: s });
   }
   function mapHtml() {
-    var time = state.time, mark = MapR.storyMark(state), area = MapR.getWorld().areas[0], stay = {};
+    // M6：只畫目前所在的區域（出宮時是城下）
+    var time = state.time, mark = MapR.storyMark(state), aid = MapR.currentArea(state), stay = {};
+    var area = MapR.getWorld().areas.filter(function (a) { return a.id === aid; })[0] || MapR.getWorld().areas[0];
     var bg = area && area.bg ? ' style="background-image:url(' + esc(SCENE_BASE + area.bg + ".webp") + ')"' : "";
     var h = '<div id="ys-scene" class="ys-scene ys-map' + (area && area.bg ? " ys-scene-art" : "") + (EDIT ? " ys-scene-edit" : "") + '"' + bg + ">" +
       '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>";
-    MapR.openPlaces(time).forEach(function (pl) {
+    MapR.areaPlaces(state).forEach(function (pl) {
       var p = pl.pos, story = !!mark && mark.place === pl.id;
       h += '<button type="button" class="ys-mplace' + (story ? " ys-mplace-story" : "") + (ui.mplace === pl.id ? " ys-on" : "") +
         '" data-ys-mplace="' + esc(pl.id) + '" style="left:' + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + '%">' +
         '<span class="ys-mplace-name">' + esc(pl.name) + (story ? '<b class="ys-mark">！</b>' : "") + (EDIT ? " <code>" + esc(pl.id) + "</code>" : "") + "</span></button>";
     });
     MapR.walkersAt(time).forEach(function (w) {
+      if (MapR.areaOf(w.from) !== aid) return;
       h += '<span class="ys-walker" aria-hidden="true" ' + tokenPos("w:" + w.id, w.x, w.y) + "></span>";
     });
     MapR.peopleAt(time, state).forEach(function (p) {
+      if (MapR.personArea(p) !== aid) return;
       var k = 0;
       if (p.place) { k = stay[p.place] || 0; stay[p.place] = k + 1; }
       // 同一地點的人錯開排（每列 3 人）
@@ -186,7 +190,7 @@
   }
   function placePanelHtml() {
     var pl = ui.mplace ? MapR.place(ui.mplace) : null;
-    if (!pl) return "";
+    if (!pl || !MapR.reachable(state, pl.id)) { ui.mplace = null; return ""; }   // 夜裡自動回宮後，城下的面板不留（qa 2026-12-17）
     var mark = MapR.storyMark(state), here = MapR.peopleAt(state.time, state).filter(function (p) { return p.place === pl.id; });
     var h = '<div id="ys-place-panel" class="ys-npc-card"><p class="ys-npc-name">' + esc(pl.name) + "</p>";
     if (pl.text) h += '<p class="ys-npc-doing">' + esc(pl.text) + "</p>";
@@ -202,6 +206,11 @@
       else if (av.error !== "busy") h += '<p class="ys-day-note" id="ys-place-chore-note">' + esc(t(av.error === "done" ? "ys_chore_done_today" : "ys_chore_morning_only")) + "</p>";
     }
     h += placeItemsHtml(pl);
+    if ((pl.facilities || []).indexOf("gate") >= 0 && MapR.outsideArea()) {   // M6：出宮
+      var go = MapR.canGoOut(state, pl.id);
+      if (go.ok) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-out">' + esc(t("ys_out_btn", { n: state.passes || 0 })) + "</button>";
+      else if (go.error !== "busy") h += '<p class="ys-day-note" id="ys-place-out-note">' + esc(t("ys_out_" + go.error)) + "</p>";
+    }
     h += '<div class="ys-row">';
     here.forEach(function (p) { h += '<button type="button" class="ys-btn" data-ys-npc="' + esc(p.id) + '">' + esc(npcLabel(p.id)) + "</button>"; });
     if (!here.length) h += '<p class="ys-day-note">' + esc(t("ys_place_empty")) + "</p>";
@@ -242,7 +251,7 @@
     return h;
   }
   function npcCardHtml() {
-    var id = ui.npc, pos = id ? MapR.positionAt(id, state.time, state) : null, p = id ? MapR.person(id) : null;
+    var id = ui.npc, pos = id && MapR.hereNow(state, id) ? MapR.positionAt(id, state.time, state) : null, p = id ? MapR.person(id) : null;
     if (!pos || !p) return "";
     var met = MapR.known(state, id), c = Cast.get(id), f = MapR.followable(state, id);
     var run = Core.activeRun(state), busy = !!run && run.phase !== "investigate", tags = [];
@@ -268,6 +277,7 @@
     var h = clockBar() + '<p id="ys-wallet" class="ys-wallet">' + esc(t("ys_wallet", { money: state.money || 0, passes: state.passes || 0 })) +
       ' <button type="button" class="ys-btn ys-btn-quiet" id="ys-open-satchel">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</button></p>" +
       '<div id="ys-day" class="ys-day">' + mapHtml() + placePanelHtml() + npcCardHtml();
+    if (MapR.isOut(state)) h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-go-home">' + esc(t("ys_go_home")) + "</button></div>";
     if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
     if (run && def) {
       h += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
@@ -276,7 +286,7 @@
       var mp = mark ? MapR.place(mark.place) : null;
       h += '<p class="ys-day-note">' + esc(mp ? t("ys_day_story_at", { place: mp.name }) : t("ys_day_quiet")) + "</p>";
     }
-    if (Chores.available(state).ok) h += '<p class="ys-day-note">' + esc(t("ys_chore_hint")) + "</p>";
+    if (Chores.available(state).ok && !MapR.isOut(state)) h += '<p class="ys-day-note">' + esc(t("ys_chore_hint")) + "</p>";
     var busy = !!run && run.phase !== "investigate";
     h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-rest"' + (busy ? " disabled" : "") + ">" + esc(t("ys_rest")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-sleep"' + (busy ? " disabled" : "") + ">" + esc(t("ys_sleep")) + "</button></div>" +
@@ -452,7 +462,7 @@
   // 網址加 ?ysedit=1：顯示格線與調查點 id，在場景上拖曳會顯示可貼進劇本的「位置：」。
   var EDIT = /[?&]ysedit=1\b/.test(location.search);
   var SCENE_BASE = "../static/images/yakushi/scenes/";
-  function spotState(run, sp) { return run.done[sp.id] ? "done" : Core.spotOpen(run, sp) ? "open" : "locked"; }
+  function spotState(run, sp) { return run.done[sp.id] ? "done" : Core.spotOpen(run, sp, state) ? "open" : "locked"; }
   function hotspotHtml(run, sp) {
     var st = spotState(run, sp), p = sp.pos;
     var style = "left:" + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + "%";
@@ -949,6 +959,22 @@
         return;
       }
     }
+    // 餘韻（M5e）：結案隔天起，進今日畫面時先播
+    if (ui.screen === "day") {
+      var aft = Core.takeAftermath(state);
+      if (aft.length) {
+        save();
+        // 一案一段，各自有標題（qa 2026-12-17）。先從佇列拿出再播：播到一半關掉就不重播（信賴在結案時已給）
+        var playAft = function (list) {
+          if (!list.length) { ui.screen = "day"; render(); return; }
+          var a = list[0];
+          playLines(a.lines.concat(a.gives.map(function (g) { return { who: null, text: giveLine({ kind: "trust", who: g.who, n: g.n, total: g.total }) }; })),
+            function () { playAft(list.slice(1)); }, t("ys_aftermath", { title: a.title }));
+        };
+        playAft(aft);
+        return;
+      }
+    }
     var html;
     try { html = (SCREENS[ui.screen] || screenTitle)(); } catch (e) {
       if (window.console && console.warn) console.warn("yakushi render failed", e);
@@ -1094,7 +1120,7 @@
     if (d.ysRestart) { restartCase(d.ysRestart); return; }
     if (d.ysPlace && run) { Core.move(run, d.ysPlace); ui.spotText = ""; ui.pressSpot = null; done(); return; }
     if (d.ysSpot && run) {
-      var r = Core.visit(run, d.ysSpot);
+      var r = Core.visit(run, d.ysSpot, state);
       if (r.ok) ui.spotText = r.text;
       else if (r.error === "done") ui.spotText = spotTextOf(d.ysSpot);
       ui.pressSpot = (r.ok || r.error === "done") && Core.canPress(run, d.ysSpot) ? d.ysSpot : null;
@@ -1227,6 +1253,18 @@
       case "ys-place-gather": {
         var gr = ui.mplace ? Items.gather(state, ui.mplace) : { error: "none" };
         if (gr.ok) { ui.dayNote = t("ys_gathered", { name: herbName(gr.id) }) + (gr.stored ? "" : t("ys_satchel_full_note")); save(); }
+        render();
+      } break;
+      case "ys-place-out": {
+        var gout = ui.mplace ? MapR.goOut(state, ui.mplace) : { error: "none" };
+        if (gout.ok) { ui.mplace = null; ui.npc = null; ui.dayNote = t("ys_out_done"); save(); }
+        render();
+      } break;
+      case "ys-go-home": {
+        var gh = MapR.goHome(state);
+        ui.mplace = null; ui.npc = null;
+        ui.dayNote = gh.ok ? t("ys_home_done") : gh.error === "busy" ? t("ys_npc_busy") : "";
+        if (gh.ok) save();
         render();
       } break;
       case "ys-place-brew": ui.brewPlace = ui.mplace; ui.brewPick = []; ui.brewNote = ""; ui.mplace = null; ui.screen = "brew"; render(); break;

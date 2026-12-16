@@ -34,7 +34,7 @@
   // 人在地圖上，而且（有指定地點時）停在那個地點
   function present(save, id, q) {
     var pos = M().positionAt(id, save.time, save);
-    return !!pos && (!q.place || pos.place === q.place);
+    return !!pos && (!M().hereNow || M().hereNow(save, id)) && (!q.place || pos.place === q.place);   // M6：同一區域才碰得到
   }
   function canFinish(save, q) {
     var f = q.finish || { kind: "talk" };

@@ -162,7 +162,12 @@
       if (!v || typeof v !== "object" || Array.isArray(v)) return;
       Object.keys(v).forEach(function (k) { if (v[k] === true) s[key][k] = true; });
     });
-    if (Array.isArray(raw.aftermath)) s.aftermath = raw.aftermath.filter(function (a) { return a && typeof a === "object" && typeof a.caseId === "string" && typeof a.day === "number"; });
+    if (Array.isArray(raw.aftermath)) s.aftermath = raw.aftermath.filter(function (a) { return a && typeof a === "object" && typeof a.caseId === "string" && typeof a.day === "number"; })
+      .map(function (a) {
+        var o = { caseId: a.caseId, day: a.day };
+        if (Array.isArray(a.gives)) o.gives = a.gives.filter(function (g) { return g && typeof g.who === "string" && typeof g.n === "number"; });
+        return o;
+      });
     var od = Math.floor(Number(raw.outing));
     if (isFinite(od) && od > 0) s.outing = od;
     // 新增案件後，舊存檔已通關前一案的，補解鎖下一案（finish() 只在結案當下解鎖）
@@ -226,6 +231,9 @@
       startDay: world ? Math.floor(save.time / HOURS_PER_DAY) + 1
         : (save.cases[caseId] && save.cases[caseId].run && typeof save.cases[caseId].run.startDay === "number" ? save.cases[caseId].run.startDay : null)
     };
+    // M5e：開始的時刻。案件內的時刻＝t0＋spent（調查點的時段／日、小劇場的「日 N 時段」用）
+    var ce = calendarEntry(caseId);
+    run.t0 = world ? save.time : run.startDay ? (run.startDay - 1) * HOURS_PER_DAY : ce ? storyStart(ce) : 0;
     (def.patients || []).forEach(function (p) { run.patients[p.id] = { level: 0, cured: false, lost: false }; });
     save.cases[caseId] = save.cases[caseId] || {};
     save.cases[caseId].run = run;
@@ -244,7 +252,22 @@
     return { id: id, kind: c.kind, name: c.name, text: c.text || "", tags: c.tags || [], of: c.of || null, herb: c.herb || null };
   }
 
-  function spotOpen(run, spot) { return (spot.requires || []).every(function (c) { return has(run, c); }); }
+  // M5e：案件內的時刻與第幾天（第 1 天＝開始的那天）
+  function runClock(run) {
+    var t0 = typeof run.t0 === "number" ? run.t0 : 0, c = clockOf(t0 + (run.spent || 0));
+    return { day: c.day - clockOf(t0).day + 1, slot: c.slot, abs: c.day };
+  }
+  // 調查點出現的條件：需要的卡、時段、第幾天起、信賴（save 沒給時，有信賴條件的一律不開）
+  function spotOpen(run, spot, save) {
+    if (!(spot.requires || []).every(function (c) { return has(run, c); })) return false;
+    if ((spot.slots && spot.slots.length) || spot.day) {
+      var rc = runClock(run);
+      if (spot.slots && spot.slots.length && spot.slots.indexOf(rc.slot) < 0) return false;
+      if (spot.day && rc.day < spot.day) return false;
+    }
+    if (spot.trust) return !!save && trustOf(save, spot.trust.who) >= spot.trust.n;
+    return true;
+  }
   function move(run, placeId) {
     if (run.phase !== "investigate") return { error: "phase" };
     if (!findPlace(getCase(run.caseId), placeId)) return { error: "place" };
@@ -252,13 +275,13 @@
     run.place = placeId; spend(run, 1);
     return { ok: true, cost: 1 };
   }
-  function visit(run, spotId) {
+  function visit(run, spotId, save) {
     if (run.phase !== "investigate") return { error: "phase" };
     var def = getCase(run.caseId), f = findSpot(def, spotId);
     if (!f) return { error: "spot" };
     if (f.place.id !== run.place) return { error: "place" };
     if (run.done[spotId]) return { error: "done" };
-    if (!spotOpen(run, f.spot)) return { error: "locked" };
+    if (!spotOpen(run, f.spot, save)) return { error: "locked" };
     run.done[spotId] = true;
     // 時機「查看 X 前」的小劇場：在描述之前播（畫面負責播放順序）
     var before = (def.skits || []).filter(function (sk) { return sk.when.type === "spot" && sk.when.ref === spotId && !run.skits[sk.id]; });
@@ -316,6 +339,10 @@
       case "solved": return !!run.solved[w.ref];
       case "missed": return (run.qtries[w.ref] || 0) > 0;
       case "board": return run.phase !== "investigate";
+      case "time": {   // M5e：「日 N 時段」＝案件第 N 日的那個時段（或之後）
+        var rc = runClock(run);
+        return rc.day > w.day || (rc.day === w.day && SLOT_KEYS.indexOf(rc.slot) >= SLOT_KEYS.indexOf(w.slot));
+      }
       default: return false;
     }
   }
@@ -552,6 +579,13 @@
     var r = rating(run), order = "SABC";
     if (!entry.best || order.indexOf(r) < order.indexOf(entry.best)) entry.best = r;
     if (save.active === run.caseId) { syncTime(save); save.active = null; }
+    // M5e：第一次結案才給【餘韻】的信賴，後日談排到隔天早上（今日畫面播）
+    var after = null;
+    if (entry.cleared !== true && def.aftermath) {
+      after = (def.aftermath.trust || []).map(function (x) { return { who: x.who, n: x.n, total: addTrust(save, x.who, x.n) }; });
+      if (!Array.isArray(save.aftermath)) save.aftermath = [];
+      save.aftermath.push({ caseId: run.caseId, day: clockOf(save.time).day + 1, gives: after });
+    }
     entry.cleared = true;
     Object.keys(run.identified).forEach(function (e) {
       var c = cardDef(def, e);
@@ -564,18 +598,33 @@
     (def.cast || []).forEach(function (c) { save.castSeen[c] = true; });
     var next = CASE_ORDER[CASE_ORDER.indexOf(run.caseId) + 1];
     if (next && save.unlocked.indexOf(next) < 0) save.unlocked.push(next);
-    run.result = { rating: r, monologues: monos };
+    run.result = { rating: r, monologues: monos, aftermath: !!after };
     entry.last = run.result;
     entry.run = null;
     return run.result;
   }
 
 
+  // 到了日子的餘韻：從佇列拿出來（畫面播完就不再播）。推理中不播
+  function takeAftermath(save) {
+    var run = activeRun(save);
+    if (run && run.phase !== "investigate") return [];
+    if (!Array.isArray(save.aftermath) || !save.aftermath.length) return [];
+    var today = clockOf(save.time).day, due = [], left = [];
+    save.aftermath.forEach(function (a) {
+      var def = getCase(a.caseId);
+      if (a.day <= today && def && def.aftermath) due.push({ caseId: a.caseId, title: def.title, lines: def.aftermath.lines, gives: a.gives || [] });
+      else if (def && def.aftermath) left.push(a);
+    });
+    save.aftermath = left;
+    return due;
+  }
+
   // normalizeRun(def, run) → run|null
   //   讀檔時把 run 與案件資料對齊：caseId 不符（或不是物件）→ null（丟棄）；
   //   缺少或欄位不全的病人補成 {level:0,cured:false,lost:false}；推理板補齊 who/what/how/why/deep。
   //   形狀檢查（cards 是陣列、phase 合法等）仍由畫面端 validRun() 負責。
-  function normalizeRun(def, run) {
+  function normalizeRun(def, run, save) {
     if (!def || !run || typeof run !== "object" || Array.isArray(run) || run.caseId !== def.id) return null;
     if (!run.patients || typeof run.patients !== "object" || Array.isArray(run.patients)) run.patients = {};
     (def.patients || []).forEach(function (p) {
@@ -590,6 +639,11 @@
     run.world = run.world === true;                                  // M3a 以前的存檔沒有這些欄位
     if (typeof run.spent !== "number" || !(run.spent >= 0)) run.spent = 0;
     if (typeof run.synced !== "number" || !(run.synced >= 0) || run.synced > run.spent) run.synced = run.spent;
+    if (typeof run.t0 !== "number" || !(run.t0 >= 0)) {   // M5e 以前的存檔
+      // 日曆模式：記上的時辰都在 save.time 裡，開始時刻＝save.time－synced（qa 2026-12-17：午後開始的也對）
+      if (run.world && save && typeof save.time === "number" && save.time - run.synced >= 0) run.t0 = save.time - run.synced;
+      else run.t0 = typeof run.startDay === "number" ? (run.startDay - 1) * HOURS_PER_DAY : 0;
+    }
     if (!run.board || typeof run.board !== "object" || Array.isArray(run.board)) run.board = {};
     SLOTS.concat(["deep"]).forEach(function (k) { if (!own(run.board, k) || run.board[k] === undefined) run.board[k] = null; });
     return run;
@@ -605,13 +659,13 @@
     activeRun: activeRun, syncTime: syncTime, passTime: passTime, restSlot: restSlot, sleep: sleep,
     deadlineOf: deadlineOf, nextStory: nextStory,
     registerCase: registerCase, addCard: addCard, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
-    startCase: startCase, normalizeRun: normalizeRun, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
+    startCase: startCase, normalizeRun: normalizeRun, skitDue: skitDue, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
     toBoard: toBoard, backToInvestigate: backToInvestigate,
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
     canPress: canPress, press: press,
     evidenceTags: evidenceTags, testable: testable, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy, remedyBox: remedyBox,
     placeCard: placeCard, submit: submit, currentRebuttal: currentRebuttal, present: present,
-    rating: rating, deepOption: deepOption, finish: finish
+    rating: rating, deepOption: deepOption, finish: finish, takeAftermath: takeAftermath, runClock: runClock
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PriTestYakushiCore = api;
