@@ -561,4 +561,13 @@ test("M3b：存檔的 world 欄位補齊；壞資料丟掉", function () {
   assert.deepStrictEqual(Core.normalizeSave({ v: 2, world: [1] }).world, { met: {}, observed: {}, talked: {} });
 });
 
+test("M3c：存檔的 money／passes／chores 補齊；壞資料丟掉", function () {
+  var n = Core.newSave();
+  assert.strictEqual(n.money, 0); assert.strictEqual(n.passes, 0); assert.deepStrictEqual(n.chores, { day: 0, done: {} });
+  var s = Core.normalizeSave({ v: 2, money: 5.7, passes: -2, chores: { day: "3", done: { l1: 1 } } });
+  assert.strictEqual(s.money, 5); assert.strictEqual(s.passes, 0); assert.deepStrictEqual(s.chores, { day: 3, done: { l1: 1 } });
+  s = Core.normalizeSave({ v: 2, money: "abc", chores: [1] });
+  assert.strictEqual(s.money, 0); assert.deepStrictEqual(s.chores, { day: 0, done: {} });
+});
+
 console.log("\n" + passed + " passed");

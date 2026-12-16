@@ -82,6 +82,31 @@ test("地圖：每個時段至少有一位人物在地圖上，路人不超過 8
   }
 });
 
+// M3c：日課
+var Chores = require(path.join(SRC, "yakushi_chores.js"));
+Chores.registerChores(require(path.join(CASES, "yakushi_daily.js")));
+test("日課：5 種，地點都在地圖上，每種至少 3 題，答案在選項範圍內", function () {
+  var types = Chores.getChores().types;
+  assert.deepStrictEqual(types.map(function (t) { return t.id; }).sort(), ["carry", "errand", "kitchen", "laundry", "sweep"]);
+  types.forEach(function (t) {
+    assert.ok(MapRules.place(t.place), t.id + " 的地點不在地圖上");
+    assert.ok(t.questions.length >= 3, t.id);
+    t.questions.forEach(function (q) {
+      assert.ok(q.answer >= 0 && q.answer < q.options.length, q.id);
+      q.gives.forEach(function (g) { if (g.kind === "herb") assert.ok(Herbs.get(g.id), q.id + " 的藥材 " + g.id); });
+    });
+  });
+});
+test("日課：每種都答對一次（每天早上做一種），錢、許可、藥材冊都有增加", function () {
+  var s = Core.newSave();
+  Chores.getChores().types.forEach(function (t, i) {
+    s.time = i * Core.HOURS_PER_DAY;
+    var q = Chores.questionFor(s, t.id), r = Chores.answer(s, t.id, q.id, q.answer);
+    assert.ok(r.ok && r.correct, t.id);
+  });
+  assert.ok(s.money >= 5); assert.ok(s.passes >= 1); assert.ok(Object.keys(s.herbsSeen).length >= 1);
+});
+
 test("已登記案件數 ≥ " + REQUIRED, function () { assert.ok(defs.length >= REQUIRED, "只有 " + defs.length + " 案"); });
 
 test("人物：12 人，案件 cast 都存在", function () {
