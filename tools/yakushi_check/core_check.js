@@ -59,6 +59,16 @@ test("normalizeSave：壞資料重建、缺欄位補齊", function () {
   assert.deepStrictEqual(s.monologues, {});
   assert.strictEqual(s.herbsSeen.banxia, true);
 });
+test("normalizeSave：舊存檔已通關前一案就補解鎖下一案", function () {
+  var s = Core.normalizeSave({ unlocked: ["case0", "case1", "case2", "case3", "case4"], cases: { case4: { cleared: true } } });
+  assert.ok(s.unlocked.indexOf("case5") >= 0);
+  var t = Core.normalizeSave({ unlocked: ["case0", "case1"], cases: { case1: { cleared: false } } });
+  assert.deepStrictEqual(t.unlocked, ["case0", "case1"]);
+  var u = Core.normalizeSave({ unlocked: ["case0", "case1"], cases: { case0: { cleared: true } } });
+  assert.deepStrictEqual(u.unlocked, ["case0", "case1"]);   // 已解鎖的不重複加入
+  var w = Core.normalizeSave({ unlocked: ["case0"], cases: { case0: null, case1: "x", case2: [1], case3: { cleared: "true" } } });
+  assert.deepStrictEqual(w.unlocked, ["case0"]);             // 壞資料不拋例外、不解鎖
+});
 test("startCase：鎖住的案件不能開始", function () {
   var s = Core.newSave();
   assert.deepStrictEqual(Core.startCase(s, "case1"), { error: "locked" });

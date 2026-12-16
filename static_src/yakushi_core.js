@@ -28,6 +28,11 @@
     ["cases", "herbsSeen", "monologues", "castSeen"].forEach(function (k) {
       if (raw[k] && typeof raw[k] === "object" && !Array.isArray(raw[k])) s[k] = raw[k];
     });
+    // 新增案件後，舊存檔已通關前一案的，補解鎖下一案（finish() 只在結案當下解鎖）
+    for (var i = 1; i < CASE_ORDER.length; i++) {
+      var prev = s.cases[CASE_ORDER[i - 1]];
+      if (prev && typeof prev === "object" && prev.cleared === true && s.unlocked.indexOf(CASE_ORDER[i]) < 0) s.unlocked.push(CASE_ORDER[i]);
+    }
     return s;
   }
 
