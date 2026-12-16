@@ -6,6 +6,7 @@
   "use strict";
   var KEY = "pritest-yakushi-save";
   var Core = window.PriTestYakushiCore, Cast = window.PriTestYakushiCast;
+  var Chores = window.PriTestYakushiChores;   // 日課規則（M3c）
   var MapR = window.PriTestYakushiMap;   // 地圖規則（M3b）。不叫 Map，免得蓋掉 ES6 的全域 Map
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
@@ -50,7 +51,7 @@
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
-    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", mplace: null, npc: null, npcNote: "" };
+    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", mplace: null, npc: null, npcNote: "", chore: null };
   var appEl = null;
 
   function curRun() { return ui.caseId && state.cases[ui.caseId] ? state.cases[ui.caseId].run || null : null; }
@@ -172,6 +173,12 @@
       h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-case">' +
         esc(t(mark.active ? "ys_place_case_go" : "ys_place_case_start", { title: def ? def.title : "" })) + "</button>";
     }
+    var ct = Chores.typeAt(pl.id);
+    if (ct) {
+      var av = Chores.available(state);
+      if (av.ok) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-chore">' + esc(t("ys_chore_btn", { name: ct.name })) + "</button>";
+      else if (av.error !== "busy") h += '<p class="ys-day-note" id="ys-place-chore-note">' + esc(t(av.error === "done" ? "ys_chore_done_today" : "ys_chore_morning_only")) + "</p>";
+    }
     h += '<div class="ys-row">';
     here.forEach(function (p) { h += '<button type="button" class="ys-btn" data-ys-npc="' + esc(p.id) + '">' + esc(npcLabel(p.id)) + "</button>"; });
     if (!here.length) h += '<p class="ys-day-note">' + esc(t("ys_place_empty")) + "</p>";
@@ -195,7 +202,8 @@
   }
   function screenDay() {
     var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, mark = MapR.storyMark(state);
-    var h = clockBar() + '<div id="ys-day" class="ys-day">' + mapHtml() + placePanelHtml() + npcCardHtml();
+    var h = clockBar() + '<p id="ys-wallet" class="ys-wallet">' + esc(t("ys_wallet", { money: state.money || 0, passes: state.passes || 0 })) + "</p>" +
+      '<div id="ys-day" class="ys-day">' + mapHtml() + placePanelHtml() + npcCardHtml();
     if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
     if (run && def) {
       h += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
@@ -204,11 +212,22 @@
       var mp = mark ? MapR.place(mark.place) : null;
       h += '<p class="ys-day-note">' + esc(mp ? t("ys_day_story_at", { place: mp.name }) : t("ys_day_quiet")) + "</p>";
     }
+    if (Chores.available(state).ok) h += '<p class="ys-day-note">' + esc(t("ys_chore_hint")) + "</p>";
     var busy = !!run && run.phase !== "investigate";
     h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-rest"' + (busy ? " disabled" : "") + ">" + esc(t("ys_rest")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-sleep"' + (busy ? " disabled" : "") + ">" + esc(t("ys_sleep")) + "</button></div>" +
       '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-day-close">' + esc(t("ys_day_close")) + "</button></div></div>";
     return h;
+  }
+
+  function screenChore() {
+    var c = ui.chore, ty = c ? Chores.type(c.type) : null, q = null;
+    if (ty) ty.questions.forEach(function (x) { if (x.id === c.qid) q = x; });
+    if (!q) { ui.screen = "day"; return screenDay(); }
+    var h = clockBar() + '<div id="ys-chore" class="ys-chore"><p class="ys-npc-name">' + esc(t("ys_chore_title", { name: ty.name, title: q.title })) + "</p>" +
+      '<p class="ys-chore-ask">' + esc(q.ask) + '</p><div class="ys-chore-opts">';
+    q.options.forEach(function (o, i) { h += '<button type="button" class="ys-btn" data-ys-chore-opt="' + i + '">' + esc(o) + "</button>"; });
+    return h + "</div>" + smallBtn("ys-chore-back", "ys_chore_back", false, true) + "</div>";
   }
 
   function screenTitle() {
@@ -726,7 +745,7 @@
   }
 
   var SCREENS = { title: screenTitle, story: screenStory, investigate: screenInvestigate, board: screenBoard, lab: screenLab, book: screenBook,
-    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay };
+    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay, chore: screenChore };
 
   function render() {
     if (!appEl) return;
@@ -854,6 +873,19 @@
     var el = e.target && e.target.closest ? e.target.closest("button, [data-ys-act], [data-ys-card]") : null;
     if (!el || !appEl.contains(el) || el.disabled) return;
     var d = el.dataset, run = curRun();
+    if (d.ysChoreOpt !== undefined && ui.chore) {
+      var ch = ui.chore, cty = Chores.type(ch.type), res = Chores.answer(state, ch.type, ch.qid, Number(d.ysChoreOpt));
+      ui.chore = null;
+      if (!res.ok) { ui.screen = "day"; render(); return; }
+      save();
+      var out = res.lines.concat([{ who: null, text: t("ys_chore_pay", { n: res.pay }) }]);
+      res.gives.forEach(function (g) {
+        out.push({ who: null, text: g.kind === "money" ? t("ys_chore_gain_money", { n: g.n }) : g.kind === "pass" ? t("ys_chore_gain_pass", { n: g.n })
+          : t("ys_chore_gain_herb", { name: herbName(g.id) }) });
+      });
+      playLines(out, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_chore_finished"); render(); }, cty ? cty.name : "");
+      return;
+    }
     if (d.ysMplace) { ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null; render(); return; }
     if (d.ysNpc) { ui.npc = d.ysNpc; ui.npcNote = ""; ui.mplace = null; render(); return; }
     if (d.ysCase) { openCase(d.ysCase); return; }
@@ -942,6 +974,13 @@
       case "ys-open-cast": ui.screen = "cast"; render(); break;
       case "ys-journal-close": case "ys-cast-close": ui.screen = "title"; render(); break;
       case "ys-back-title": ui.story = null; ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = run && run.world ? "day" : "title"; render(); break;
+      case "ys-place-chore": {
+        var pty = ui.mplace ? Chores.typeAt(ui.mplace) : null, pq = pty ? Chores.questionFor(state, pty.id) : null;
+        if (!pty || !pq || !Chores.available(state).ok) { render(); break; }
+        ui.mplace = null; ui.chore = { type: pty.id, qid: pq.id };
+        playLines(pq.lines, function () { ui.screen = "chore"; render(); }, pty.name);
+      } break;
+      case "ys-chore-back": ui.chore = null; ui.screen = "day"; render(); break;
       case "ys-place-close": ui.mplace = null; render(); break;
       case "ys-place-case": { var mk = MapR.storyMark(state); ui.mplace = null; if (mk) openCase(mk.caseId); } break;
       case "ys-npc-close": ui.npc = null; ui.npcNote = ""; render(); break;

@@ -55,6 +55,11 @@
 .ys-npc-card { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--ys-line); border-radius: 4px; }
 .ys-npc-name { margin: 0 0 4px; font-weight: bold; }
 .ys-npc-looks, .ys-npc-doing, .ys-npc-note { margin: 0 0 4px; }
+.ys-wallet { margin: 0 0 4px; font-size: .85rem; color: var(--ys-gold); }
+.ys-chore { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--ys-line); border-radius: 4px; }
+.ys-chore-ask { margin: 0 0 8px; }
+.ys-chore-opts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.ys-chore-opts .ys-btn { min-height: 44px; text-align: left; }
 .ys-npc-tags { margin: 0 0 4px; font-size: .85rem; color: var(--ys-red); }
 @media (prefers-reduced-motion: reduce) { .ys-npc, .ys-walker { transition: none; } }
 @media (max-width: 480px) {   /* 手機：地圖改直式（座標是百分比，會等比拉開），人偶與地名縮小 */

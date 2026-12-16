@@ -269,7 +269,39 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   }
   // M3b：案 1 的劇情日是第 3 日，睡到那天，到長樂宮開始
   await tap("#ys-open-day");
+  // M3c：第 2 日早上，到浣衣局做日課
+  while ((await st()).time < 12) await tap("#ys-sleep");
+  assert.strictEqual((await st()).time % 12, 0, "停在早上");
+  assert.ok((await page.textContent("#ys-wallet")).indexOf("錢 0 文") >= 0);
+  await tap('[data-ys-mplace="laundry"]');
+  var cq = await page.evaluate(function () {
+    var s = window.PriTestYakushi._debugState(), q = window.PriTestYakushiChores.questionFor(s, "laundry");
+    return { id: q.id, answer: q.answer, n: q.lines.length };
+  });
+  var tChore = (await st()).time;
+  await tap("#ys-place-chore");
+  if (cq.n) await tap("#ys-story-skip");            // 題目的演出
+  assert.strictEqual(await page.locator("#ys-chore").count(), 1, "演出播完要進選擇畫面");
+  await tap('[data-ys-chore-opt="' + cq.answer + '"]');
+  await tap("#ys-story-skip");                       // 結果
+  var sc = await st();
+  assert.strictEqual(sc.time, tChore + 3, "日課耗 1 時段");
+  assert.strictEqual(sc.chores.done[cq.id], 1);
+  assert.ok(sc.money >= 1);
+  assert.ok((await page.textContent("#ys-day")).indexOf("日課做完了") >= 0);
+  assert.ok((await page.textContent("#ys-wallet")).indexOf("錢 " + sc.money + " 文") >= 0);
+  await tap('[data-ys-mplace="laundry"]');
+  assert.strictEqual(await page.locator("#ys-place-chore").count(), 0, "一天只能做一次");
+  assert.ok((await page.textContent("#ys-place-chore-note")).length > 0);
+  await tap("#ys-place-close");
+  // 先不做：不耗時間（隔天早上用搬藥試）
   while ((await st()).time < 24) await tap("#ys-sleep");
+  await tap('[data-ys-mplace="clinic"]');
+  await tap("#ys-place-chore");
+  var cn = await page.evaluate(function () { var s = window.PriTestYakushi._debugState(); return window.PriTestYakushiChores.questionFor(s, "carry").lines.length; });
+  if (cn) await tap("#ys-story-skip");
+  await tap("#ys-chore-back");
+  assert.strictEqual((await st()).time, 24, "先不做不耗時間");
   assert.strictEqual(await page.locator('[data-ys-mplace="changle"] .ys-mark').count(), 1, "案 1 的地點要有「！」");
   await tap('[data-ys-mplace="changle"]');
   await tap("#ys-place-case");

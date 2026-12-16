@@ -166,6 +166,19 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_place_case_start", "事件：{title}"),
     ("ys_place_empty", "現在這裡沒有人。"),
     ("ys_place_close", "關閉"),
+    # M3c 日課
+    ("ys_wallet", "錢 {money} 文・出宮許可 {passes}"),
+    ("ys_chore_btn", "日課：{name}（1 時段）"),
+    ("ys_chore_hint", "早上是做日課的時間。"),
+    ("ys_chore_done_today", "今天的日課已經做完了。"),
+    ("ys_chore_morning_only", "日課只在早上做。"),
+    ("ys_chore_title", "日課・{name}「{title}」"),
+    ("ys_chore_back", "先不做了"),
+    ("ys_chore_pay", "工錢 {n} 文。"),
+    ("ys_chore_gain_money", "另外得到 {n} 文。"),
+    ("ys_chore_gain_pass", "出宮許可 +{n}。"),
+    ("ys_chore_gain_herb", "認得了藥材：{name}（記進藥材冊）"),
+    ("ys_chore_finished", "日課做完了。"),
 )
 
 YAKUSHI_ZH: dict[str, str] = {k: zh for k, zh in _ROWS}
