@@ -1042,9 +1042,12 @@ def build(out_dir: Path) -> list[str]:
     world = yw.load_world(cast)
     cal = load_calendar(defs, {p["id"] for p in world["places"]})
     yw.check_links(world, defs, cal)
+    from site_src import yakushi_daily as yd   # 延後 import，理由同 yakushi_world
+    daily = yd.load_daily(world, cast)
+    (out_dir / yd.DAILY_JS).write_text(yd.daily_to_js(daily), encoding="utf-8")
     (out_dir / CALENDAR_JS).write_text(calendar_to_js(cal), encoding="utf-8")
     (out_dir / yw.WORLD_JS).write_text(yw.world_to_js(world), encoding="utf-8")
-    written += [CALENDAR_JS, yw.WORLD_JS]
+    written += [CALENDAR_JS, yw.WORLD_JS, yd.DAILY_JS]
     return written
 
 
@@ -1092,6 +1095,9 @@ def main(argv: list[str]) -> int:
                 yw.check_links(world, defs, cal)
                 print("日曆檢查通過")
                 print("地圖與人物檢查通過")
+                from site_src import yakushi_daily as yd
+                yd.load_daily(world, cast)
+                print("日課檢查通過")
             print(f"劇本檢查通過（{len(files)} 份）")
         elif len(files) > 1:
             print(f"合計：{len(files)} 份，玩家看得到的中文字約 {total_chars:,}（全作目標 100,000）")

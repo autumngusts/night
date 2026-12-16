@@ -15,6 +15,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from site_src import yakushi_script as ys  # noqa: E402
 from site_src import yakushi_world as yw  # noqa: E402
+from site_src import yakushi_daily as yd  # noqa: E402
 
 BASE = """// 測試用最小劇本
 【需求】
@@ -553,6 +554,94 @@ def links():
 
 
 check("交叉檢查：日曆地點、跟上去的對象", links)
+
+DAILY_OK = """【日課 laundry】洗衣
+地點：a
+
+【日課題 l1】黃漬
+旁白：袖口一圈黃。
+問：這是什麼？
+選項：薑黃、雄黃、蛋黃
+答案：薑黃
+獲得：錢 2、藥材 甘草、許可 1
+對了：卯卯：薑黃。
+對了：旁白：洗掉了。
+錯了：旁白：沒洗掉。
+
+【日課題 l2】紅點
+問：這是什麼？
+選項：紅花、胭脂
+答案：胭脂
+對了：卯卯：胭脂。
+錯了：旁白：不對。
+
+【日課題 l3】白粉
+問：這是什麼？
+選項：麵粉、石灰
+答案：麵粉
+對了：卯卯：麵粉。
+錯了：旁白：不對。
+"""
+
+
+def daily_ok():
+    d = yd.parse_daily(DAILY_OK, "laundry.txt", {"a", "b"}, ys.load_cast(), ys.load_herb_names())
+    assert (d["id"], d["name"], d["place"]) == ("laundry", "洗衣", "a"), d
+    q = d["questions"][0]
+    assert q["lines"] == [{"who": None, "text": "袖口一圈黃。"}], q["lines"]
+    assert (q["ask"], q["options"], q["answer"]) == ("這是什麼？", ["薑黃", "雄黃", "蛋黃"], 0)
+    assert q["gives"] == [{"kind": "money", "n": 2}, {"kind": "herb", "id": "gancao"}, {"kind": "pass", "n": 1}], q["gives"]
+    assert q["right"] == [{"who": "maomao", "text": "薑黃。"}, {"who": None, "text": "洗掉了。"}], q["right"]
+    assert d["questions"][1]["gives"] == [] and d["questions"][1]["lines"] == [] and d["questions"][1]["answer"] == 1
+    js = yd.daily_to_js({"types": [d]})
+    assert "registerChores(DEF)" in js and "PriTestYakushiChores" in js
+
+
+check("日課檔：正確範例", daily_ok)
+
+# (說明, 錯的文字, 錯誤訊息要包含的字)
+DAILY_BAD = [
+    ("沒有【日課】", DAILY_OK.replace("【日課 laundry】洗衣\n地點：a\n", ""), "【日課】"),
+    ("地點不在地圖上", DAILY_OK.replace("地點：a", "地點：zz"), "zz"),
+    ("答案不在選項裡", DAILY_OK.replace("答案：薑黃", "答案：硃砂"), "選項"),
+    ("只有一個選項", DAILY_OK.replace("選項：紅花、胭脂", "選項：胭脂"), "2～4"),
+    ("選項重複", DAILY_OK.replace("選項：紅花、胭脂", "選項：胭脂、胭脂"), "重複"),
+    ("沒寫問", DAILY_OK.replace("問：這是什麼？\n選項：紅花", "選項：紅花"), "問"),
+    ("沒寫對了", DAILY_OK.replace("對了：卯卯：胭脂。\n", ""), "對了"),
+    ("沒寫錯了", DAILY_OK.replace("錯了：旁白：沒洗掉。\n", ""), "錯了"),
+    ("獲得寫錯", DAILY_OK.replace("獲得：錢 2", "獲得：金子 2"), "錢 N"),
+    ("藥材不存在", DAILY_OK.replace("藥材 甘草", "藥材 仙丹"), "仙丹"),
+    ("題目太少", DAILY_OK[:DAILY_OK.index("【日課題 l3】")], "至少 3 題"),
+    ("題目 id 重複", DAILY_OK.replace("【日課題 l3】", "【日課題 l2】"), "重複"),
+    ("問之後還有對白", DAILY_OK.replace("問：這是什麼？\n選項：薑黃", "問：這是什麼？\n旁白：多的一句。\n選項：薑黃"), "「問」之後"),
+]
+
+
+def daily_bad(text, needle):
+    def fn():
+        try:
+            yd.parse_daily(text, "laundry.txt", {"a", "b"}, ys.load_cast(), ys.load_herb_names())
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+            assert str(e).startswith("laundry.txt"), str(e)
+            return
+        raise AssertionError("沒有被擋下")
+    return fn
+
+
+for label, text, needle in DAILY_BAD:
+    check("日課檔錯誤：" + label, daily_bad(text, needle))
+
+
+def real_daily():
+    w = yw.load_world(ys.load_cast())
+    d = yd.load_daily(w)
+    assert [t["id"] for t in d["types"]] == ["carry", "errand", "kitchen", "laundry", "sweep"], d["types"]
+    for t in d["types"]:
+        assert len(t["questions"]) >= yd.CHORE_MIN_QUESTIONS, t["id"]
+
+
+check("yakushi_story/daily 通過", real_daily)
 
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)
