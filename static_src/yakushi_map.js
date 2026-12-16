@@ -128,6 +128,14 @@
     var slot = C().clockOf(save.time).slot;
     return { ok: true, text: (own(p.observe, slot) && p.observe[slot]) || p.observe["default"] || "" };
   }
+  // M4：【接觸 id】信賴N。信賴到 N 以上就用，挑符合的最高那段
+  function trustLines(p, save, id) {
+    for (var n = C().trustOf(save, id); n >= 1; n--) {
+      var k = "trust" + n;
+      if (own(p.contact, k) && p.contact[k] && p.contact[k].length) return p.contact[k];
+    }
+    return null;
+  }
   function contact(save, id) {
     var p = person(id);
     if (!p || !positionAt(id, save.time, save)) return { error: "absent" };
@@ -139,7 +147,7 @@
     if (r.error) return r;
     w.talked[id] = c.day;
     if (!slotLines || wasKnown) { w.met[id] = true; save.castSeen[id] = true; }
-    var lines = slotLines || (first && p.contact.first) || p.contact["default"] || [];
+    var lines = slotLines || (first && p.contact.first) || trustLines(p, save, id) || p.contact["default"] || [];
     return { ok: true, first: first, lines: lines };
   }
   function followable(save, id) {

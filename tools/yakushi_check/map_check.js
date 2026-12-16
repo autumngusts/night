@@ -179,5 +179,22 @@ test("壞的 save.world：observe／known 照常運作", function () {
   assert.strictEqual(Map.known(s, "xiaoman"), false);
   assert.ok(Map.observe(s, "xiaoman").ok);
 });
+test("contact：信賴到 N 以上換對白（時段對白 > 初次 > 信賴 > 其他）", function () {
+  var p = Map.person("xiaoman");
+  p.contact.trust2 = [{ who: "xiaoman", text: "信賴二" }];
+  p.contact.trust4 = [{ who: "xiaoman", text: "信賴四" }];
+  try {
+    var s = Core.newSave(); s.castSeen.xiaoman = true;
+    assert.strictEqual(Map.contact(s, "xiaoman").lines[0].text, "平常", "信賴 0");
+    s.time = 0; s.trust = { xiaoman: 3 };
+    assert.strictEqual(Map.contact(s, "xiaoman").lines[0].text, "信賴二", "信賴 3：用 2 的");
+    s.time = 0; s.trust = { xiaoman: 5 };
+    assert.strictEqual(Map.contact(s, "xiaoman").lines[0].text, "信賴四", "信賴 5：用最高的 4");
+    s.time = 4 * 12 + 9;
+    assert.strictEqual(Map.contact(s, "xiaoman").lines[0].text, "睡了", "時段對白優先");
+    var s2 = Core.newSave(); s2.trust = { xiaoman: 5 };
+    assert.strictEqual(Map.contact(s2, "xiaoman").lines[0].text, "初次", "第一次見面優先");
+  } finally { delete p.contact.trust2; delete p.contact.trust4; }
+});
 
 console.log("\n" + passed + " passed");
