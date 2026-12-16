@@ -352,7 +352,9 @@ def real_calendar():
     for src, _ in ys.CASE_FILES:
         d = ys.parse_full((ys.STORY_DIR / src).read_text(encoding="utf-8"), src, cast).d
         defs[d["id"]] = d
-    cal = ys.load_calendar(defs)
+    w = yw.load_world(cast)
+    cal = ys.load_calendar(defs, {p["id"] for p in w["places"]})
+    yw.check_links(w, defs, cal)
     assert [e["caseId"] for e in cal["entries"]] == list(defs), cal
 
 
@@ -467,6 +469,89 @@ def real_world():
 
 
 check("yakushi_story/world、npc 通過", real_world)
+
+FOLLOW = "\n【跟上去 f1】跟上去看看\n對象：小滿\n日：1\n時段：早\n獲得：tes1\n旁白：她去了乙處。\n"
+
+
+def follow_ok():
+    d = ys.parse(BASE + FOLLOW, "base.txt")
+    assert d["follows"] == [{"id": "f1", "title": "跟上去看看", "npc": "xiaoman", "day": 1, "slots": ["morning"],
+                             "requires": [], "gives": ["tes1"], "lines": [{"who": None, "text": "她去了乙處。"}]}], d["follows"]
+    assert ys.parse(BASE, "base.txt")["follows"] == []
+
+
+check("【跟上去】：正確範例", follow_ok)
+
+# (說明, 整份劇本, 錯誤訊息要包含的字)
+FOLLOW_BAD = [
+    ("沒寫對象", BASE + FOLLOW.replace("對象：小滿\n", ""), "對象"),
+    ("對象不是人物", BASE + FOLLOW.replace("對象：小滿", "對象：路人甲"), "對象"),
+    ("時段寫錯", BASE + FOLLOW.replace("時段：早", "時段：清晨"), "時段"),
+    ("日不是數字", BASE + FOLLOW.replace("日：1", "日：一"), "日"),
+    ("沒寫獲得", BASE + FOLLOW.replace("獲得：tes1\n", ""), "獲得"),
+    ("獲得的卡不存在", BASE + FOLLOW.replace("獲得：tes1", "獲得：zz9"), "zz9"),
+    ("沒有對白", BASE + FOLLOW.replace("旁白：她去了乙處。\n", ""), "沒有對白"),
+    # ev_f 只有跟上去拿得到，卻被疑點 q1 當成「需要」
+    ("只有跟上去拿得到的卡被疑點用到",
+     BASE.replace("需要：ev1\n答案", "需要：ev_f\n答案") + FOLLOW.replace("獲得：tes1", "獲得：ev_f") + "\n【卡片 ev_f】跟來的\n種類：證物\n",
+     "額外證據"),
+    ("重複", BASE + FOLLOW + FOLLOW, "重複"),
+]
+
+
+def follow_bad(text, needle):
+    def fn():
+        try:
+            ys.parse(text, "base.txt")
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+            return
+        raise AssertionError("沒有被擋下")
+    return fn
+
+
+for label, text, needle in FOLLOW_BAD:
+    check("【跟上去】錯誤：" + label, follow_bad(text, needle))
+
+
+def calendar_place():
+    text = CAL_OK.replace("期限：1\n", "期限：1\n地點：a\n").replace("日：4\n", "日：4\n地點：b\n")
+    cal = ys.parse_calendar(text, "cal.txt", CAL_HOURS, {"a", "b"})
+    assert [e["place"] for e in cal["entries"]] == ["a", "b"], cal
+    for bad, needle in ((CAL_OK, "地點"), (text.replace("地點：b", "地點：zz"), "zz")):
+        try:
+            ys.parse_calendar(bad, "cal.txt", CAL_HOURS, {"a", "b"})
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+        else:
+            raise AssertionError("沒有被擋下：" + needle)
+
+
+check("日曆：地點（有地圖時必填、要在地圖上）", calendar_place)
+
+
+def links():
+    w = yw.parse_map(MAP_OK, "map.txt")
+    yw.parse_npcs(w, [("xiaoman.txt", NPC_OK)], ys.load_cast())
+    yw.finalize(w)
+    cal = {"volumes": [{"id": 1}], "entries": [{"caseId": "t1", "volume": 1, "day": 2, "days": 2, "place": "a"}]}
+    d = ys.parse(BASE + FOLLOW, "base.txt")
+    yw.check_links(w, {"t1": d}, cal)                       # 第 1 天早上：覆寫成在乙處 → 跟得到
+    for txt, cal2, needle in (
+        (FOLLOW.replace("對象：小滿", "對象：韓當"), cal, "沒有人物檔"),
+        (FOLLOW.replace("時段：早", "時段：暮"), cal, "永遠跟不到"),           # 小滿暮時沒有日程
+        (FOLLOW.replace("日：1", "日：3"), cal, "超過期限"),
+        (FOLLOW, {"volumes": [{"id": 1}], "entries": [{"caseId": "t1", "volume": 1, "day": 2, "days": 2, "place": "c"}]}, "卷 2 才開放"),
+    ):
+        try:
+            yw.check_links(w, {"t1": ys.parse(BASE + txt, "base.txt")}, cal2)
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+        else:
+            raise AssertionError("沒有被擋下：" + needle)
+
+
+check("交叉檢查：日曆地點、跟上去的對象", links)
 
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)

@@ -37,6 +37,7 @@ CASE_FILES: tuple[tuple[str, str], ...] = (
 )
 
 SPOT_KINDS = {"查看": "look", "問話": "talk"}
+SLOT_NAMES = {"早": "morning", "午": "noon", "暮": "dusk", "夜": "night"}   # 與 yakushi_world.SLOTS 一致
 CARD_KINDS = {"證物": "evidence", "證言": "testimony", "症狀": "symptom", "人物": "person", "反應": "reaction", "推論": "inference"}
 METHODS = {"細看": "look", "嗅": "smell", "嚐": "taste", "銀針": "silver", "溶水": "water", "加熱": "heat", "餵動物": "animal"}
 DIALOGUE = {"開場": "intro", "真相": "truth", "結尾": "outro", "獨語": "monologue"}
@@ -59,11 +60,12 @@ FIELDS: dict[str, dict[str, str]] = {
     "小劇場": {"時機": "when"},
     "追問": {"獲得": "gives", "時辰": "cost"},
     "人物": {"身分": "role"},
+    "跟上去": {"對象": "npc", "日": "day", "時段": "slots", "需要": "requires", "獲得": "gives"},
     "需求": {"負責": "owner", "狀態": "status", "調查點": "n_spots", "問話": "n_talks", "疑點": "n_puzzles",
            "必要疑點": "n_required", "小劇場": "n_skits", "追問": "n_presses", "推論卡": "n_inferences"},
 }
 # 先寫欄位、再寫對白的段落
-MIXED = {"深層選項", "疑點", "小劇場", "追問"}
+MIXED = {"深層選項", "疑點", "小劇場", "追問", "跟上去"}
 REQ_FIELDS = ("n_spots", "n_talks", "n_puzzles", "n_required", "n_skits", "n_presses", "n_inferences")
 STATUSES = ("草稿", "待審", "完成")
 ALL_FIELD_NAMES = {k for f in FIELDS.values() for k in f}
@@ -125,7 +127,7 @@ class _Parser:
             "places": [], "cards": {}, "tests": [], "patients": [], "medicineBox": [],
             "solution": None, "rebuttals": [], "deep": None,
             "story": {"intro": [], "truth": [], "outro": []}, "monologue": [],
-            "requiredPuzzles": [], "puzzles": [], "skits": [], "presses": [],
+            "requiredPuzzles": [], "puzzles": [], "skits": [], "presses": [], "follows": [],
         }
         self.meta: dict = {}                 # 【需求】（不輸出到遊戲）
         self.d["people"] = {}                # 本案配角（【人物 id】名字），只在這一案有效
@@ -156,7 +158,7 @@ class _Parser:
         if key is not None and kind not in ("試藥",) and not ID_RE.match(key):
             raise self.err(f"id「{key}」只能用英文小寫、數字、底線")
         dup_key = {"場所": "場所", "查看": "調查點", "問話": "調查點", "病人": "病人", "深層選項": "深層選項",
-                   "疑點": "疑點", "小劇場": "小劇場"}.get(kind)
+                   "疑點": "疑點", "小劇場": "小劇場", "跟上去": "跟上去"}.get(kind)
         if kind == "試藥":
             dup = f"試藥 {key} {title}"
         elif kind == "追問":
@@ -256,6 +258,12 @@ class _Parser:
         elif kind == "需求":
             self.obj = self.meta
             self.text = []
+        elif kind == "跟上去":
+            if not key or not title:
+                raise self.err("【跟上去】要寫 id 與標題，例如【跟上去 f_maid】跟著阿杏")
+            self.obj = {"id": key, "title": title, "npc": None, "day": None, "slots": [], "requires": [], "gives": [], "lines": []}
+            d["follows"].append(self.obj)
+            self.lines = self.obj["lines"]
         elif kind == "人物":
             # 名字與 id 已在 parse_full 的預掃描加進 self.cast，這裡只收「身分」與說明
             if not key or key not in d["people"]:
@@ -317,6 +325,22 @@ class _Parser:
 
     def field(self, key: str, label: str, value: str) -> None:
         o = self.obj
+        if self.sec == "跟上去" and key == "npc":
+            if value not in self.cast or self.cast[value] in self.d["people"]:
+                raise self.err(f"「對象」要寫 yakushi_cast.js 的人物（名字或 id）：{value}")
+            o["npc"] = self.cast[value]
+            return
+        if self.sec == "跟上去" and key == "day":
+            if not re.fullmatch(r"\d+", value) or int(value) < 1:
+                raise self.err(f"「日」要寫數字（案件的第幾天，從 1 開始）：{value}")
+            o["day"] = int(value)
+            return
+        if self.sec == "跟上去" and key == "slots":
+            names = [x for x in SPLIT_RE.split(value) if x]
+            if not names or any(x not in SLOT_NAMES for x in names):
+                raise self.err("「時段」要寫：早／午／暮／夜（可寫多個）")
+            o["slots"] = [SLOT_NAMES[x] for x in names]
+            return
         if key == "cast":
             names = _list(value)
             bad = [x for x in names if x not in self.cast]
@@ -427,6 +451,13 @@ class _Parser:
             if not pr["lines"]:
                 raise self.at(pr, f"【追問 {pr['spot']}】沒有對白")
             pr.setdefault("cost", 0 if pr["card"] else 1)
+        for f in d["follows"]:
+            if not f["npc"]:
+                raise self.at(f, f"【跟上去 {f['id']}】沒寫「對象」")
+            if not f["gives"]:
+                raise self.at(f, f"【跟上去 {f['id']}】沒寫「獲得」")
+            if not f["lines"]:
+                raise self.at(f, f"【跟上去 {f['id']}】沒有對白")
         self.check_refs(d)
         self.check_reach(d)
         self.check_meta(d)
@@ -508,6 +539,21 @@ class _Parser:
                 raise self.at(pr, f"【追問 {pr['spot']}】其他：出示錯的卡不能「獲得」東西")
             for ref in pr["gives"]:
                 need(ref, f"【追問 {pr['spot']}】的「獲得」", pr)
+        follow_cards: set[str] = set()
+        for f in d["follows"]:
+            for ref in f["requires"] + f["gives"]:
+                need(ref, f"【跟上去 {f['id']}】", f)
+            follow_cards |= set(f["gives"])
+        # 跟上去要碰對日子與時段，錯過就拿不到：「只有跟上去拿得到」的卡只能當額外證據。
+        # reach() 不算跟上去，所以 reach 拿不到、跟上去給的卡，就是只有跟上去拿得到的卡。
+        only_follow = follow_cards - set(reach(d)["cards"])
+        critical = [(ref, f"疑點 {q['id']}") for q in d["puzzles"] for ref in q["requires"] + q["answer"]] \
+            + [(ref, f"調查點 {s['id']} 的「需要」") for p in d["places"] for s in p["spots"] for ref in s.get("requires", [])] \
+            + [(d["solution"][k], "【正解】") for k in ("who", "what", "how", "why")]
+        for ref, where in critical:
+            if ref in only_follow:
+                raise ScriptError(f"{self.name}: {where} 用到只有【跟上去】才拿得到的卡 {ref}；"
+                                  "跟上去錯過時段就拿不到，只能當額外證據（同一張卡也能從調查點等拿到就沒問題）")
 
     # ---- 可取得性（與 tools/yakushi_check/cases_check.js 同樣的規則，給寫手提早看到）----
     def check_reach(self, d: dict) -> None:
@@ -868,7 +914,7 @@ def _min_days(hours: int) -> int:
     return max(1, -(-hours // HOURS_PER_DAY))
 
 
-def parse_calendar(text: str, name: str, case_hours: dict[str, int]) -> dict:
+def parse_calendar(text: str, name: str, case_hours: dict[str, int], place_ids: set[str] | None = None) -> dict:
     """日曆檔 → {"volumes": [...], "entries": [...]}。case_hours：案件 id → 劇本的「時辰」，依 CASE_FILES 的順序。"""
     volumes: list[dict] = []
     entries: list[dict] = []
@@ -902,7 +948,7 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int]) -> dict:
                     raise err(lineno, f"不認得的案件 {ident}（要是 CASE_FILES 裡的案件）")
                 if any(e["caseId"] == ident for e in entries):
                     raise err(lineno, f"【劇情日 {ident}】重複")
-                cur = {"caseId": ident, "volume": None, "day": None, "days": None, "_line": lineno}
+                cur = {"caseId": ident, "volume": None, "day": None, "days": None, "place": None, "_line": lineno}
                 entries.append(cur)
             continue
         if cur is None or "：" not in line:
@@ -916,6 +962,10 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int]) -> dict:
             cur["day"] = num(lineno, key, value)
         elif "caseId" in cur and key == "期限":
             cur["days"] = num(lineno, key, value)
+        elif "caseId" in cur and key == "地點":
+            if not ID_RE.match(value):
+                raise err(lineno, f"「地點」要寫地圖上的地點 id：{value}")
+            cur["place"] = value
         else:
             raise err(lineno, f"這裡不能寫「{key}」")
 
@@ -942,6 +992,15 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int]) -> dict:
     for a, b in zip(entries, entries[1:]):
         if b["day"] < a["day"] + a["days"]:
             raise err(cur_line or 1, f"{b['caseId']} 的劇情日（第 {b['day']} 日）和 {a['caseId']} 的期限（到第 {a['day'] + a['days'] - 1} 日）重疊")
+    for e in entries:
+        if place_ids is None:
+            if e["place"] is None:
+                del e["place"]
+            continue
+        if e["place"] is None:
+            raise err(cur_line or 1, f"【劇情日 {e['caseId']}】要寫「地點」（內廷地圖上的地點 id）")
+        if e["place"] not in place_ids:
+            raise err(cur_line or 1, f"【劇情日 {e['caseId']}】的地點 {e['place']} 不是地圖上的地點")
     return {"volumes": volumes, "entries": entries}
 
 
@@ -959,10 +1018,10 @@ def calendar_to_js(cal: dict) -> str:
     )
 
 
-def load_calendar(case_defs: dict[str, dict]) -> dict:
+def load_calendar(case_defs: dict[str, dict], place_ids: set[str] | None = None) -> dict:
     """case_defs：案件 id → 轉換後的案件資料（依 CASE_FILES 順序）。"""
     hours = {cid: d["hours"] for cid, d in case_defs.items()}
-    return parse_calendar((STORY_DIR / CALENDAR_FILE).read_text(encoding="utf-8"), CALENDAR_FILE, hours)
+    return parse_calendar((STORY_DIR / CALENDAR_FILE).read_text(encoding="utf-8"), CALENDAR_FILE, hours, place_ids)
 
 
 def build(out_dir: Path) -> list[str]:
@@ -980,7 +1039,8 @@ def build(out_dir: Path) -> list[str]:
         written.append(dst)
     from site_src import yakushi_world as yw   # 延後 import：yakushi_world 用到這個檔案的常數
     world = yw.load_world(cast)
-    cal = load_calendar(defs)
+    cal = load_calendar(defs, {p["id"] for p in world["places"]})
+    yw.check_links(world, defs, cal)
     (out_dir / CALENDAR_JS).write_text(calendar_to_js(cal), encoding="utf-8")
     (out_dir / yw.WORLD_JS).write_text(yw.world_to_js(world), encoding="utf-8")
     written += [CALENDAR_JS, yw.WORLD_JS]
@@ -1025,10 +1085,11 @@ def main(argv: list[str]) -> int:
                 for src, _ in CASE_FILES:
                     d = parse_full((STORY_DIR / src).read_text(encoding="utf-8"), src, cast).d
                     defs[d["id"]] = d
-                load_calendar(defs)
-                print("日曆檢查通過")
                 from site_src import yakushi_world as yw
-                yw.load_world(cast)
+                world = yw.load_world(cast)
+                cal = load_calendar(defs, {p["id"] for p in world["places"]})
+                yw.check_links(world, defs, cal)
+                print("日曆檢查通過")
                 print("地圖與人物檢查通過")
             print(f"劇本檢查通過（{len(files)} 份）")
         elif len(files) > 1:
