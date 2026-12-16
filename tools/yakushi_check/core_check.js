@@ -569,5 +569,26 @@ test("M3c：存檔的 money／passes／chores 補齊；壞資料丟掉", functio
   s = Core.normalizeSave({ v: 2, money: "abc", chores: [1] });
   assert.strictEqual(s.money, 0); assert.deepStrictEqual(s.chores, { day: 0, done: {} });
 });
+test("M4：存檔的 trust／quests 補齊；壞資料丟掉", function () {
+  var n = Core.newSave();
+  assert.deepStrictEqual(n.trust, {}); assert.deepStrictEqual(n.quests, {});
+  var s = Core.normalizeSave({ v: 2, trust: { xiaoman: 2.6, qin: 9, zhou: -1, bad: "x" }, quests: { a_1: "done", a_2: "open", a_3: "maybe", a_4: 1 } });
+  assert.deepStrictEqual(s.trust, { xiaoman: 2, qin: 5 }, "取整數、夾在 0～5、0 以下與非數字丟掉");
+  assert.deepStrictEqual(s.quests, { a_1: "done", a_2: "open" });
+  s = Core.normalizeSave({ v: 2, trust: [1], quests: "x" });
+  assert.deepStrictEqual(s.trust, {}); assert.deepStrictEqual(s.quests, {});
+});
+test("M4：trustOf／addTrust 夾在 0～TRUST_MAX", function () {
+  var s = Core.newSave();
+  assert.strictEqual(Core.TRUST_MAX, 5);
+  assert.strictEqual(Core.trustOf(s, "xiaoman"), 0);
+  assert.strictEqual(Core.addTrust(s, "xiaoman", 2), 2);
+  assert.strictEqual(Core.addTrust(s, "xiaoman", 9), 5);
+  assert.strictEqual(Core.trustOf(s, "xiaoman"), 5);
+  assert.strictEqual(Core.addTrust(s, "xiaoman", -9), 0);
+  s.trust = null;
+  assert.strictEqual(Core.trustOf(s, "xiaoman"), 0, "trust 壞掉時當 0");
+  assert.strictEqual(Core.addTrust(s, "qin", 1), 1); assert.deepStrictEqual(s.trust, { qin: 1 });
+});
 
 console.log("\n" + passed + " passed");

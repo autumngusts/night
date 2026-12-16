@@ -52,8 +52,21 @@
     return null;
   }
 
+  // ---- 信賴（M4，擴張計畫 §4.3）----
+  var TRUST_MAX = 5;
+  function trustOf(save, id) {
+    var t = save && save.trust, n = t && typeof t === "object" && own(t, id) ? Math.floor(Number(t[id])) : 0;
+    return isFinite(n) ? Math.max(0, Math.min(TRUST_MAX, n)) : 0;
+  }
+  function addTrust(save, id, n) {
+    if (!save.trust || typeof save.trust !== "object" || Array.isArray(save.trust)) save.trust = {};
+    var v = Math.max(0, Math.min(TRUST_MAX, trustOf(save, id) + (Math.floor(Number(n)) || 0)));
+    save.trust[id] = v;
+    return v;
+  }
+
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
-      world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} } }; }
+      world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {} }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -88,6 +101,17 @@
       var cd = Math.floor(Number(raw.chores.day));
       if (isFinite(cd) && cd > 0) s.chores.day = cd;
       if (raw.chores.done && typeof raw.chores.done === "object" && !Array.isArray(raw.chores.done)) s.chores.done = raw.chores.done;
+    }
+    if (raw.trust && typeof raw.trust === "object" && !Array.isArray(raw.trust)) {   // M4：信賴
+      Object.keys(raw.trust).forEach(function (k) {
+        var n = Math.floor(Number(raw.trust[k]));
+        if (isFinite(n) && n > 0) s.trust[k] = Math.min(TRUST_MAX, n);
+      });
+    }
+    if (raw.quests && typeof raw.quests === "object" && !Array.isArray(raw.quests)) {   // M4：支線步驟
+      Object.keys(raw.quests).forEach(function (k) {
+        if (raw.quests[k] === "open" || raw.quests[k] === "done") s.quests[k] = raw.quests[k];
+      });
     }
     // 新增案件後，舊存檔已通關前一案的，補解鎖下一案（finish() 只在結案當下解鎖）
     for (var i = 1; i < CASE_ORDER.length; i++) {
@@ -512,6 +536,7 @@
   var api = {
     CASE_ORDER: CASE_ORDER, SLOTS: SLOTS,
     HOURS_PER_DAY: HOURS_PER_DAY, HOURS_PER_SLOT: HOURS_PER_SLOT, SLOT_KEYS: SLOT_KEYS,
+    TRUST_MAX: TRUST_MAX, trustOf: trustOf, addTrust: addTrust,
     registerCalendar: registerCalendar, calendarEntry: calendarEntry, caseDays: caseDays, clockOf: clockOf, volumeAt: volumeAt,
     activeRun: activeRun, syncTime: syncTime, passTime: passTime, restSlot: restSlot, sleep: sleep,
     deadlineOf: deadlineOf, nextStory: nextStory,
