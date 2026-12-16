@@ -453,6 +453,38 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-lab="identify"]');
   assert.strictEqual(await page.locator('[data-ys-evidence="ev_tea"]').count(), 0, "沒有藥材的證物不能鑑定");
 
+  // M4：支線。用完整的新存檔（Core.newSave）只改需要的欄位：第 2 日暮、認識小滿、有 2 文錢
+  await page.evaluate(function () {
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 12 + 6; s.castSeen.xiaoman = true; s.money = 2;
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-open-day");
+  assert.strictEqual(await page.locator('[data-ys-npc="xiaoman"].ys-npc-quest').count(), 1, "有可接的支線時人偶要有記號");
+  await tap('[data-ys-npc="xiaoman"]');
+  assert.strictEqual(await page.locator("#ys-npc-ask").count(), 1, "資訊卡要有請託鈕");
+  await tap("#ys-npc-ask");
+  await tap("#ys-story-skip");
+  var sq = await st();
+  assert.strictEqual(sq.quests.xiaoman_1, "open"); assert.strictEqual(sq.time, 21, "接下請託耗 1 時段");
+  assert.ok((await page.textContent("#ys-day")).indexOf("接下了一件請託") >= 0);
+  // 夜：小滿在宿舍睡覺，不在御花園 → 不能交；睡到第 3 日，休息兩次到暮
+  await tap("#ys-sleep"); await tap("#ys-rest"); await tap("#ys-rest");
+  assert.strictEqual((await st()).time, 24 + 6, "第 3 日暮");
+  await tap('[data-ys-npc="xiaoman"]');
+  assert.ok((await page.textContent("#ys-npc-quest")).indexOf("寄不出去的家書") >= 0, "進行中的支線要顯示提示");
+  await tap("#ys-npc-deliver");
+  await tap("#ys-story-skip");
+  sq = await st();
+  assert.strictEqual(sq.quests.xiaoman_1, "done"); assert.strictEqual(sq.money, 0, "付了 2 文"); assert.strictEqual(sq.trust.xiaoman, 1);
+  // 人物圖鑑：信賴、進度、解鎖的頁面
+  await tap("#ys-day-close"); await tap("#ys-open-cast");
+  var castText = await page.textContent("#ys-cast");
+  assert.ok(castText.indexOf("信賴 ●○○○○") >= 0, "人物圖鑑要顯示信賴");
+  assert.ok(castText.indexOf("支線 1/3") >= 0, "人物圖鑑要顯示支線進度");
+  assert.strictEqual(await page.locator('[data-ys-page="xiaoman_p2"]').count(), 1, "完成支線解鎖人物頁");
+  assert.strictEqual(await page.locator('[data-ys-page="xiaoman_p3"]').count(), 0, "還沒解鎖的頁不顯示");
   var noScroll = await page.evaluate(function () { return document.documentElement.scrollWidth <= window.innerWidth; });
   assert.ok(noScroll, "手機寬度出現橫向捲動");
   assert.deepStrictEqual(errors, []);

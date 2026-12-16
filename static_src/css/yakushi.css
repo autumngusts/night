@@ -50,6 +50,9 @@
 .ys-npc-unknown .ys-npc-face { color: var(--ys-paper); background: var(--ys-ink); }
 .ys-npc-alert .ys-npc-face { background: var(--ys-red); }
 .ys-npc .ys-mark { position: absolute; top: 0; right: 2px; margin: 0; }
+.ys-npc-quest .ys-npc-face { background: var(--ys-gold); }
+.ys-npc-quest .ys-mark { color: var(--ys-gold); }
+.ys-npc-quest-hint { margin: 0 0 4px; font-size: .85rem; color: var(--ys-gold); }
 .ys-walker { position: absolute; z-index: 1; width: 10px; height: 16px; margin: -16px 0 0 -5px; border-radius: 5px 5px 2px 2px;
   background: rgba(43,36,32,.35); pointer-events: none; transition: left 1.2s ease-in-out, top 1.2s ease-in-out; }
 .ys-npc-card { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--ys-line); border-radius: 4px; }
@@ -164,4 +167,8 @@
 .ys-cast { display: flex; flex-direction: column; gap: 8px; }
 .ys-cast-item { padding: 8px 10px; border: 1px solid var(--ys-line); overflow-wrap: anywhere; }
 .ys-cast-note { font-size: .85rem; opacity: .85; }
+.ys-trust { color: var(--ys-gold); letter-spacing: .05em; }
+.ys-cast-quest { font-size: .85rem; color: var(--ys-gold); }
+.ys-cast-page { margin-top: 6px; padding: 4px 8px; border-left: 3px solid var(--ys-line); }
+.ys-cast-page .ys-note { margin: 2px 0; font-size: .9rem; }
 #ys-board, #ys-accuse, #ys-journal { overflow-wrap: anywhere; }

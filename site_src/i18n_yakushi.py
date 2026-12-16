@@ -180,6 +180,18 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_chore_gain_herb", "認得了藥材：{name}（記進藥材冊）"),
     ("ys_chore_gain_herb_seen", "又見到了藥材：{name}"),
     ("ys_chore_finished", "日課做完了。"),
+    ("ys_quest_ask", "請託：{title}（1 時段）"),
+    ("ys_quest_deliver", "交付：{title}（1 時段）"),
+    ("ys_quest_open", "支線「{title}」：{hint}"),
+    ("ys_quest_started", "接下了支線「{title}」。{hint}"),
+    ("ys_quest_paid", "付了 {n} 文。"),
+    ("ys_quest_done", "支線「{title}」完成。"),
+    ("ys_quest_gain_trust", "{name}的信賴 +{n}（{total}／{max}）"),
+    ("ys_quest_note_started", "接下了一件請託。"),
+    ("ys_quest_note_done", "辦完了一件請託。"),
+    ("ys_trust", "信賴 {marks}"),
+    ("ys_cast_quest_progress", "支線 {done}/{total}"),
+    ("ys_cast_quest_all_done", "支線全部完成"),
 )
 
 YAKUSHI_ZH: dict[str, str] = {k: zh for k, zh in _ROWS}

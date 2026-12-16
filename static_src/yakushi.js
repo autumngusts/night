@@ -8,6 +8,7 @@
   var Core = window.PriTestYakushiCore, Cast = window.PriTestYakushiCast;
   var Chores = window.PriTestYakushiChores;   // 日課規則（M3c）
   var MapR = window.PriTestYakushiMap;   // 地圖規則（M3b）。不叫 Map，免得蓋掉 ES6 的全域 Map
+  var Bonds = window.PriTestYakushiBonds;   // 支線規則（M4）
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -130,6 +131,11 @@
     else window.requestAnimationFrame(function () { window.requestAnimationFrame(go); });
   }
   function npcLabel(id) { return MapR.known(state, id) ? personName(id) : t("ys_npc_unknown"); }
+  function trustMarks(id) {
+    var n = Core.trustOf(state, id), s = "";
+    for (var i = 0; i < Core.TRUST_MAX; i++) s += i < n ? "●" : "○";
+    return t("ys_trust", { marks: s });
+  }
   function mapHtml() {
     var time = state.time, mark = MapR.storyMark(state), area = MapR.getWorld().areas[0], stay = {};
     var bg = area && area.bg ? ' style="background-image:url(' + esc(SCENE_BASE + area.bg + ".webp") + ')"' : "";
@@ -150,9 +156,12 @@
       // 同一地點的人錯開排（每列 3 人）
       var x = Math.round((p.x + (p.place ? ((k % 3) - 1) * 5 : 0)) * 100) / 100, y = Math.round((p.y + (p.place ? Math.floor(k / 3) * 7 : 0)) * 100) / 100;
       var met = MapR.known(state, p.id), alert = !!MapR.followable(state, p.id), name = npcLabel(p.id);
-      h += '<button type="button" class="ys-npc' + (met ? "" : " ys-npc-unknown") + (alert ? " ys-npc-alert" : "") + '" data-ys-npc="' + esc(p.id) + '" ' +
+      // alert：案件的「！」（紅）；quest：有可接／可交的支線（金）
+      var quest = !alert && !!(Bonds.offer(state, p.id) || Bonds.deliverable(state, p.id));
+      h += '<button type="button" class="ys-npc' + (met ? "" : " ys-npc-unknown") + (alert ? " ys-npc-alert" : "") + (quest ? " ys-npc-quest" : "") +
+        '" data-ys-npc="' + esc(p.id) + '" ' +
         tokenPos("n:" + p.id, x, y) + ' aria-label="' + esc(name) + '"><span class="ys-npc-face">' + esc(met ? name.charAt(0) : "？") + "</span>" +
-        (alert ? '<b class="ys-mark">！</b>' : "") + "</button>";
+        (alert || quest ? '<b class="ys-mark">！</b>' : "") + "</button>";
     });
     if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
     h += "</div>";
@@ -195,8 +204,14 @@
     if (f) tags.push(t("ys_npc_tag_case"));
     if (MapR.talkedToday(state, id)) tags.push(t("ys_npc_tag_talked"));
     if (tags.length) h += '<p class="ys-npc-tags">' + esc(tags.join("・")) + "</p>";
+    var qo = Bonds.offer(state, id), qd = Bonds.deliverable(state, id), qn = Bonds.openQuest(state, id);
+    if (met && Bonds.quests(id).length) h += '<p id="ys-npc-trust" class="ys-npc-tags">' + esc(trustMarks(id)) + "</p>";
+    if (qn) h += '<p id="ys-npc-quest" class="ys-npc-quest-hint">' + esc(t("ys_quest_open", { title: qn.title, hint: qn.hint })) + "</p>";
     if (ui.npcNote) h += '<p id="ys-npc-note" class="ys-npc-note">' + esc(ui.npcNote) + "</p>";
-    return h + '<div class="ys-row">' + smallBtn("ys-npc-observe", "ys_npc_observe", MapR.observed(state, id)) +
+    return h + '<div class="ys-row">' +
+      (qo ? '<button type="button" class="ys-btn ys-btn-main" id="ys-npc-ask"' + (busy ? " disabled" : "") + ">" + esc(t("ys_quest_ask", { title: qo.title })) + "</button>" : "") +
+      (qd ? '<button type="button" class="ys-btn ys-btn-main" id="ys-npc-deliver"' + (busy ? " disabled" : "") + ">" + esc(t("ys_quest_deliver", { title: qd.title })) + "</button>" : "") +
+      smallBtn("ys-npc-observe", "ys_npc_observe", MapR.observed(state, id)) +
       smallBtn("ys-npc-contact", "ys_npc_contact", busy) + (f ? smallBtn("ys-npc-follow", "ys_npc_follow", false) : "") +
       smallBtn("ys-npc-close", "ys_npc_close", false, true) + "</div></div>";
   }
@@ -600,6 +615,16 @@
       (c.notes || []).forEach(function (n) {
         if (n.after == null || (state.cases[n.after] && state.cases[n.after].cleared)) h += '<p class="ys-note ys-cast-note">' + esc(n.text) + "</p>";
       });
+      if (Bonds.quests(c.id).length) {   // M4：信賴、支線進度、進行中的提示
+        var pr = Bonds.progress(state, c.id), oq = Bonds.openQuest(state, c.id);
+        h += '<p class="ys-note ys-trust">' + esc(trustMarks(c.id)) + "　" +
+          esc(pr.done >= pr.total ? t("ys_cast_quest_all_done") : t("ys_cast_quest_progress", pr)) + "</p>";
+        if (oq) h += '<p class="ys-note ys-cast-quest">' + esc(t("ys_quest_open", { title: oq.title, hint: oq.hint })) + "</p>";
+      }
+      Bonds.pages(state, c.id).forEach(function (pg) {   // M4：解鎖的人物頁
+        h += '<div class="ys-cast-page" data-ys-page="' + esc(pg.id) + '"><b>' + esc(pg.title) + "</b>" +
+          pg.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("") + "</div>";
+      });
       h += "</div>";
     });
     return h + '</div><div class="ys-row"><button type="button" class="ys-btn" id="ys-cast-close">' + esc(t("ys_close")) + "</button></div>";
@@ -994,6 +1019,26 @@
           ui.npc = null; save();
           playLines(ct.lines.length ? ct.lines : [{ who: who, text: t("ys_npc_contact_default") }],
             function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_contacted"); render(); });
+        }
+        break;
+      case "ys-npc-ask": case "ys-npc-deliver":
+        if (ui.npc) {
+          var qwho = ui.npc, asking = el.id === "ys-npc-ask";
+          var qr = asking ? Bonds.accept(state, qwho) : Bonds.deliver(state, qwho);
+          if (!qr.ok) { ui.npcNote = qr.error === "busy" ? t("ys_npc_busy") : ""; render(); break; }
+          ui.npc = null; save();
+          var qout = qr.lines.slice();
+          if (!qr.finished) qout.push({ who: null, text: t("ys_quest_started", { title: qr.quest.title, hint: qr.quest.hint }) });
+          else {
+            if (qr.paid) qout.push({ who: null, text: t("ys_quest_paid", { n: qr.paid }) });
+            qout.push({ who: null, text: t("ys_quest_done", { title: qr.quest.title }) });
+            qr.gives.forEach(function (g) {
+              qout.push({ who: null, text: g.kind === "trust" ? t("ys_quest_gain_trust", { name: personName(qwho), n: g.n, total: g.total, max: Core.TRUST_MAX })
+                : g.kind === "money" ? t("ys_chore_gain_money", { n: g.n }) : g.kind === "pass" ? t("ys_chore_gain_pass", { n: g.n })
+                : t(g.fresh ? "ys_chore_gain_herb" : "ys_chore_gain_herb_seen", { name: herbName(g.id) }) });
+            });
+          }
+          playLines(qout, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter(qr.finished ? "ys_quest_note_done" : "ys_quest_note_started"); render(); }, qr.quest.title);
         }
         break;
       case "ys-npc-follow":
