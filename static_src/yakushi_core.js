@@ -98,7 +98,7 @@
 
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
       world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {},
-      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0 }; }
+      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "" }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -170,6 +170,7 @@
       });
     var od = Math.floor(Number(raw.outing));
     if (isFinite(od) && od > 0) s.outing = od;
+    if (typeof raw.outArea === "string" && /^[a-z0-9_]{1,40}$/.test(raw.outArea)) s.outArea = raw.outArea;   // 在哪個宮外區域（2026-12-18）
     // 新增案件後，舊存檔已通關前一案的，補解鎖下一案（finish() 只在結案當下解鎖）
     for (var i = 1; i < CASE_ORDER.length; i++) {
       var prev = s.cases[CASE_ORDER[i - 1]];

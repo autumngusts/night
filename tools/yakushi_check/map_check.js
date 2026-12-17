@@ -255,4 +255,69 @@ test("M6：推理中不能出宮／回宮；不同區域的人碰不到", functi
   w.people = {};
 });
 
+test("2026-12-18：宮外有好幾個區域（全景選區域出宮、在宮外換區域、回宮清掉區域）", function () {
+  Map.registerWorld({
+    pano: { id: "fj", name: "鳳京", bg: null },
+    areas: [{ id: "inner", name: "內廷", bg: null, pos: [30, 0, 40, 30] }, { id: "city", name: "南市", bg: null, pos: [40, 60, 20, 20] },
+      { id: "hua", name: "花街", bg: null, pos: [0, 60, 20, 20] }, { id: "far", name: "遠處", bg: null, pos: [80, 60, 20, 20] }],
+    places: [
+      { id: "g", name: "門", area: "inner", pos: [50, 0, 10, 10], bg: null, open: 1, text: "", facilities: ["gate"] },
+      { id: "m", name: "市", area: "city", pos: [0, 50, 10, 10], bg: null, open: 2, text: "", facilities: [] },
+      { id: "j", name: "樓", area: "hua", pos: [0, 50, 10, 10], bg: null, open: 2, text: "", facilities: [] },
+      { id: "f", name: "遠", area: "far", pos: [0, 50, 10, 10], bg: null, open: 3, text: "", facilities: [] }
+    ],
+    paths: [], walkers: [], people: {}
+  });
+  assert.deepStrictEqual(Map.outsideAreas(), ["city", "hua", "far"]);
+  assert.strictEqual(Map.pano().id, "fj"); assert.strictEqual(Map.areaInfo("hua").name, "花街");
+  var s = Core.newSave(); s.time = 4 * 12; s.passes = 3;   // 第 5 日＝卷 2
+  assert.strictEqual(s.outArea, "");
+  assert.strictEqual(Map.canGoOut(s, "g").ok, true, "不指定區域：有開放的就能出去");
+  assert.deepStrictEqual(Map.canGoOut(s, "g", "far"), { error: "closed" }, "卷三才開的區域");
+  assert.deepStrictEqual(Map.canGoOut(s, "g", "inner"), { error: "none" }, "宮內不是出宮的目的地");
+  assert.deepStrictEqual(Map.canGoOut(s, "g", "nope"), { error: "none" });
+  var r = Map.goOut(s, "g", "hua");
+  assert.deepStrictEqual(r, { ok: true, area: "hua" });
+  assert.strictEqual(s.outArea, "hua"); assert.strictEqual(Map.currentArea(s), "hua");
+  assert.strictEqual(Map.reachable(s, "j"), true); assert.strictEqual(Map.reachable(s, "m"), false, "別的宮外區域要先移過去");
+  assert.deepStrictEqual(Map.canTravel(s, "hua"), { error: "here" });
+  assert.deepStrictEqual(Map.canTravel(s, "inner"), { error: "none" }, "回宮用 goHome");
+  assert.deepStrictEqual(Map.canTravel(s, "far"), { error: "closed" });
+  var tr = Map.travel(s, "city");   // 午 → 暮
+  assert.deepStrictEqual(tr, { ok: true, area: "city" });
+  assert.strictEqual(s.time, 4 * 12 + 6, "換區域耗 1 時段"); assert.strictEqual(s.passes, 2, "換區域不用許可");
+  assert.strictEqual(Map.currentArea(s), "city"); assert.strictEqual(Map.reachable(s, "m"), true);
+  assert.deepStrictEqual(Map.canTravel(s, "hua"), { error: "slot" }, "暮出發就到夜了");
+  var h = Map.goHome(s);
+  assert.strictEqual(h.ok, true); assert.strictEqual(s.outArea, ""); assert.strictEqual(Map.currentArea(s), "inner");
+  assert.deepStrictEqual(Map.canTravel(s, "city"), { error: "home" });
+  // 舊存檔：有 outing 沒有 outArea → 當作在第一個宮外區域；outArea 寫壞了也一樣
+  var o = Core.newSave(); o.time = 5 * 12; o.outing = 6;
+  assert.strictEqual(Map.currentArea(o), "city");
+  o.outArea = "gone"; assert.strictEqual(Map.currentArea(o), "city");
+  var n = Core.normalizeSave({ v: 2, outing: 6, outArea: "hua" }); assert.strictEqual(n.outArea, "hua");
+  var bad = Core.normalizeSave({ v: 2, outing: 6, outArea: "<x>" }); assert.strictEqual(bad.outArea, "");
+  // 推理中不能換區域；沒有地點的區域不算宮外區域
+  var b = Core.newSave(); b.time = 4 * 12; b.passes = 1; Map.goOut(b, "g", "city");
+  b.unlocked.push("case1"); var run = Core.startCase(b, "case1", { world: true }); run.phase = "board";
+  assert.deepStrictEqual(Map.canTravel(b, "hua"), { error: "busy" });
+  Map.getWorld().areas.push({ id: "empty", name: "空", bg: null, pos: [0, 0, 5, 5] });
+  assert.deepStrictEqual(Map.canTravel(b, "empty"), { error: "none" });
+});
+
+test("退路：世界檔沒有全景（只有一個宮外區域）時，goOut 不指定區域也出得去", function () {
+  Map.registerWorld({
+    areas: [{ id: "inner", name: "內廷", bg: null }, { id: "city", name: "城下", bg: null }],
+    places: [
+      { id: "g", name: "門", area: "inner", pos: [50, 0, 10, 10], bg: null, open: 1, text: "", facilities: ["gate"] },
+      { id: "m", name: "市", area: "city", pos: [0, 50, 10, 10], bg: null, open: 1, text: "", facilities: [] }
+    ],
+    paths: [], walkers: [], people: {}
+  });
+  assert.strictEqual(Map.pano(), null);
+  var s = Core.newSave(); s.time = 0; s.passes = 1;
+  assert.deepStrictEqual(Map.goOut(s, "g"), { ok: true, area: "city" });
+  assert.strictEqual(s.outArea, "city"); assert.strictEqual(Map.currentArea(s), "city");
+});
+
 console.log("\n" + passed + " passed");

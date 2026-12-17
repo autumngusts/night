@@ -556,18 +556,33 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-open-day");
   assert.strictEqual(await page.locator('[data-ys-mplace="nanshi"]').count(), 0, "宮內看不到城下的地點");
   await tap('[data-ys-mplace="gate"]');
-  await tap("#ys-place-out");
+  await tap("#ys-place-out");   // 2026-12-18：先打開鳳京全景，選區域
+  assert.strictEqual(await page.locator("#ys-pano-panel").count(), 1, "出宮先開全景");
+  assert.strictEqual((await st()).passes, 1, "只是打開全景，還沒用許可");
+  await tap('[data-ys-parea="inner"]');
+  assert.ok((await page.textContent("#ys-pano-note")).length > 0, "宮內＝你在這裡");
+  await tap('[data-ys-parea="huajie"]');
+  await tap("#ys-pano-go");
   var s6 = await st();
-  assert.strictEqual(s6.passes, 0); assert.strictEqual(s6.outing, 9); assert.strictEqual(s6.time, 8 * 12 + 3, "出宮耗 1 時段");
-  assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 0, "城下看不到宮內的地點");
+  assert.strictEqual(s6.passes, 0); assert.strictEqual(s6.outing, 9); assert.strictEqual(s6.outArea, "huajie"); assert.strictEqual(s6.time, 8 * 12 + 3, "出宮耗 1 時段");
+  assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 0, "宮外看不到宮內的地點");
+  assert.strictEqual(await page.locator('[data-ys-mplace="jinli"]').count(), 1, "花街看得到錦鯉樓");
+  assert.strictEqual(await page.locator('[data-ys-mplace="nanshi"]').count(), 0, "花街看不到南市");
+  await tap("#ys-open-pano");
+  await tap('[data-ys-parea="city"]');
+  await tap("#ys-pano-go");   // 午 → 暮
+  s6 = await st();
+  assert.strictEqual(s6.outArea, "city"); assert.strictEqual(s6.time, 8 * 12 + 6, "換區域耗 1 時段");
   await tap('[data-ys-mplace="nanshi"]');
   await page.dispatchEvent('[data-ys-buy="gancao"]', "click");
   s6 = await st();
   assert.strictEqual(s6.money, 8); assert.strictEqual(s6.satchel.gancao, 1, "市集買到甘草");
   await tap("#ys-go-home");
   s6 = await st();
-  assert.strictEqual(s6.outing, 0); assert.strictEqual(s6.time, 8 * 12 + 6, "回宮也耗 1 時段");
+  assert.strictEqual(s6.outing, 0); assert.strictEqual(s6.outArea, ""); assert.strictEqual(s6.time, 8 * 12 + 9, "回宮也耗 1 時段");
   assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 1, "回到宮內地圖");
+  await page.evaluate(function () { window.PriTestYakushi._debugState().time = 9 * 12 + 6; });   // 隔天暮
+  await tap("#ys-day-close"); await tap("#ys-open-day");
   await tap('[data-ys-mplace="gate"]');
   assert.ok((await page.textContent("#ys-place-out-note")).length > 0, "暮時不能出宮");
   await tap("#ys-day-close");
@@ -581,11 +596,34 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-open-day");
   await tap('[data-ys-mplace="gate"]');
   await tap("#ys-place-out");
+  await tap('[data-ys-parea="city"]');
+  await tap("#ys-pano-go");
   await tap('[data-ys-mplace="nanshi"]');
   await page.evaluate(function () { window.PriTestYakushi._debugState().time = 9 * 12 + 8; });
   await tap("#ys-rest");   // 休息到夜 → 自動回宮
   assert.strictEqual(await page.locator("[data-ys-buy]").count(), 0, "回宮後不能再買城下的東西");
   assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 1, "夜裡回到宮內地圖");
+  // 在宮門打開全景後休息：時間過了就收起（qa 2026-12-18）
+  await page.evaluate(function () { var d = window.PriTestYakushi._debugState(); d.time = 10 * 12; d.passes = 1; });
+  await tap("#ys-day-close"); await tap("#ys-open-day");
+  await tap('[data-ys-mplace="gate"]');
+  await tap("#ys-place-out");
+  assert.strictEqual(await page.locator("#ys-pano-panel").count(), 1);
+  await tap("#ys-rest");
+  assert.strictEqual(await page.locator("#ys-pano-panel").count(), 0, "休息後宮門的全景收起");
+  // 在宮外打開全景後天黑：全景不能留著
+  await page.evaluate(function () {
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 10 * 12; s.passes = 1; s.outing = 11; s.outArea = "city";
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-open-day");
+  await tap("#ys-open-pano");
+  await page.evaluate(function () { window.PriTestYakushi._debugState().time = 10 * 12 + 8; });
+  await tap("#ys-rest");
+  assert.strictEqual(await page.locator("#ys-pano-panel").count(), 0, "夜裡回宮後全景收起");
+  assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 1);
   await tap("#ys-day-close");
 
   var noScroll = await page.evaluate(function () { return document.documentElement.scrollWidth <= window.innerWidth; });

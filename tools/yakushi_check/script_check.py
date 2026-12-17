@@ -468,7 +468,8 @@ def real_world():
     w = yw.load_world(ys.load_cast())
     home = [p["id"] for p in w["places"] if p["area"] == "inner"]
     assert len(home) == 8, home
-    assert [a["id"] for a in w["areas"]] == ["inner", "city"], w["areas"]   # M6：城下
+    assert [a["id"] for a in w["areas"]] == ["inner", "city", "huajie"], w["areas"]   # M6：宮外分南市、花街（2026-12-18）
+    assert w["pano"]["id"] == "fengjing" and all(a["pos"] for a in w["areas"]), w["pano"]
     assert "gate" in next(p for p in w["places"] if p["id"] == "gate")["facilities"]
     assert sorted(w["people"]) == ["handang", "liang", "qin", "xiaoman", "xuanshi", "zhou"], sorted(w["people"])
     yb.load_bonds(w, {src[:-4] for src, _ in ys.CASE_FILES})   # "case1.txt" → "case1"
@@ -1165,18 +1166,23 @@ check("擋下：必要疑點／正解只能靠有時段／日條件的調查點"
 
 
 # ---- M6：城下（第二個區域）與出宮 ----
-CITY = "\n【區域 city】城下\n\n【地點 m】市集\n區域：city\n位置：10 10 10 10\n開放：卷 2\n"
+CITY = "\n【全景 fj】鳳京\n\n【區域 city】城下\n全景位置：40 50 20 20\n\n【地點 m】市集\n區域：city\n位置：10 10 10 10\n開放：卷 2\n"
 
 
 def m6_areas():
-    gate_map = MAP_OK.replace("【地點 a】甲處\n區域：inner\n", "【地點 a】甲處\n區域：inner\n設施：出宮\n")
+    gate_map = MAP_OK.replace("【地點 a】甲處\n區域：inner\n", "【地點 a】甲處\n區域：inner\n設施：出宮\n").replace("【區域 inner】內廷\n", "【區域 inner】內廷\n全景位置：30 0 40 30\n")
     w = yw.parse_map(gate_map + CITY, "map.txt")
     assert [a["id"] for a in w["areas"]] == ["inner", "city"]
+    assert w["pano"] == {"id": "fj", "name": "鳳京", "bg": None} and w["areas"][1]["pos"] == [40, 50, 20, 20], (w["pano"], w["areas"])
     assert "gate" in w["places"][0]["facilities"]
     for text, needle in (
         (MAP_OK + CITY, "沒有地點寫「設施：出宮」"),
         (MAP_OK + CITY.replace("開放：卷 2\n", "開放：卷 2\n設施：出宮\n"), "只能放在第一個區域"),
         (gate_map + CITY + "\n【路徑 am】跨\n從：a\n到：m\n", "跨了區域"),
+        (gate_map + CITY.replace("【全景 fj】鳳京\n", ""), "要寫【全景 id】"),
+        (gate_map + CITY + "\n【全景 fj2】又一個\n", "只能寫一個"),
+        (gate_map + CITY.replace("全景位置：40 50 20 20\n", ""), "要寫「全景位置」"),
+        (gate_map + CITY.replace("全景位置：40 50 20 20", "全景位置：90 50 20 20"), "超出地圖"),
     ):
         try:
             yw.parse_map(text, "map.txt")
@@ -1195,7 +1201,7 @@ def m6_areas():
         raise AssertionError("劇情地點在宮外沒有被擋下")
 
 
-check("M6：城下區域、出宮設施、路徑不跨區域、劇情地點要在宮內", m6_areas)
+check("M6：城下區域、出宮設施、路徑不跨區域、劇情地點要在宮內、全景與全景位置", m6_areas)
 
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)

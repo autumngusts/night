@@ -54,6 +54,7 @@
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
     notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", mplace: null, npc: null, npcNote: "", chore: null,
+    pano: false, gate: null, parea: null, panoTime: -1,
     brewPlace: null, brewPick: [], brewNote: "", codexTab: "herb" };
   var appEl = null;
 
@@ -185,6 +186,49 @@
     if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
     return h;
   }
+  // 2026-12-18：鳳京全景。站在宮門前按「出宮」、或人在宮外時打開；選區域出宮、換區域、回宮
+  function panoOn() {
+    if (!ui.pano || !MapR.pano()) return (ui.pano = false);
+    if (MapR.isOut(state)) return true;
+    // 在宮門打開的全景：時間一過（休息、辦案）就收起，不跨時段留著（qa 2026-12-18）
+    if (ui.gate && ui.panoTime === state.time && MapR.reachable(state, ui.gate) && MapR.canGoOut(state, ui.gate).error !== "none") return true;
+    ui.pano = false; ui.parea = null;   // 夜裡自動回宮、或離開了宮門
+    return false;
+  }
+  function panoHtml() {
+    var pv = MapR.pano(), cur = MapR.currentArea(state), day = Core.clockOf(state.time).day, home = MapR.homeArea();
+    var bg = pv.bg ? ' style="background-image:url(' + esc(SCENE_BASE + pv.bg + ".webp") + ')"' : "";
+    var h = '<div id="ys-scene" class="ys-scene ys-map ys-pano' + (pv.bg ? " ys-scene-art" : "") + (EDIT ? " ys-scene-edit" : "") + '"' + bg + ">" +
+      '<span class="ys-scene-name" aria-hidden="true">' + esc(pv.name) + "</span>";
+    MapR.getWorld().areas.forEach(function (a) {
+      if (!a.pos) return;
+      var p = a.pos, open = a.id === home || MapR.areaOpen(a.id, day);
+      h += '<button type="button" class="ys-mplace ys-parea' + (a.id === cur ? " ys-here" : "") + (ui.parea === a.id ? " ys-on" : "") + (open ? "" : " ys-parea-closed") +
+        '" data-ys-parea="' + esc(a.id) + '" style="left:' + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + '%">' +
+        '<span class="ys-mplace-name">' + esc(a.name) + (a.id === cur ? esc(t("ys_pano_you")) : "") + (EDIT ? " <code>" + esc(a.id) + "</code>" : "") + "</span></button>";
+    });
+    if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
+    h += "</div>";
+    if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
+    return h;
+  }
+  function panoPanelHtml() {
+    var a = ui.parea ? MapR.areaInfo(ui.parea) : null, out = MapR.isOut(state);
+    var h = '<div id="ys-pano-panel" class="ys-npc-card">';
+    if (!a) h += '<p class="ys-day-note">' + esc(t("ys_pano_pick")) + "</p>";
+    else {
+      h += '<p class="ys-npc-name">' + esc(a.name) + "</p>";
+      if (a.id === MapR.currentArea(state)) h += '<p class="ys-day-note" id="ys-pano-note">' + esc(t("ys_pano_here")) + "</p>";
+      else if (a.id === MapR.homeArea()) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-go-home">' + esc(t("ys_go_home")) + "</button>";
+      else {
+        var r = out ? MapR.canTravel(state, a.id) : MapR.canGoOut(state, ui.gate, a.id);
+        if (r.ok) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-pano-go">' +
+          esc(t(out ? "ys_pano_travel" : "ys_pano_out", { area: a.name, n: state.passes || 0 })) + "</button>";
+        else h += '<p class="ys-day-note" id="ys-pano-note">' + esc(r.error === "busy" ? t("ys_npc_busy") : t((out ? "ys_travel_" : "ys_out_") + r.error)) + "</p>";
+      }
+    }
+    return h + smallBtn("ys-pano-close", "ys_pano_close", false, true) + "</div>";
+  }
   function smallBtn(id, key, disabled, quiet) {
     return '<button type="button" class="ys-btn' + (quiet ? " ys-btn-quiet" : "") + '" id="' + id + '"' + (disabled ? " disabled" : "") + ">" + esc(t(key)) + "</button>";
   }
@@ -276,8 +320,13 @@
     var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, mark = MapR.storyMark(state);
     var h = clockBar() + '<p id="ys-wallet" class="ys-wallet">' + esc(t("ys_wallet", { money: state.money || 0, passes: state.passes || 0 })) +
       ' <button type="button" class="ys-btn ys-btn-quiet" id="ys-open-satchel">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</button></p>" +
-      '<div id="ys-day" class="ys-day">' + mapHtml() + placePanelHtml() + npcCardHtml();
-    if (MapR.isOut(state)) h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-go-home">' + esc(t("ys_go_home")) + "</button></div>";
+      '<div id="ys-day" class="ys-day">';
+    if (panoOn()) h += panoHtml() + panoPanelHtml();
+    else {
+      h += mapHtml() + placePanelHtml() + npcCardHtml();
+      if (MapR.isOut(state)) h += '<div class="ys-row">' + (MapR.pano() ? smallBtn("ys-open-pano", "ys_pano") : "") +
+        '<button type="button" class="ys-btn" id="ys-go-home">' + esc(t("ys_go_home")) + "</button></div>";
+    }
     if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
     if (run && def) {
       h += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
@@ -1088,6 +1137,7 @@
       playLines(out, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_chore_finished"); render(); }, cty ? cty.name : "");
       return;
     }
+    if (d.ysParea) { ui.parea = ui.parea === d.ysParea ? null : d.ysParea; render(); return; }
     if (d.ysMplace) {
       ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null;
       if (ui.mplace && Items.seePlace(state, ui.mplace)) save();   // 場所冊（M5）
@@ -1249,20 +1299,33 @@
             function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_followed"); render(); });
         }
         break;
-      case "ys-open-day": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.screen = "day"; render(); break;
+      case "ys-open-day": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.pano = false; ui.parea = null; ui.screen = "day"; render(); break;
       case "ys-place-gather": {
         var gr = ui.mplace ? Items.gather(state, ui.mplace) : { error: "none" };
         if (gr.ok) { ui.dayNote = t("ys_gathered", { name: herbName(gr.id) }) + (gr.stored ? "" : t("ys_satchel_full_note")); save(); }
         render();
       } break;
       case "ys-place-out": {
-        var gout = ui.mplace ? MapR.goOut(state, ui.mplace) : { error: "none" };
-        if (gout.ok) { ui.mplace = null; ui.npc = null; ui.dayNote = t("ys_out_done"); save(); }
+        if (MapR.pano() && ui.mplace) { ui.pano = true; ui.gate = ui.mplace; ui.panoTime = state.time; ui.parea = null; ui.mplace = null; ui.npc = null; ui.dayNote = ""; render(); break; }
+        var gout = ui.mplace ? MapR.goOut(state, ui.mplace) : { error: "none" };   // 沒有全景（只有一個宮外區域）時直接出去
+        if (gout.ok) { ui.mplace = null; ui.npc = null; ui.dayNote = t("ys_out_done", { area: (MapR.areaInfo(gout.area) || {}).name || "" }); save(); }
+        render();
+      } break;
+      case "ys-open-pano": ui.pano = true; ui.gate = null; ui.parea = null; ui.mplace = null; ui.npc = null; ui.dayNote = ""; render(); break;
+      case "ys-pano-close": ui.pano = false; ui.parea = null; render(); break;
+      case "ys-pano-go": {
+        var wasOut = MapR.isOut(state), pa = ui.parea;
+        var pg = !pa ? { error: "none" } : wasOut ? MapR.travel(state, pa) : MapR.goOut(state, ui.gate, pa);
+        if (pg.ok) {
+          ui.pano = false; ui.parea = null; ui.gate = null; ui.mplace = null; ui.npc = null;
+          ui.dayNote = t(wasOut ? "ys_travel_done" : "ys_out_done", { area: (MapR.areaInfo(pg.area) || {}).name || "" });
+          save();
+        }
         render();
       } break;
       case "ys-go-home": {
         var gh = MapR.goHome(state);
-        ui.mplace = null; ui.npc = null;
+        ui.mplace = null; ui.npc = null; ui.pano = false; ui.parea = null; ui.gate = null;
         ui.dayNote = gh.ok ? t("ys_home_done") : gh.error === "busy" ? t("ys_npc_busy") : "";
         if (gh.ok) save();
         render();

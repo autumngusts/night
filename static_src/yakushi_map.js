@@ -199,18 +199,27 @@
   // 當天夜裡自動回宮；提早回宮也耗 1 時段（跨層移動）。save.outing＝出宮的那一天（0＝沒出宮）
   function homeArea() { return world.areas.length ? world.areas[0].id : null; }
   function areaOf(placeId) { var pl = place(placeId); return pl ? pl.area : null; }
-  function outsideArea() {
+  // 2026-12-18：宮外可以有好幾個區域（南市、花街…）。save.outArea＝現在在哪個宮外區域
+  function outsideAreas() {
+    var out = [];
     for (var i = 1; i < world.areas.length; i++) {
       var id = world.areas[i].id;
-      if (world.places.some(function (p) { return p.area === id; })) return id;
+      if (world.places.some(function (p) { return p.area === id; })) out.push(id);
     }
-    return null;
+    return out;
+  }
+  function outsideArea() { return outsideAreas()[0] || null; }
+  function pano() { return world.pano || null; }
+  function areaInfo(id) { return world.areas.filter(function (a) { return a.id === id; })[0] || null; }
+  function areaOpen(id, day) { return world.places.some(function (p) { return p.area === id && placeOpen(p, day); }); }
+  function outAreaOf(save) {   // 舊存檔只有 outing、沒有 outArea 時，當作在第一個宮外區域
+    return outsideAreas().indexOf(save.outArea) >= 0 ? save.outArea : outsideArea();
   }
   function isOut(save) {
     var c = C().clockOf(save.time);
     return !!outsideArea() && save.outing === c.day && c.slot !== "night";
   }
-  function currentArea(save) { return isOut(save) ? outsideArea() : homeArea(); }
+  function currentArea(save) { return isOut(save) ? outAreaOf(save) : homeArea(); }
   function areaPlaces(save) {
     var a = currentArea(save);
     return openPlaces(save.time).filter(function (p) { return p.area === a; });
@@ -222,25 +231,47 @@
   }
   function hasFacility(pl, f) { return !!pl && (pl.facilities || []).indexOf(f) >= 0; }
   function busyRun(save) { var run = C().activeRun(save); return !!run && run.phase !== "investigate"; }
-  function canGoOut(save, placeId) {
-    var out = outsideArea(), c = C().clockOf(save.time);
-    if (!out || !hasFacility(place(placeId), "gate")) return { error: "none" };
+  // areaId 不寫：只問「現在出得去嗎」（有任一個開放的宮外區域）；寫了：出去到那個區域
+  function canGoOut(save, placeId, areaId) {
+    var outs = outsideAreas(), c = C().clockOf(save.time), day = c.day;
+    if (!outs.length || !hasFacility(place(placeId), "gate")) return { error: "none" };
+    if (areaId != null && outs.indexOf(areaId) < 0) return { error: "none" };
     if (isOut(save)) return { error: "out" };
-    var day = c.day;
-    if (!world.places.some(function (p) { return p.area === out && placeOpen(p, day); })) return { error: "closed" };
+    var open = (areaId != null ? [areaId] : outs).filter(function (id) { return areaOpen(id, day); });
+    if (!open.length) return { error: "closed" };
     if (busyRun(save)) return { error: "busy" };
     if (c.slot !== "morning" && c.slot !== "noon") return { error: "slot" };   // 暮出去就到夜了
     if ((save.passes || 0) < 1) return { error: "pass" };
-    return { ok: true, area: out };
+    return { ok: true, area: open[0] };
   }
-  function goOut(save, placeId) {
-    var ok = canGoOut(save, placeId);
+  function goOut(save, placeId, areaId) {
+    var ok = canGoOut(save, placeId, areaId);
     if (!ok.ok) return ok;
     var r = C().passTime(save, C().HOURS_PER_SLOT);
     if (r.error) return r;
     save.passes -= 1;
     save.outing = C().clockOf(save.time).day;
+    save.outArea = ok.area;
     return { ok: true, area: ok.area };
+  }
+  // 在宮外換區域：耗 1 時段，不用許可；暮出發就到夜了（夜裡自動回宮），所以只在早、午
+  function canTravel(save, areaId) {
+    if (!isOut(save)) return { error: "home" };
+    if (outsideAreas().indexOf(areaId) < 0) return { error: "none" };
+    if (areaId === outAreaOf(save)) return { error: "here" };
+    var c = C().clockOf(save.time);
+    if (!areaOpen(areaId, c.day)) return { error: "closed" };
+    if (busyRun(save)) return { error: "busy" };
+    if (c.slot !== "morning" && c.slot !== "noon") return { error: "slot" };
+    return { ok: true, area: areaId };
+  }
+  function travel(save, areaId) {
+    var ok = canTravel(save, areaId);
+    if (!ok.ok) return ok;
+    var r = C().passTime(save, C().HOURS_PER_SLOT);
+    if (r.error) return r;
+    save.outArea = areaId;
+    return { ok: true, area: areaId };
   }
   function goHome(save) {
     if (!isOut(save)) return { error: "home" };
@@ -248,13 +279,15 @@
     var r = C().passTime(save, C().HOURS_PER_SLOT);
     if (r.error) return r;
     save.outing = 0;
+    save.outArea = "";
     return { ok: true };
   }
   // 人物、路人在哪個區域（走動中的人看出發地）
   function personArea(p) { return areaOf(p.place || p.from); }
 
   var api = {
-    homeArea: homeArea, areaOf: areaOf, outsideArea: outsideArea, isOut: isOut, currentArea: currentArea, areaPlaces: areaPlaces,
+    homeArea: homeArea, areaOf: areaOf, outsideArea: outsideArea, outsideAreas: outsideAreas, pano: pano, areaInfo: areaInfo,
+    areaOpen: areaOpen, canTravel: canTravel, travel: travel, isOut: isOut, currentArea: currentArea, areaPlaces: areaPlaces,
     reachable: reachable, canGoOut: canGoOut, goOut: goOut, goHome: goHome, personArea: personArea, hereNow: hereNow,
     registerWorld: registerWorld, getWorld: getWorld, place: place, person: person, openPlaces: openPlaces,
     scheduleAt: scheduleAt, positionAt: positionAt, peopleAt: peopleAt, walkersAt: walkersAt,

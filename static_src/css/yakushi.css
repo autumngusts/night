@@ -40,6 +40,9 @@
   font: inherit; color: var(--ys-ink); background: rgba(244,236,216,.55); border: 1px solid var(--ys-line); border-radius: 4px; cursor: pointer; }
 .ys-mplace.ys-on, .ys-mplace:focus-visible { border-color: var(--ys-red); outline: none; }
 .ys-mplace-story { border-color: var(--ys-red); box-shadow: 0 0 0 2px rgba(168,50,45,.3); }
+/* 鳳京全景（2026-12-18）：區域的框；所在的區域加粗、還沒開放的變淡 */
+.ys-parea.ys-here { border-width: 2px; border-color: var(--ys-jade); }
+.ys-parea-closed { opacity: .5; }
 .ys-mplace-name { padding: 0 4px; font-size: .72rem; line-height: 1.25; color: #2b2420; background: rgba(244,236,216,.85); border-radius: 3px; }
 .ys-mark { margin-left: 2px; font-weight: bold; color: var(--ys-red); }
 .ys-npc { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
@@ -67,6 +70,7 @@
 @media (prefers-reduced-motion: reduce) { .ys-npc, .ys-walker { transition: none; } }
 @media (max-width: 480px) {   /* 手機：地圖改直式（座標是百分比，會等比拉開），人偶與地名縮小 */
   .ys-scene.ys-map { aspect-ratio: 4 / 5; }
+  .ys-scene.ys-map.ys-scene-art { aspect-ratio: 16 / 9; }   /* 有底圖時不改直式，否則 16:9 的圖左右會被裁掉、地點框對不上 */
   .ys-mplace { min-width: 0; min-height: 0; }
   .ys-mplace-name { font-size: .62rem; white-space: nowrap; }
   .ys-npc-face { width: 1.55em; height: 1.55em; font-size: .85rem; }

@@ -22,7 +22,8 @@ VOL_KEYS = {f"卷{i}" for i in range(1, 10)}   # M5：【採藥】【市集】�
 # M6：出宮＝從這裡出去城下（只能在第一個區域）
 FACILITIES = {"調製": "brew", "委託板": "board", "市集": "market", "出宮": "gate"}
 ITEM_MAP_KINDS = {"採藥": VOL_KEYS, "市集": VOL_KEYS}   # 由 yakushi_items.py 解析；parse_map 跳過
-MAP_KINDS = {"區域": {"背景"}, "地點": {"區域", "位置", "背景", "開放", "設施"}, "路徑": {"從", "到", "點"}, "路人": {"外觀", "路線"},
+# 2026-12-18：【全景 id】鳳京全景（出宮後選要去哪個區域）；區域的「全景位置」＝在全景圖上的框
+MAP_KINDS = {"全景": {"背景"}, "區域": {"背景", "全景位置"}, "地點": {"區域", "位置", "背景", "開放", "設施"}, "路徑": {"從", "到", "點"}, "路人": {"外觀", "路線"},
              **ITEM_MAP_KINDS}
 # M4：支線與人物頁也寫在人物檔，由 yakushi_bonds.py 解析；這裡只登記段落種類，parse_npcs 跳過它們
 BOND_KINDS = {"支線": {"條件", "地點", "提示", "完成", "獎勵"}, "支線完成": set(), "人物頁": {"解鎖"}}
@@ -127,6 +128,7 @@ def parse_map(text: str, name: str) -> dict:
     places: list[dict] = []
     paths: list[dict] = []
     raw_walkers: list[dict] = []
+    panos: list[dict] = []
     seen: set[tuple[str, str]] = set()
     for b in _blocks(text, name, MAP_KINDS):
         if (b["kind"], b["id"]) in seen:
@@ -139,8 +141,11 @@ def parse_map(text: str, name: str) -> dict:
         f = b["fields"]
         if b["kind"] != "地點":
             _no_body(b)
-        if b["kind"] == "區域":
-            areas.append({"id": b["id"], "name": b["title"] or b["id"], "bg": _bg(b, *f["背景"]) if "背景" in f else None})
+        if b["kind"] == "全景":
+            panos.append({"id": b["id"], "name": b["title"] or b["id"], "bg": _bg(b, *f["背景"]) if "背景" in f else None, "_b": b})
+        elif b["kind"] == "區域":
+            areas.append({"id": b["id"], "name": b["title"] or b["id"], "bg": _bg(b, *f["背景"]) if "背景" in f else None,
+                          "pos": _pos(b, *f["全景位置"]) if "全景位置" in f else None, "_b": b})
         elif b["kind"] == "地點":
             if not b["title"]:
                 raise _err(b, "【地點】要寫名稱，例如【地點 dorm】下女宿舍")
@@ -198,7 +203,18 @@ def parse_map(text: str, name: str) -> dict:
             raise _err(p["_b"], f"地點 {p['id']} 的「出宮」設施只能放在第一個區域（{home}）")
     if any(p["area"] != home for p in places) and not any("gate" in p["facilities"] for p in places):
         raise ScriptError(f"{name}: 有宮外的地點，但沒有地點寫「設施：出宮」，去不了")
-    world = {"areas": areas, "places": places, "paths": paths, "walkers": [], "people": {}}
+    # 全景：有兩個以上區域時必寫一個，每個區域都要有「全景位置」（出宮、在宮外換區域、回宮都從全景選）
+    if len(panos) > 1:
+        raise _err(panos[1]["_b"], "【全景】只能寫一個")
+    if len(areas) > 1 and not panos:
+        raise ScriptError(f"{name}: 有兩個以上【區域】時要寫【全景 id】名稱（出宮後在全景上選要去哪裡）")
+    if panos:
+        for a in areas:
+            if a["pos"] is None:
+                raise _err(a["_b"], f"【區域 {a['id']}】要寫「全景位置」（在全景圖上的框：左 上 寬 高）")
+    pano = {k: v for k, v in panos[0].items() if k != "_b"} if panos else None
+    areas = [{k: v for k, v in a.items() if k != "_b"} for a in areas]
+    world = {"pano": pano, "areas": areas, "places": places, "paths": paths, "walkers": [], "people": {}}
     for b in raw_walkers:
         v, ln = b["fields"]["路線"]
         routes = [_route(world, b, x.strip(), ln) for x in _LIST.split(v) if x.strip()]

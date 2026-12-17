@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 
 from site_src.yakushi_script import STORY_DIR, ScriptError
-from site_src.yakushi_world import ITEM_MAP_KINDS, WORLD_FILE, _blocks, _err, _say
+from site_src.yakushi_world import ITEM_MAP_KINDS, MAP_KINDS, WORLD_FILE, _blocks, _err, _say
 
 FORMULA_DIR = "formula"
 REQUEST_DIR = "request"
@@ -116,7 +116,7 @@ def parse_map_items(world: dict, text: str, name: str, herbs: dict[str, str]) ->
     places = {p["id"]: p for p in world["places"]}
     gather: dict[str, dict] = {}
     market: dict[str, dict] = {}
-    for b in _blocks(text, name, {**{"區域": set(), "地點": set(), "路徑": set(), "路人": set()}, **ITEM_MAP_KINDS}):
+    for b in _blocks(text, name, {**{k: set() for k in MAP_KINDS}, **ITEM_MAP_KINDS}):
         if b["kind"] not in ITEM_MAP_KINDS:
             continue
         if b["args"] or b["body"]:
