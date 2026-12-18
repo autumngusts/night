@@ -346,6 +346,9 @@ class _Parser:
             return
         if self.text is None:
             raise self.err(f"【{self.sec}】不能寫正文：{s[:20]}")
+        m = SAY_RE.match(s)
+        if m and m.group(2) is not None:   # 正文不是對白，表情不會生效，只會把［代號］原樣顯示出來
+            raise self.err(f"【{self.sec}】的正文不能寫表情（［{m.group(2)}］），表情只能用在對白")
         self.text.append(s)
 
     def dialogue(self, s: str) -> dict:

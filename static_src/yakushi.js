@@ -95,12 +95,14 @@
     }
     return !only && Art.portraits.indexOf(key) >= 0 ? ART_BASE + "portraits/" + key + ".webp" : "";
   }
-  // 節慶期間（日曆「節日：」）辦案時，卯卯的台詞沒指定表情就用節日化妝：fest_<節日> → fest
+  // 節慶期間（日曆「節日：」）的案件劇情，卯卯一律用節日化妝：fest_<節日> → fest，台詞標的表情不換
+  // （表情差分是平常的衣服，換了會像突然換裝）。日常劇情（ui.story.daily）不套，照台詞的表情
   function storyFaces(ln) {
-    if (ln.face) return [ln.face];
-    if (ln.who !== "maomao") return [];
-    var run = curRun(), e = run && Core.calendarEntry(run.caseId);
-    return e && e.festival ? ["fest_" + e.festival.id, "fest"] : [];
+    if (ln.who === "maomao" && !(ui.story && ui.story.daily)) {
+      var run = curRun(), e = run && Core.calendarEntry(run.caseId);
+      if (e && e.festival) return ["fest_" + e.festival.id, "fest"];
+    }
+    return ln.face ? [ln.face] : [];
   }
   // 推理板、整理推理：有 char_maomao_think 才在標題列右邊顯示卯卯思考的立繪（head：標題列的 HTML）
   function thinkHtml(head) {
@@ -123,9 +125,10 @@
   }
 
   // ===== 劇情播放器 =====
-  function playLines(lines, doneCb, title) {
+  // daily：日常劇情（日課、委託、人物對話、支線），不套節日化妝（見 storyFaces）
+  function playLines(lines, doneCb, title, daily) {
     if (!lines || !lines.length) { doneCb(); return; }
-    ui.story = { lines: lines, i: 0, done: doneCb, title: title || "" };
+    ui.story = { lines: lines, i: 0, done: doneCb, title: title || "", daily: !!daily };
     ui.screen = "story";
     render();
   }
@@ -1240,7 +1243,7 @@
       save();
       var out = res.lines.concat([{ who: null, text: t("ys_chore_pay", { n: res.pay }) }]);
       res.gives.forEach(function (g) { out.push({ who: null, text: giveLine(g) }); });
-      playLines(out, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_chore_finished"); render(); }, cty ? cty.name : "");
+      playLines(out, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_chore_finished"); render(); }, cty ? cty.name : "", true);
       return;
     }
     if (d.ysParea) { ui.parea = ui.parea === d.ysParea ? null : d.ysParea; render(); return; }
@@ -1255,7 +1258,7 @@
       ui.mplace = null; save();
       var rout = rq.lines.concat([{ who: null, text: t("ys_req_done", { title: rq.request.title }) }]);
       rq.gives.forEach(function (g) { rout.push({ who: null, text: giveLine(g) }); });
-      playLines(rout, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_req_note"); render(); }, rq.request.title);
+      playLines(rout, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_req_note"); render(); }, rq.request.title, true);
       return;
     }
     if (d.ysBuy && ui.mplace) {
@@ -1362,7 +1365,7 @@
         var pty = ui.mplace ? Chores.typeAt(ui.mplace) : null, pq = pty ? Chores.questionFor(state, pty.id) : null;
         if (!pty || !pq || !Chores.available(state).ok) { render(); break; }
         ui.mplace = null; ui.chore = { type: pty.id, qid: pq.id };
-        playLines(pq.lines, function () { ui.screen = "chore"; render(); }, pty.name);
+        playLines(pq.lines, function () { ui.screen = "chore"; render(); }, pty.name, true);
       } break;
       case "ys-chore-back": ui.chore = null; ui.screen = "day"; render(); break;
       case "ys-place-close": ui.mplace = null; render(); break;
@@ -1377,7 +1380,7 @@
           if (!ct.ok) { ui.npcNote = t(ct.error === "absent" ? "ys_npc_absent" : "ys_npc_busy"); render(); break; }
           ui.npc = null; save();
           playLines(ct.lines.length ? ct.lines : [{ who: who, text: t("ys_npc_contact_default") }],
-            function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_contacted"); render(); });
+            function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_contacted"); render(); }, "", true);
         }
         break;
       case "ys-npc-ask": case "ys-npc-deliver":
@@ -1393,7 +1396,7 @@
             qout.push({ who: null, text: t("ys_quest_done", { title: qr.quest.title }) });
             qr.gives.forEach(function (g) { qout.push({ who: null, text: giveLine(g, qwho) }); });
           }
-          playLines(qout, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter(qr.finished ? "ys_quest_note_done" : "ys_quest_note_started"); render(); }, qr.quest.title);
+          playLines(qout, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter(qr.finished ? "ys_quest_note_done" : "ys_quest_note_started"); render(); }, qr.quest.title, true);
         }
         break;
       case "ys-npc-follow":

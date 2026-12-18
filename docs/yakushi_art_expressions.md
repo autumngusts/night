@@ -124,7 +124,7 @@
 
 - 劇本的台詞寫 `卯卯［think］：……` 指定表情（`docs/yakushi_script_guide.md` §3）。
 - 推理板與「整理推理」畫面有 `char_maomao_think` 時，自動顯示卯卯思考的立繪。
-- 日曆標了「節日」的案件（目前端午＝案 3、重陽＝案 4、冬至＝案 5），卯卯沒寫表情的台詞自動用 `fest_<節日代號>`，沒有就用 `fest`。節日代號：端午 `duanwu`、重陽 `chongyang`、冬至 `dongzhi`（其他節日的代號見 `site_src/yakushi_script.py` 的 `FESTIVALS`）。
+- 日曆標了「節日」的案件（目前端午＝案 3、重陽＝案 4、冬至＝案 5），案件劇情裡卯卯的台詞一律用 `fest_<節日代號>`，沒有就用 `fest`（台詞標的表情不換，免得像突然換裝；日課、委託、人物對話等日常劇情照台詞的表情）。節日代號：端午 `duanwu`、重陽 `chongyang`、冬至 `dongzhi`（其他節日的代號見 `site_src/yakushi_script.py` 的 `FESTIVALS`）。
 
 ---
 
