@@ -92,6 +92,13 @@ ID_RE = re.compile(r"^[a-z0-9_]+$")
 BG_RE = re.compile(r"^[a-z0-9_-]+$")
 SCENE_DIR = ROOT / "static_src" / "images" / "yakushi" / "scenes"
 PORTRAIT_DIR = ROOT / "static_src" / "images" / "yakushi" / "portraits"
+SPRITE_DIR = ROOT / "static_src" / "images" / "yakushi" / "sprites"
+# 台詞「名字［表情］：」：表情代號（docs/yakushi_art_expressions.md）。只檢查寫法；沒有那張差分圖時畫面用底圖
+SAY_RE = re.compile(r"^([^：:「（(［\[]{1,8}?)\s*(?:[［\[]\s*([^］\]]*?)\s*[］\]])?\s*[：:]\s*(.*)$")
+FACE_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
+# 日曆「節日：」可以寫的節日 → 卯卯節日化妝差分的後綴（fest_<id>，沒有就用 fest）
+FESTIVALS = {"元宵": "yuanxiao", "上巳": "shangsi", "端午": "duanwu", "七夕": "qixi", "中秋": "zhongqiu",
+             "重陽": "chongyang", "冬至": "dongzhi", "除夕": "chuxi"}
 
 
 class ScriptError(Exception):
@@ -119,6 +126,27 @@ def _ref(value: str) -> str:
 
 def _list(value: str) -> list[str]:
     return [_ref(x) for x in SPLIT_RE.split(value.strip()) if x]
+
+
+def say_line(s: str, cast: dict[str, str]) -> dict:
+    """台詞一行 →{"who", "text"[, "face"]}。「名字［表情］：」的表情只能用在人物身上，代號是英文小寫。"""
+    m = SAY_RE.match(s)
+    if m:
+        who, face, text = m.group(1).strip(), m.group(2), m.group(3)
+        if face is not None and not FACE_RE.fullmatch(face):
+            raise ScriptError(f"表情代號要寫英文小寫（例：［think］）：［{face}］")
+        if who in NARRATOR:
+            if face is not None:
+                raise ScriptError("旁白不能寫表情")
+            return {"who": None, "text": text}
+        if who in cast:
+            o = {"who": cast[who], "text": text}
+            if face:
+                o["face"] = face
+            return o
+        if face is not None:
+            raise ScriptError(f"「{who}」不是人物，不能寫表情")
+    return {"who": None, "text": s}
 
 
 class _Parser:
@@ -321,14 +349,10 @@ class _Parser:
         self.text.append(s)
 
     def dialogue(self, s: str) -> dict:
-        m = re.match(r"^([^：:「（(]{1,8})\s*[：:]\s*(.*)$", s)
-        if m:
-            who = m.group(1).strip()
-            if who in NARRATOR:
-                return {"who": None, "text": m.group(2)}
-            if who in self.cast:
-                return {"who": self.cast[who], "text": m.group(2)}
-        return {"who": None, "text": s}
+        try:
+            return say_line(s, self.cast)
+        except ScriptError as e:
+            raise self.err(str(e))
 
     def field(self, key: str, label: str, value: str) -> None:
         o = self.obj
@@ -1017,6 +1041,10 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int], place_ids: 
             cur["day"] = num(lineno, key, value)
         elif "caseId" in cur and key == "期限":
             cur["days"] = num(lineno, key, value)
+        elif "caseId" in cur and key == "節日":
+            if value not in FESTIVALS:
+                raise err(lineno, f"「節日」只能寫：{'、'.join(FESTIVALS)}（要新增請改 yakushi_script.py 的 FESTIVALS）：{value}")
+            cur["festival"] = {"name": value, "id": FESTIVALS[value]}
         elif "caseId" in cur and key == "地點":
             if not ID_RE.match(value):
                 raise err(lineno, f"「地點」要寫地圖上的地點 id：{value}")
@@ -1065,7 +1093,7 @@ ART_TOD = ("dusk", "night")   # 時段差分圖的後綴（docs/yakushi_art_fix_
 
 
 def load_art() -> dict:
-    """掃描 static_src/images/yakushi：{"scenes": {底圖檔名: [有的時段差分]}, "portraits": [立繪檔名]}。
+    """掃描 static_src/images/yakushi：{"scenes": {底圖檔名: [有的時段差分]}, "portraits": [立繪與表情差分檔名], "sprites": [地圖人偶檔名]}。
     差分圖（<底圖>_dusk／_night）一定要有底圖；沒有圖的時段由畫面疊色代替。"""
     names = sorted(p.stem for p in SCENE_DIR.glob("*.webp")) if SCENE_DIR.is_dir() else []
     have = set(names)
@@ -1080,7 +1108,8 @@ def load_art() -> dict:
         if suf and n[: -len(suf) - 1] not in have:
             raise ScriptError(f"時段差分圖 {n}.webp 沒有底圖 {n[: -len(suf) - 1]}.webp")
     portraits = sorted(p.stem for p in PORTRAIT_DIR.glob("*.webp")) if PORTRAIT_DIR.is_dir() else []
-    return {"scenes": scenes, "portraits": portraits}
+    sprites = sorted(p.stem for p in SPRITE_DIR.glob("*.webp")) if SPRITE_DIR.is_dir() else []
+    return {"scenes": scenes, "portraits": portraits, "sprites": sprites}
 
 
 def art_to_js(art: dict) -> str:

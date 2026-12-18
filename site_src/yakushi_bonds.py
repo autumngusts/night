@@ -173,14 +173,14 @@ def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str],
                     "needs": _needs(b, *f["條件"], case_ids) if "條件" in f else dict(NO_NEEDS, cleared=[]),
                     "finish": _finish(b, *f["完成"], herbs, formulas) if "完成" in f else {"kind": "talk"},
                     "gives": _rewards(b, *f["獎勵"], herbs),
-                    "ask": [_say(s, cast) for s, _ in b["body"]], "done": None,
+                    "ask": [_say(s, cast, b, ln) for s, ln in b["body"]], "done": None,
                 })
             elif b["kind"] == "支線完成":
                 if b["id"] in done_lines:
                     raise _err(b, f"【支線完成 {b['id']}】重複")
                 if not b["body"]:
                     raise _err(b, f"【支線完成 {b['id']}】沒有對白")
-                done_lines[b["id"]] = ([_say(s, cast) for s, _ in b["body"]], b)
+                done_lines[b["id"]] = ([_say(s, cast, b, ln) for s, ln in b["body"]], b)
             else:
                 if b["id"] in page_ids:
                     raise _err(b, f"【人物頁 {b['id']}】重複")

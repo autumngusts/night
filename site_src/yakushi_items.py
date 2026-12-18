@@ -216,7 +216,7 @@ def parse_requests(world: dict, files: list[tuple[str, str]], cast: dict[str, st
                     raise _err(b, f"【委託完成 {b['id']}】重複")
                 if not b["body"]:
                     raise _err(b, f"【委託完成 {b['id']}】沒有對白")
-                done[b["id"]] = ([_say(s, cast) for s, _ in b["body"]], b)
+                done[b["id"]] = ([_say(s, cast, b, ln) for s, ln in b["body"]], b)
                 continue
             if any(x["id"] == b["id"] for x in out):
                 raise _err(b, f"【委託 {b['id']}】重複")
@@ -240,7 +240,7 @@ def parse_requests(world: dict, files: list[tuple[str, str]], cast: dict[str, st
                 "needs": _req_needs(b, *f["條件"], case_ids) if "條件" in f else {"day": 0, "vol": 0, "cleared": []},
                 "item": _req_item(b, *f["需要"], herbs, formulas),
                 "gives": rewards(b, *f["獎勵"], herbs, people), "repeat": rep,
-                "ask": [_say(s, cast) for s, _ in b["body"]], "done": None, "_b": b,
+                "ask": [_say(s, cast, b, ln) for s, ln in b["body"]], "done": None, "_b": b,
             })
     for r in out:
         if r["id"] not in done:

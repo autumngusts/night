@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from site_src.yakushi_script import BG_RE, ID_RE, NARRATOR, SCENE_DIR, STORY_DIR, ScriptError, load_cast
+from site_src.yakushi_script import BG_RE, ID_RE, SCENE_DIR, STORY_DIR, ScriptError, load_cast, say_line
 
 WORLD_FILE = "world/map.txt"
 NPC_DIR = "npc"
@@ -30,7 +30,6 @@ BOND_KINDS = {"支線": {"條件", "地點", "提示", "完成", "獎勵"}, "支
 NPC_KINDS = {"人物": {"外觀", "觀察", "觀察早", "觀察午", "觀察暮", "觀察夜"}, "日程": set(SLOTS), "接觸": set(), **BOND_KINDS}
 _HEAD = re.compile(r"^【\s*(\S+?)((?:\s+[^】\s]+)*)\s*】\s*(.*)$")
 _FIELD = re.compile(r"^([^\s：:「（(]{1,5})\s*[：:]\s*(.*)$")
-_SAY = re.compile(r"^([^：:「（(]{1,8})\s*[：:]\s*(.*)$")
 _LIST = re.compile(r"[、,，]+")
 _NUM = re.compile(r"\d+(?:\.\d+)?")
 
@@ -223,15 +222,14 @@ def parse_map(text: str, name: str) -> dict:
     return world
 
 
-def _say(s: str, cast: dict[str, str]) -> dict:
-    m = _SAY.match(s)
-    if m:
-        who = m.group(1).strip()
-        if who in NARRATOR:
-            return {"who": None, "text": m.group(2)}
-        if who in cast:
-            return {"who": cast[who], "text": m.group(2)}
-    return {"who": None, "text": s}
+def _say(s: str, cast: dict[str, str], b: dict | None = None, line: int | None = None) -> dict:
+    """台詞一行（say_line）；寫錯表情時補上檔名與行號。"""
+    try:
+        return say_line(s, cast)
+    except ScriptError as e:
+        if b is None:
+            raise
+        raise _err(b, str(e), line) from None
 
 
 def _sched_entry(world: dict, b: dict, value: str, line: int) -> dict:
@@ -328,7 +326,7 @@ def parse_npcs(world: dict, files: list[tuple[str, str]], cast: dict[str, str]) 
             raise _err(b, f"【接觸 {b['id']}】{b['title']} 重複")
         if not b["body"]:
             raise _err(b, f"【接觸 {b['id']}】{b['title']} 沒有對白")
-        p["contact"][key] = [_say(s, cast) for s, _ in b["body"]]
+        p["contact"][key] = [_say(s, cast, b, ln) for s, ln in b["body"]]
     for pid, p in people.items():
         if p["schedule"]["base"] is None:
             raise _err(p["_b"], f"人物 {pid} 沒有【日程 {pid}】")

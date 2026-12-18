@@ -74,11 +74,13 @@
 
   // ===== 插圖（2026-12-18，docs/yakushi_art_fix_v1.md）=====
   // yakushi_art.js（建置時掃描 static_src/images/yakushi 產生）列出有哪些底圖、時段差分與立繪。
-  var Art = window.PriTestYakushiArt || { scenes: {}, portraits: [] };
+  var Art = window.PriTestYakushiArt || {};
+  Art.scenes = Art.scenes || {}; Art.portraits = Art.portraits || []; Art.sprites = Art.sprites || [];
   var ART_BASE = "../static/images/yakushi/";
   function hasOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
   // 立繪檔名：主要人物 char_<id>（跨案共用）；本案配角 <案件id>_<id>。沒有圖就回空字串
-  function portraitOf(id, def) {
+  // faces：表情差分代號（依序試，docs/yakushi_art_expressions.md）；都沒有圖就用底圖。only：沒有差分時回空字串
+  function portraitOf(id, def, faces, only) {
     if (!id) return "";
     var key = "";
     if (Cast.get(id)) key = "char_" + id;
@@ -86,7 +88,24 @@
       def = def || curDef();
       if (def && hasOwn(def.people, id)) key = def.id + "_" + id;
     }
-    return key && Art.portraits.indexOf(key) >= 0 ? ART_BASE + "portraits/" + key + ".webp" : "";
+    if (!key) return "";
+    faces = faces || [];
+    for (var i = 0; i < faces.length; i++) {
+      if (faces[i] && Art.portraits.indexOf(key + "_" + faces[i]) >= 0) return ART_BASE + "portraits/" + key + "_" + faces[i] + ".webp";
+    }
+    return !only && Art.portraits.indexOf(key) >= 0 ? ART_BASE + "portraits/" + key + ".webp" : "";
+  }
+  // 節慶期間（日曆「節日：」）辦案時，卯卯的台詞沒指定表情就用節日化妝：fest_<節日> → fest
+  function storyFaces(ln) {
+    if (ln.face) return [ln.face];
+    if (ln.who !== "maomao") return [];
+    var run = curRun(), e = run && Core.calendarEntry(run.caseId);
+    return e && e.festival ? ["fest_" + e.festival.id, "fest"] : [];
+  }
+  // 推理板、整理推理：有 char_maomao_think 才顯示卯卯思考的立繪
+  function thinkHtml() {
+    var src = portraitOf("maomao", null, ["think"], true);
+    return src ? '<div class="ys-think">' + portraitHtml(src, "ys-portrait-think", true) + "</div>" : "";
   }
   function portraitHtml(src, cls, eager) {
     return src ? '<img class="ys-portrait' + (cls ? " " + cls : "") + '" src="' + esc(src) + '" alt=""' + (eager ? "" : ' loading="lazy"') + ' decoding="async">' : "";
@@ -146,11 +165,21 @@
   // ===== 內廷地圖（M3b）=====
   // 人偶：先畫在上一次的位置，下一個影格再移到新位置，靠 CSS transition 補間；減少動態時直接放到新位置
   var REDUCED = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  var lastPos = {};
+  var lastPos = {}, lastDir = {}, lastMoved = {};
   function tokenPos(key, x, y) {
     var from = !REDUCED && lastPos[key] ? lastPos[key] : [x, y];
     lastPos[key] = [x, y];
+    if (x !== from[0]) lastDir[key] = x < from[0] ? -1 : 1;
+    lastMoved[key] = x !== from[0] || y !== from[1];
     return 'style="left:' + from[0] + "%;top:" + from[1] + '%" data-ys-x="' + x + '" data-ys-y="' + y + '"';
+  }
+  // Q 版地圖人偶（docs/yakushi_art_sprites.md）：有 sprite_<id>.webp 才用；第 1 格站立，第 2～5 格往右走，往左時左右翻轉。
+  // 要在 tokenPos 之後呼叫（才知道這次有沒有移動、往哪邊）
+  function spriteHtml(key, name) {
+    if (Art.sprites.indexOf(name) < 0) return "";
+    var moving = !REDUCED && lastMoved[key] === true;
+    return '<span class="ys-sprite' + (moving ? " ys-sprite-walk" : "") + (lastDir[key] < 0 ? " ys-sprite-left" : "") +
+      '" style="background-image:url(' + ART_BASE + "sprites/" + name + '.webp)"></span>';
   }
   function animateTokens() {
     var els = appEl.querySelectorAll("[data-ys-x]");
@@ -163,6 +192,11 @@
     }
     if (REDUCED || !window.requestAnimationFrame) go();
     else window.requestAnimationFrame(function () { window.requestAnimationFrame(go); });
+    // 走到了就停下來（站立格）：移動的 transition 是 1.2s（css .ys-npc／.ys-walker）
+    var walking = appEl.querySelectorAll(".ys-sprite-walk");
+    if (walking.length) setTimeout(function () {
+      for (var i = 0; i < walking.length; i++) walking[i].className = walking[i].className.replace(" ys-sprite-walk", "");
+    }, 1250);
   }
   // 獎勵一行（日課、支線、委託共用）。who：信賴獎勵沒寫對象時的人物
   function giveLine(g, who) {
@@ -196,7 +230,8 @@
     });
     MapR.walkersAt(time).forEach(function (w) {
       if (MapR.areaOf(w.from) !== aid) return;
-      h += '<span class="ys-walker" aria-hidden="true" ' + tokenPos("w:" + w.id, w.x, w.y) + "></span>";
+      var wp = tokenPos("w:" + w.id, w.x, w.y), ws = spriteHtml("w:" + w.id, "sprite_" + w.id);
+      h += '<span class="ys-walker' + (ws ? " ys-walker-sprite" : "") + '" aria-hidden="true" ' + wp + ">" + ws + "</span>";
     });
     MapR.peopleAt(time, state).forEach(function (p) {
       if (MapR.personArea(p) !== aid) return;
@@ -207,9 +242,10 @@
       var met = MapR.known(state, p.id), alert = !!MapR.followable(state, p.id), name = npcLabel(p.id);
       // alert：案件的「！」（紅）；quest：有可接／可交的支線（金）
       var quest = !alert && !!(Bonds.offer(state, p.id) || Bonds.deliverable(state, p.id));
-      h += '<button type="button" class="ys-npc' + (met ? "" : " ys-npc-unknown") + (alert ? " ys-npc-alert" : "") + (quest ? " ys-npc-quest" : "") +
+      var np = tokenPos("n:" + p.id, x, y), ns = spriteHtml("n:" + p.id, "sprite_" + p.id);
+      h += '<button type="button" class="ys-npc' + (met ? "" : " ys-npc-unknown") + (alert ? " ys-npc-alert" : "") + (quest ? " ys-npc-quest" : "") + (ns ? " ys-npc-sprite" : "") +
         '" data-ys-npc="' + esc(p.id) + '" ' +
-        tokenPos("n:" + p.id, x, y) + ' aria-label="' + esc(name) + '"><span class="ys-npc-face">' + esc(met ? name.charAt(0) : "？") + "</span>" +
+        np + ' aria-label="' + esc(name) + '">' + (ns || '<span class="ys-npc-face">' + esc(met ? name.charAt(0) : "？") + "</span>") +
         (alert || quest ? '<b class="ys-mark">！</b>' : "") + "</button>";
     });
     if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
@@ -526,7 +562,7 @@
     var ln = s.lines[s.i] || {};
     // ln.name：顯示名稱（例如以卡片名稱稱呼的犯人）；否則用人物名；都沒有就是旁白，絕不外露 id
     var named = ln.name || personName(ln.who);
-    var who = named || t("ys_narrator"), face = named ? portraitOf(ln.who) : "";
+    var who = named || t("ys_narrator"), face = named ? portraitOf(ln.who, null, storyFaces(ln)) : "";
     return '<div class="ys-story-box' + (face ? " ys-story-face" : "") + '">' + portraitHtml(face, "ys-portrait-story", true) + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
       '<div id="ys-story"><span class="ys-who' + (named ? "" : " ys-who-narr") + '">' + esc(who) + "</span>" +
       '<p class="ys-line">' + esc(ln.text) + "</p></div>" +
@@ -688,7 +724,7 @@
     var run = curRun(), def = curDef();
     if (!run || !def || (run.phase !== "investigate" && run.phase !== "board")) { ui.screen = "title"; return screenTitle(); }
     var list = Core.puzzleList(run), left = Core.requiredLeft(run).length;
-    var h = '<h2 class="ys-sub">' + esc(t("ys_notes")) + '</h2><p id="ys-notes-left" class="ys-note">' +
+    var h = thinkHtml() + '<h2 class="ys-sub">' + esc(t("ys_notes")) + '</h2><p id="ys-notes-left" class="ys-note">' +
       esc(left ? t("ys_notes_left", { n: left }) : t("ys_notes_clear")) + "</p>";
     if (!list.length) h += '<p class="ys-note">' + esc(t("ys_q_none")) + "</p>";
     h += '<div id="ys-q-list" class="ys-q-list">';
@@ -769,7 +805,7 @@
     var run = curRun(), def = curDef();
     if (!run || !def || run.phase === "done") { ui.screen = "title"; return screenTitle(); }
     if (run.phase === "accuse") return screenAccuse(run, def);
-    var h = '<div id="ys-board"><div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + "</span></div>" +
+    var h = thinkHtml() + '<div id="ys-board"><div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + "</span></div>" +
       '<div class="ys-slots">';
     SLOT_KEYS.forEach(function (k) { h += slotHtml(def, run, k, t("ys_slot_" + k)); });
     if (def.deep) h += slotHtml(def, run, "deep", def.deep.label + " " + t("ys_deep_hint"));

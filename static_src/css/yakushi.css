@@ -211,3 +211,20 @@
   .ys-scene:not(.ys-scene-edit) .ys-hot-label { display: none; }
   .ys-spots-narrow { display: flex; }
 }
+/* 推理板、整理推理：卯卯思考的立繪（有 char_maomao_think 才出現） */
+.ys-think { display: flow-root; }
+.ys-portrait-think { float: right; width: clamp(72px, 20%, 130px); margin: 0 0 6px 10px; }   /* 右上角一張圖，推理板在下面 */
+/* Q 版地圖人偶（docs/yakushi_art_sprites.md）：每格 128×160，第 1 格站立、第 2～5 格往右走；腳底在格子下緣上方 8px */
+.ys-sprite { --ys-sf: 38.4px; display: block; width: var(--ys-sf); height: calc(var(--ys-sf) * 1.25);
+  background-repeat: no-repeat; background-size: auto 100%; background-position: 0 0; pointer-events: none; }
+.ys-sprite-left { transform: scaleX(-1); }
+.ys-sprite-walk { animation: ys-sprite-walk .6s steps(4) infinite; }
+@keyframes ys-sprite-walk { from { background-position: calc(var(--ys-sf) * -1) 0; } to { background-position: calc(var(--ys-sf) * -5) 0; } }
+.ys-npc-sprite { align-items: flex-end; transform: translate(-50%, -95%); }   /* 人偶比按鈕矮（手機）時靠下，腳底才對得到座標 */
+.ys-npc-unknown .ys-sprite { filter: brightness(0) opacity(.7); }
+.ys-npc-alert .ys-sprite, .ys-npc-quest .ys-sprite { filter: drop-shadow(0 0 3px rgba(255,236,200,.95)); }
+.ys-npc-unknown.ys-npc-alert .ys-sprite, .ys-npc-unknown.ys-npc-quest .ys-sprite { filter: brightness(0) opacity(.7) drop-shadow(0 0 3px rgba(255,236,200,.95)); }
+.ys-walker.ys-walker-sprite { width: auto; height: auto; margin: 0; border-radius: 0; background: transparent; transform: translate(-50%, -95%); }
+.ys-walker-sprite .ys-sprite { --ys-sf: 32px; opacity: .9; }
+@media (max-width: 480px) { .ys-sprite { --ys-sf: 26px; } .ys-walker-sprite .ys-sprite { --ys-sf: 22px; } }
+@media (prefers-reduced-motion: reduce) { .ys-sprite-walk { animation: none; } }

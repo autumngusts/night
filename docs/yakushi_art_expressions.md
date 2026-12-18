@@ -120,5 +120,8 @@
 
 ## 7. 程式端
 
-- 差分圖放進 `static_src/images/yakushi/portraits/` 後，建置時會和底圖一起自動掃描，沒有差分時一律用底圖。
-- 劇本怎麼指定表情（台詞寫法），以及推理板顯示卯卯 `think`、節日劇情換 `fest` 的規則，等第一批差分交來後再定，寫進 `docs/yakushi_script_guide.md`。
+程式已經接好（2026-12-18），差分圖放進 `static_src/images/yakushi/portraits/` 重新建置就會生效，沒有那張差分時一律用底圖：
+
+- 劇本的台詞寫 `卯卯［think］：……` 指定表情（`docs/yakushi_script_guide.md` §3）。
+- 推理板與「整理推理」畫面有 `char_maomao_think` 時，自動顯示卯卯思考的立繪。
+- 日曆標了「節日」的案件（目前端午＝案 3、重陽＝案 4、冬至＝案 5），卯卯沒寫表情的台詞自動用 `fest_<節日代號>`，沒有就用 `fest`。節日代號：端午 `duanwu`、重陽 `chongyang`、冬至 `dongzhi`（其他節日的代號見 `site_src/yakushi_script.py` 的 `FESTIVALS`）。

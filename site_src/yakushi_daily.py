@@ -80,13 +80,13 @@ def parse_daily(text: str, name: str, place_ids: set[str], cast: dict[str, str],
         for s, lno in b["body"]:
             m = _LINE_FIELD.match(s) if lno > ask_line else None
             if m:
-                (right if m.group(1) == "對了" else wrong).append(_say(m.group(2).strip(), cast))
+                (right if m.group(1) == "對了" else wrong).append(_say(m.group(2).strip(), cast, b, lno))
             elif _LINE_FIELD.match(s):
                 raise _err(b, "「對了：」「錯了：」要寫在「問」之後", lno)
             elif lno > ask_line:
                 raise _err(b, f"「問」之後只能寫選項、答案、獲得、對了、錯了：{s[:20]}", lno)
             else:
-                lines.append(_say(s, cast))
+                lines.append(_say(s, cast, b, lno))
         opts_v, opts_ln = f["選項"]
         options = [x.strip() for x in _LIST.split(opts_v) if x.strip()]
         if not 2 <= len(options) <= 4:
