@@ -110,7 +110,7 @@
 | 案 5 | 老陳頭 `case5_laochen` | `grumble` 嘟囔 |
 | 案 5 | 魏太醫 `case5_weidoctor` | `grave` 凝重 |
 
-- 案 2、案 3 的配角跟著劇本暫緩，劇本定稿後再列。
+- 案 2、案 3 的配角已定稿，候選差分見 `docs/yakushi_art_case23.md` §4。
 
 ## 6. 交圖順序
 
