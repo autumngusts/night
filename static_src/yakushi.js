@@ -547,7 +547,22 @@
   var EDIT = /[?&]ysedit=1\b/.test(location.search);
   var SCENE_BASE = "../static/images/yakushi/scenes/";
   function spotState(run, sp) { return run.done[sp.id] ? "done" : Core.spotOpen(run, sp, state) ? "open" : "locked"; }
-  function hotspotHtml(run, sp) {
+  // 手機寬時圖下另有文字清單（.ys-spots-narrow）：圖上的記號對讀屏軟體與 Tab 隱藏，免得同一個點念兩次
+  function narrowView() { return !EDIT && !!(window.matchMedia && window.matchMedia("(max-width: 480px)").matches); }
+  // 轉向、縮放跨過斷點時不重繪（render 有副作用），只切換圖上熱點的 aria-hidden／tabindex
+  (function () {
+    var mq = !EDIT && window.matchMedia ? window.matchMedia("(max-width: 480px)") : null;
+    if (!mq) return;
+    function sync() {
+      var list = document.querySelectorAll("#ys-scene .ys-hot:not([disabled])");
+      for (var i = 0; i < list.length; i++) {
+        if (mq.matches) { list[i].setAttribute("aria-hidden", "true"); list[i].setAttribute("tabindex", "-1"); }
+        else { list[i].removeAttribute("aria-hidden"); list[i].removeAttribute("tabindex"); }
+      }
+    }
+    if (mq.addEventListener) mq.addEventListener("change", sync); else if (mq.addListener) mq.addListener(sync);
+  })();
+  function hotspotHtml(run, sp, narrow) {
     var st = spotState(run, sp), p = sp.pos;
     // 靠下緣、右緣的熱點改從下、右定位：手機上熱點有最小尺寸（44px），從上、左長出去會超出畫面被切掉
     var style = (p[0] + p[2] > 90 ? "right:" + (100 - p[0] - p[2]) + "%" : "left:" + p[0] + "%") + ";" +
@@ -555,7 +570,7 @@
     var mark = st === "locked" ? "？" : sp.kind === "talk" ? "問" : "看";
     var label = st === "locked" ? t("ys_spot_locked") : sp.label;
     return '<button type="button" class="ys-hot ys-hot-' + st + " ys-hot-" + esc(sp.kind) + '" data-ys-spot="' + esc(sp.id) + '" style="' + style + '"' +
-      (st === "locked" ? " disabled" : "") + ' aria-label="' + esc(label) + '"><span class="ys-hot-mark">' + mark +
+      (st === "locked" ? " disabled" : "") + (narrow && st !== "locked" ? ' aria-hidden="true" tabindex="-1"' : "") + ' aria-label="' + esc(label) + '"><span class="ys-hot-mark">' + mark +
       '</span><span class="ys-hot-label">' + esc(label) + (EDIT ? " <code>" + esc(sp.id) + "</code>" : "") + "</span></button>";
   }
   function sceneHtml(run, place) {
@@ -566,7 +581,8 @@
       var art = artBg(place.bg, Core.runClock(run).slot);
       h += '<div id="ys-scene" class="ys-scene' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
         '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>";
-      placed.forEach(function (sp) { h += hotspotHtml(run, sp); });
+      var narrow = narrowView();
+      placed.forEach(function (sp) { h += hotspotHtml(run, sp, narrow); });
       if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
       h += "</div>";
       if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
