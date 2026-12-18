@@ -27,7 +27,6 @@
 .ys-row .ys-btn { flex: 1 1 auto; }
 .ys-disclaimer { font-size: .75rem; opacity: .65; text-align: center; margin-top: 12px; }
 .ys-story-box { margin-top: 12px; padding: 14px; border: 1px solid var(--ys-line); border-left: 4px solid var(--ys-red); background: rgba(255,255,255,.25); }
-#ys-story { min-height: 7em; }
 .ys-who { display: inline-block; color: var(--ys-red); font-weight: bold; margin-bottom: 6px; }
 .ys-who-narr { color: var(--ys-gold); }
 .ys-line { line-height: 1.8; }
@@ -181,3 +180,23 @@
 .ys-satchel-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px dotted var(--ys-line); }
 .ys-mnemonic { color: var(--ys-red); }
 #ys-board, #ys-accuse, #ys-journal { overflow-wrap: anywhere; }
+/* 插圖（2026-12-18，docs/yakushi_art_fix_v1.md §1）：早，以及沒有差分圖的暮、夜，在底圖上疊色 */
+.ys-tod-morning::before, .ys-tod-dusk::before, .ys-tod-night::before { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; }
+.ys-tod-morning::before { background: rgba(150, 180, 235, .6); }
+.ys-tod-dusk::before { background: linear-gradient(180deg, rgba(236, 150, 96, .55), rgba(200, 120, 90, .5)); }
+.ys-tod-night::before { background: radial-gradient(ellipse at 50% 55%, rgba(70, 86, 140, .78), rgba(28, 36, 72, .9)); }
+/* 地點面板的插圖（16:9） */
+.ys-place-art { position: relative; width: 100%; aspect-ratio: 16 / 9; margin: 0 0 6px; overflow: hidden; border: 1px solid var(--ys-line); border-radius: 3px;
+  background-color: var(--ys-paper); background-size: cover; background-position: center; }
+/* 立繪（640×935 半身）：對話框左側、人物卡與人物圖鑑右側 */
+.ys-portrait { display: block; height: auto; aspect-ratio: 640 / 935; object-fit: cover; border: 1px solid var(--ys-line); border-radius: 3px; background: var(--ys-paper); }
+.ys-story-face { display: flow-root; }
+#ys-story { min-height: clamp(190px, 30vw, 230px); }   /* 台詞框固定高（約 6 行），有立繪與旁白同高，「下一句」不會跳；超過 6 行的長句才會撐高 */
+.ys-story-box .ys-row { clear: both; }
+.ys-portrait-story { float: left; width: clamp(84px, 22%, 150px); margin: 0 12px 6px 0; }
+.ys-portrait-card, .ys-portrait-cast { float: right; width: clamp(64px, 18%, 110px); margin: 0 0 6px 10px; }
+#ys-npc-card, .ys-cast-face { display: flow-root; }
+/* 有插圖的地圖：地點框不蓋住建築，只留細框與地名；選中或聚焦時才淡淡上色 */
+.ys-scene-art .ys-mplace { background: transparent; border-color: rgba(244,236,216,.45); }
+.ys-scene-art .ys-mplace.ys-on, .ys-scene-art .ys-mplace:hover, .ys-scene-art .ys-mplace:focus-visible { background: rgba(244,236,216,.22); border-color: var(--ys-red); }
+.ys-scene-art .ys-mplace-story { border-color: var(--ys-red); }

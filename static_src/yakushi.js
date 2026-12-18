@@ -72,6 +72,37 @@
     return pp && Object.prototype.hasOwnProperty.call(pp, id) && pp[id] ? pp[id].name : "";
   }
 
+  // ===== 插圖（2026-12-18，docs/yakushi_art_fix_v1.md）=====
+  // yakushi_art.js（建置時掃描 static_src/images/yakushi 產生）列出有哪些底圖、時段差分與立繪。
+  var Art = window.PriTestYakushiArt || { scenes: {}, portraits: [] };
+  var ART_BASE = "../static/images/yakushi/";
+  function hasOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  // 立繪檔名：主要人物 char_<id>（跨案共用）；本案配角 <案件id>_<id>。沒有圖就回空字串
+  function portraitOf(id, def) {
+    if (!id) return "";
+    var key = "";
+    if (Cast.get(id)) key = "char_" + id;
+    else {
+      def = def || curDef();
+      if (def && hasOwn(def.people, id)) key = def.id + "_" + id;
+    }
+    return key && Art.portraits.indexOf(key) >= 0 ? ART_BASE + "portraits/" + key + ".webp" : "";
+  }
+  function portraitHtml(src, cls, eager) {
+    return src ? '<img class="ys-portrait' + (cls ? " " + cls : "") + '" src="' + esc(src) + '" alt=""' + (eager ? "" : ' loading="lazy"') + ' decoding="async">' : "";
+  }
+  // 場景／地圖／地點插圖依時段換圖：暮、夜有差分圖（<key>_dusk／_night）就換；
+  // 早、以及沒有差分圖的暮夜，在底圖上疊色（ys-tod-*）。slot：案件場景傳 Core.runClock(run).slot（和調查點的時段條件一致）
+  function artBg(key, slot) {
+    if (!key) return { style: "", cls: "" };
+    slot = slot || Core.clockOf(state.time).slot;
+    var vars = hasOwn(Art.scenes, key) ? Art.scenes[key] : [];
+    var file = key, tint = "";
+    if (slot === "dusk" || slot === "night") { if (vars.indexOf(slot) >= 0) file = key + "_" + slot; else tint = slot; }
+    else if (slot === "morning") tint = "morning";
+    return { style: ' style="background-image:url(' + esc(SCENE_BASE + file + ".webp") + ')"', cls: " ys-scene-art" + (tint ? " ys-tod-" + tint : "") };
+  }
+
   // ===== 劇情播放器 =====
   function playLines(lines, doneCb, title) {
     if (!lines || !lines.length) { doneCb(); return; }
@@ -154,8 +185,8 @@
     // M6：只畫目前所在的區域（出宮時是城下）
     var time = state.time, mark = MapR.storyMark(state), aid = MapR.currentArea(state), stay = {};
     var area = MapR.getWorld().areas.filter(function (a) { return a.id === aid; })[0] || MapR.getWorld().areas[0];
-    var bg = area && area.bg ? ' style="background-image:url(' + esc(SCENE_BASE + area.bg + ".webp") + ')"' : "";
-    var h = '<div id="ys-scene" class="ys-scene ys-map' + (area && area.bg ? " ys-scene-art" : "") + (EDIT ? " ys-scene-edit" : "") + '"' + bg + ">" +
+    var art = artBg(area && area.bg);
+    var h = '<div id="ys-scene" class="ys-scene ys-map' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
       '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>";
     MapR.areaPlaces(state).forEach(function (pl) {
       var p = pl.pos, story = !!mark && mark.place === pl.id;
@@ -197,8 +228,8 @@
   }
   function panoHtml() {
     var pv = MapR.pano(), cur = MapR.currentArea(state), day = Core.clockOf(state.time).day, home = MapR.homeArea();
-    var bg = pv.bg ? ' style="background-image:url(' + esc(SCENE_BASE + pv.bg + ".webp") + ')"' : "";
-    var h = '<div id="ys-scene" class="ys-scene ys-map ys-pano' + (pv.bg ? " ys-scene-art" : "") + (EDIT ? " ys-scene-edit" : "") + '"' + bg + ">" +
+    var art = artBg(pv.bg);
+    var h = '<div id="ys-scene" class="ys-scene ys-map ys-pano' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
       '<span class="ys-scene-name" aria-hidden="true">' + esc(pv.name) + "</span>";
     MapR.getWorld().areas.forEach(function (a) {
       if (!a.pos) return;
@@ -236,7 +267,10 @@
     var pl = ui.mplace ? MapR.place(ui.mplace) : null;
     if (!pl || !MapR.reachable(state, pl.id)) { ui.mplace = null; return ""; }   // 夜裡自動回宮後，城下的面板不留（qa 2026-12-17）
     var mark = MapR.storyMark(state), here = MapR.peopleAt(state.time, state).filter(function (p) { return p.place === pl.id; });
-    var h = '<div id="ys-place-panel" class="ys-npc-card"><p class="ys-npc-name">' + esc(pl.name) + "</p>";
+    var art = artBg(pl.bg);
+    var h = '<div id="ys-place-panel" class="ys-npc-card">' +
+      (pl.bg ? '<div id="ys-place-art" class="ys-place-art' + art.cls + '"' + art.style + ' role="img" aria-label="' + esc(pl.name) + '"></div>' : "") +
+      '<p class="ys-npc-name">' + esc(pl.name) + "</p>";
     if (pl.text) h += '<p class="ys-npc-doing">' + esc(pl.text) + "</p>";
     if (mark && mark.place === pl.id) {
       var def = Core.getCase(mark.caseId);
@@ -299,7 +333,8 @@
     if (!pos || !p) return "";
     var met = MapR.known(state, id), c = Cast.get(id), f = MapR.followable(state, id);
     var run = Core.activeRun(state), busy = !!run && run.phase !== "investigate", tags = [];
-    var h = '<div id="ys-npc-card" class="ys-npc-card"><p class="ys-npc-name">' + esc(met && c ? c.name + "・" + c.role : t("ys_npc_unknown")) + "</p>";
+    var h = '<div id="ys-npc-card" class="ys-npc-card">' + (met ? portraitHtml(portraitOf(id), "ys-portrait-card") : "") +
+      '<p class="ys-npc-name">' + esc(met && c ? c.name + "・" + c.role : t("ys_npc_unknown")) + "</p>";
     if (!met) h += '<p class="ys-npc-looks">' + esc(p.looks) + "</p>";
     h += '<p class="ys-npc-doing">' + esc(pos.doing) + "</p>";
     if (f) tags.push(t("ys_npc_tag_case"));
@@ -491,8 +526,8 @@
     var ln = s.lines[s.i] || {};
     // ln.name：顯示名稱（例如以卡片名稱稱呼的犯人）；否則用人物名；都沒有就是旁白，絕不外露 id
     var named = ln.name || personName(ln.who);
-    var who = named || t("ys_narrator");
-    return '<div class="ys-story-box">' + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
+    var who = named || t("ys_narrator"), face = named ? portraitOf(ln.who) : "";
+    return '<div class="ys-story-box' + (face ? " ys-story-face" : "") + '">' + portraitHtml(face, "ys-portrait-story", true) + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
       '<div id="ys-story"><span class="ys-who' + (named ? "" : " ys-who-narr") + '">' + esc(who) + "</span>" +
       '<p class="ys-line">' + esc(ln.text) + "</p></div>" +
       '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-story-next">' + esc(t("ys_next")) + "</button>" +
@@ -526,8 +561,8 @@
     var spots = place.spots || [], placed = spots.filter(function (sp) { return sp.pos; }), loose = spots.filter(function (sp) { return !sp.pos; });
     var h = "";
     if (placed.length || place.bg) {
-      var bg = place.bg ? ' style="background-image:url(' + esc(SCENE_BASE + place.bg + ".webp") + ')"' : "";
-      h += '<div id="ys-scene" class="ys-scene' + (place.bg ? " ys-scene-art" : "") + (EDIT ? " ys-scene-edit" : "") + '"' + bg + ">" +
+      var art = artBg(place.bg, Core.runClock(run).slot);
+      h += '<div id="ys-scene" class="ys-scene' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
         '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>";
       placed.forEach(function (sp) { h += hotspotHtml(run, sp); });
       if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
@@ -823,7 +858,8 @@
     var h = '<h2 class="ys-sub">' + esc(t("ys_cast")) + '</h2><div id="ys-cast" class="ys-cast">';
     Cast.list().forEach(function (c) {
       if (!state.castSeen[c.id]) { h += '<div class="ys-cast-item ys-silhouette"><b>' + esc(t("ys_unknown")) + "</b></div>"; return; }
-      h += '<div class="ys-cast-item"><b>' + esc(c.name) + '</b> <small class="ys-small">' + esc(c.role) + '</small><p class="ys-note">' + esc(c.desc) + "</p>";
+      h += '<div class="ys-cast-item' + (portraitOf(c.id) ? " ys-cast-face" : "") + '">' + portraitHtml(portraitOf(c.id), "ys-portrait-cast") +
+        '<b>' + esc(c.name) + '</b> <small class="ys-small">' + esc(c.role) + '</small><p class="ys-note">' + esc(c.desc) + "</p>";
       (c.notes || []).forEach(function (n) {
         if (n.after == null || (state.cases[n.after] && state.cases[n.after].cleared)) h += '<p class="ys-note ys-cast-note">' + esc(n.text) + "</p>";
       });

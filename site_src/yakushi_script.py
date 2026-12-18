@@ -91,6 +91,7 @@ SPLIT_RE = re.compile(r"[,，、\s]+")
 ID_RE = re.compile(r"^[a-z0-9_]+$")
 BG_RE = re.compile(r"^[a-z0-9_-]+$")
 SCENE_DIR = ROOT / "static_src" / "images" / "yakushi" / "scenes"
+PORTRAIT_DIR = ROOT / "static_src" / "images" / "yakushi" / "portraits"
 
 
 class ScriptError(Exception):
@@ -1059,6 +1060,41 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int], place_ids: 
     return {"volumes": volumes, "entries": entries}
 
 
+ART_JS = "yakushi_art.js"
+ART_TOD = ("dusk", "night")   # 時段差分圖的後綴（docs/yakushi_art_fix_v1.md §1.1、§1.3；早不畫）
+
+
+def load_art() -> dict:
+    """掃描 static_src/images/yakushi：{"scenes": {底圖檔名: [有的時段差分]}, "portraits": [立繪檔名]}。
+    差分圖（<底圖>_dusk／_night）一定要有底圖；沒有圖的時段由畫面疊色代替。"""
+    names = sorted(p.stem for p in SCENE_DIR.glob("*.webp")) if SCENE_DIR.is_dir() else []
+    have = set(names)
+    scenes: dict[str, list[str]] = {}
+    for n in names:
+        suf = next((s for s in ART_TOD if n.endswith("_" + s)), None)
+        if suf and n[: -len(suf) - 1] in have:
+            continue
+        scenes[n] = [s for s in ART_TOD if f"{n}_{s}" in have]
+    for n in names:
+        suf = next((s for s in ART_TOD if n.endswith("_" + s)), None)
+        if suf and n[: -len(suf) - 1] not in have:
+            raise ScriptError(f"時段差分圖 {n}.webp 沒有底圖 {n[: -len(suf) - 1]}.webp")
+    portraits = sorted(p.stem for p in PORTRAIT_DIR.glob("*.webp")) if PORTRAIT_DIR.is_dir() else []
+    return {"scenes": scenes, "portraits": portraits}
+
+
+def art_to_js(art: dict) -> str:
+    body = json.dumps(art, ensure_ascii=False, indent=1)
+    return (
+        "// 由 generate.py 掃描 static_src/images/yakushi 產生（有哪些插圖、時段差分與立繪），不要改這個檔案。\n"
+        "(function () {\n"
+        '  "use strict";\n'
+        '  var root = typeof window !== "undefined" ? window : globalThis;\n'
+        f"  root.PriTestYakushiArt = {body};\n"
+        "})();\n"
+    )
+
+
 def calendar_to_js(cal: dict) -> str:
     body = json.dumps(cal, ensure_ascii=False, indent=1)
     return (
@@ -1107,7 +1143,8 @@ def build(out_dir: Path) -> list[str]:
     (out_dir / yd.DAILY_JS).write_text(yd.daily_to_js(daily), encoding="utf-8")
     (out_dir / CALENDAR_JS).write_text(calendar_to_js(cal), encoding="utf-8")
     (out_dir / yw.WORLD_JS).write_text(yw.world_to_js(world), encoding="utf-8")
-    written += [CALENDAR_JS, yw.WORLD_JS, yd.DAILY_JS]
+    (out_dir / ART_JS).write_text(art_to_js(load_art()), encoding="utf-8")
+    written += [CALENDAR_JS, yw.WORLD_JS, yd.DAILY_JS, ART_JS]
     return written
 
 

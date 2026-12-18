@@ -360,8 +360,13 @@
 
 | 用途 | 規格 | 放置 |
 |---|---|---|
-| 場景 | 1280×720（16:9）WebP，約 150 KB 以內 | `static_src/images/yakushi/scenes/<名稱>.webp`，劇本寫 `背景：<名稱>` |
+| 場景、地圖、地點面板 | 1280×720（16:9）WebP，約 150 KB 以內 | `static_src/images/yakushi/scenes/<名稱>.webp`，劇本或世界檔寫 `背景：<名稱>` |
+| 時段差分 | 同上 | 同一個資料夾的 `<名稱>_dusk.webp`、`<名稱>_night.webp`（不用另外寫） |
+| 人物立繪 | 640×935 WebP，約 80 KB 以內 | `static_src/images/yakushi/portraits/`：主要人物 `char_<人物id>.webp`，本案配角 `<案件id>_<人物id>.webp`（例：`case1_xiaocui.webp`） |
 
+- **時段**（2026-12-18，`docs/yakushi_art_fix_v1.md` §1）：暮、夜有差分圖就自動換圖；早、以及沒有差分圖的暮夜，畫面在底圖上疊色。底圖一律是午間白天。
+- **立繪**：說話者、人物卡、人物圖鑑會自動找上面的檔名，沒有檔案就不顯示，劇本不用寫什麼。
+- 建置時會掃描這兩個資料夾產生 `yakushi_art.js`（有哪些差分圖與立繪）；差分圖沒有底圖時會報錯。
 - **試作圖不要 commit**，只 commit 定稿（git 會永久保留每一版圖片）。
 - 換插圖後，用編輯模式把熱點對到圖上的物件。
 
