@@ -1044,6 +1044,8 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int], place_ids: 
             cur["day"] = num(lineno, key, value)
         elif "caseId" in cur and key == "期限":
             cur["days"] = num(lineno, key, value)
+        elif "caseId" in cur and key == "季節":
+            cur["season"] = value
         elif "caseId" in cur and key == "節日":
             if value not in FESTIVALS:
                 raise err(lineno, f"「節日」只能寫：{'、'.join(FESTIVALS)}（要新增請改 yakushi_script.py 的 FESTIVALS）：{value}")

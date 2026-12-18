@@ -321,6 +321,15 @@ def calendar_ok():
 
 check("日曆：正確範例", calendar_ok)
 
+
+def calendar_case_season():
+    # 劇情日可以單獨寫季節（例：卷 3 是秋，案 3 的端午是夏）；沒寫就沒有這個欄位
+    cal = ys.parse_calendar(CAL_OK.replace("卷：1\n日：4", "卷：1\n日：4\n季節：夏"), "cal.txt", CAL_HOURS)
+    assert cal["entries"][1].get("season") == "夏" and "season" not in cal["entries"][0], cal
+
+
+check("日曆：劇情日可以單獨寫季節", calendar_case_season)
+
 CAL_BAD = [
     ("不認得的案件", CAL_OK.replace("劇情日 t2", "劇情日 t9"), "t9"),
     ("卷不存在", CAL_OK.replace("卷：1\n日：4", "卷：2\n日：4"), "卷 2"),
