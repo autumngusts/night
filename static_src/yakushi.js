@@ -549,7 +549,9 @@
   function spotState(run, sp) { return run.done[sp.id] ? "done" : Core.spotOpen(run, sp, state) ? "open" : "locked"; }
   function hotspotHtml(run, sp) {
     var st = spotState(run, sp), p = sp.pos;
-    var style = "left:" + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + "%";
+    // 靠下緣、右緣的熱點改從下、右定位：手機上熱點有最小尺寸（44px），從上、左長出去會超出畫面被切掉
+    var style = (p[0] + p[2] > 90 ? "right:" + (100 - p[0] - p[2]) + "%" : "left:" + p[0] + "%") + ";" +
+      (p[1] + p[3] > 85 ? "bottom:" + (100 - p[1] - p[3]) + "%" : "top:" + p[1] + "%") + ";width:" + p[2] + "%;height:" + p[3] + "%";
     var mark = st === "locked" ? "？" : sp.kind === "talk" ? "問" : "看";
     var label = st === "locked" ? t("ys_spot_locked") : sp.label;
     return '<button type="button" class="ys-hot ys-hot-' + st + " ys-hot-" + esc(sp.kind) + '" data-ys-spot="' + esc(sp.id) + '" style="' + style + '"' +
@@ -568,6 +570,17 @@
       if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
       h += "</div>";
       if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
+      // 手機寬（CSS 才顯示）：圖上只留「看／問」記號，文字改列在圖下，避免小圖上的文字互相重疊、被切掉
+      var open = placed.filter(function (sp) { return spotState(run, sp) !== "locked"; });
+      if (open.length && !EDIT) {
+        h += '<div class="ys-spots ys-spots-narrow">';
+        open.forEach(function (sp) {
+          var done = spotState(run, sp) === "done";
+          h += '<button type="button" class="ys-btn ys-spot' + (done ? " ys-done" : "") + '" data-ys-spot="' + esc(sp.id) + '"><span class="ys-spot-mark ys-hot-' + esc(sp.kind) + '">' +
+            (sp.kind === "talk" ? "問" : "看") + "</span>" + esc(sp.kind === "talk" ? sp.label.replace(/^問/, "") : sp.label) + "</button>";
+        });
+        h += "</div>";
+      }
     }
     if (loose.length) {
       h += '<div class="ys-spots">';

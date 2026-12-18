@@ -118,7 +118,7 @@
 .ys-spots { margin-top: 8px; }
 .ys-spot-text, .ys-card-text, .ys-note { white-space: pre-line; }   /* 劇本的多行正文照樣換行 */
 @media (max-width: 480px) {   /* 手機：熱點內容縮小，避免超出熱點框、互相重疊 */
-  .ys-hot { gap: 1px; padding: 0; }
+  .ys-hot { gap: 1px; padding: 0; min-width: 28px; min-height: 28px; }   /* 圖下另有文字清單可點，記號本身不必撐到 44px，免得近距離的熱點互相蓋住 */
   .ys-hot-mark { width: 1.6em; height: 1.6em; font-size: .85rem; }
   .ys-hot-label { font-size: .66rem; padding: 0 3px; line-height: 1.25; }
   .ys-hot-label code { display: none; }
@@ -200,3 +200,14 @@
 .ys-scene-art .ys-mplace { background: transparent; border-color: rgba(244,236,216,.45); }
 .ys-scene-art .ys-mplace.ys-on, .ys-scene-art .ys-mplace:hover, .ys-scene-art .ys-mplace:focus-visible { background: rgba(244,236,216,.22); border-color: var(--ys-red); }
 .ys-scene-art .ys-mplace-story { border-color: var(--ys-red); }
+@media (max-width: 480px) {   /* 手機：對白的立繪改成名字旁的圓形頭像，台詞用滿寬度（長句才不會撐高台詞框） */
+  .ys-portrait-story { width: 56px; height: 56px; aspect-ratio: 1; object-fit: cover; object-position: 50% 6%; border-radius: 50%; margin: 0 10px 4px 0; }
+  #ys-story { min-height: 180px; }
+}
+.ys-spots-narrow { display: none; }
+.ys-spot-mark { display: inline-block; margin-right: 6px; font-weight: bold; color: var(--ys-red); }
+.ys-spot-mark.ys-hot-talk { color: var(--ys-jade); }
+@media (max-width: 480px) {   /* 手機：圖上的熱點只留記號，文字改列在圖下（.ys-spots-narrow） */
+  .ys-scene:not(.ys-scene-edit) .ys-hot-label { display: none; }
+  .ys-spots-narrow { display: flex; }
+}
