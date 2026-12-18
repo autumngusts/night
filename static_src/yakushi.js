@@ -175,11 +175,16 @@
   }
   // Q 版地圖人偶（docs/yakushi_art_sprites.md）：有 sprite_<id>.webp 才用；第 1 格站立，第 2～5 格往右走，往左時左右翻轉。
   // 要在 tokenPos 之後呼叫（才知道這次有沒有移動、往哪邊）
+  // 暮、夜時有 <name>_glow（例：跑堂的燈籠光暈）就疊在人偶上，格子與動作同步
   function spriteHtml(key, name) {
     if (Art.sprites.indexOf(name) < 0) return "";
-    var moving = !REDUCED && lastMoved[key] === true;
-    return '<span class="ys-sprite' + (moving ? " ys-sprite-walk" : "") + (lastDir[key] < 0 ? " ys-sprite-left" : "") +
-      '" style="background-image:url(' + ART_BASE + "sprites/" + name + '.webp)"></span>';
+    var moving = !REDUCED && lastMoved[key] === true, slot = Core.clockOf(state.time).slot;
+    var cls = "ys-sprite" + (moving ? " ys-sprite-walk" : "") + (lastDir[key] < 0 ? " ys-sprite-left" : "");
+    var h = '<span class="' + cls + '" style="background-image:url(' + ART_BASE + "sprites/" + name + '.webp)"></span>';
+    if ((slot === "dusk" || slot === "night") && Art.sprites.indexOf(name + "_glow") >= 0) {
+      h += '<span class="' + cls + ' ys-sprite-glow" style="background-image:url(' + ART_BASE + "sprites/" + name + '_glow.webp)"></span>';
+    }
+    return h;
   }
   function animateTokens() {
     var els = appEl.querySelectorAll("[data-ys-x]");

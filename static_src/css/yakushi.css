@@ -222,10 +222,13 @@
 .ys-sprite-walk { animation: ys-sprite-walk .6s steps(4) infinite; }
 @keyframes ys-sprite-walk { from { background-position: calc(var(--ys-sf) * -1) 0; } to { background-position: calc(var(--ys-sf) * -5) 0; } }
 .ys-npc-sprite { align-items: flex-end; transform: translate(-50%, -95%); }   /* 人偶比按鈕矮（手機）時靠下，腳底才對得到座標 */
-.ys-npc-unknown .ys-sprite { filter: brightness(0) opacity(.7); }
+.ys-npc-unknown .ys-sprite { filter: brightness(0) opacity(.75) drop-shadow(0 0 1.5px rgba(255,248,230,.9)); }   /* 剪影加淡色外框，夜晚的深色地圖上也看得到 */
 .ys-npc-alert .ys-sprite, .ys-npc-quest .ys-sprite { filter: drop-shadow(0 0 3px rgba(255,236,200,.95)); }
-.ys-npc-unknown.ys-npc-alert .ys-sprite, .ys-npc-unknown.ys-npc-quest .ys-sprite { filter: brightness(0) opacity(.7) drop-shadow(0 0 3px rgba(255,236,200,.95)); }
+.ys-npc-unknown.ys-npc-alert .ys-sprite, .ys-npc-unknown.ys-npc-quest .ys-sprite { filter: brightness(0) opacity(.75) drop-shadow(0 0 3px rgba(255,236,200,.95)); }
 .ys-walker.ys-walker-sprite { width: auto; height: auto; margin: 0; border-radius: 0; background: transparent; transform: translate(-50%, -95%); }
 .ys-walker-sprite .ys-sprite { --ys-sf: 32px; opacity: .9; }
 @media (max-width: 480px) { .ys-sprite { --ys-sf: 26px; } .ys-walker-sprite .ys-sprite { --ys-sf: 22px; } }
+.ys-sprite-glow { position: absolute; left: 50%; bottom: 0; margin-left: calc(var(--ys-sf) / -2); mix-blend-mode: screen; }   /* 夜間光暈：和人偶同格、水平置中疊上 */
+.ys-npc-unknown .ys-sprite-glow { display: none; }   /* 剪影不帶光暈（否則濾鏡會把光暈變成黑影） */
+.ys-npc .ys-mark { z-index: 4; }
 @media (prefers-reduced-motion: reduce) { .ys-sprite-walk { animation: none; } }
