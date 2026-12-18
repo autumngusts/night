@@ -102,10 +102,10 @@
     var run = curRun(), e = run && Core.calendarEntry(run.caseId);
     return e && e.festival ? ["fest_" + e.festival.id, "fest"] : [];
   }
-  // 推理板、整理推理：有 char_maomao_think 才顯示卯卯思考的立繪
-  function thinkHtml() {
+  // 推理板、整理推理：有 char_maomao_think 才在標題列右邊顯示卯卯思考的立繪（head：標題列的 HTML）
+  function thinkHtml(head) {
     var src = portraitOf("maomao", null, ["think"], true);
-    return src ? '<div class="ys-think">' + portraitHtml(src, "ys-portrait-think", true) + "</div>" : "";
+    return src ? '<div class="ys-think"><div class="ys-think-main">' + head + "</div>" + portraitHtml(src, "ys-portrait-think", true) + "</div>" : head;
   }
   function portraitHtml(src, cls, eager) {
     return src ? '<img class="ys-portrait' + (cls ? " " + cls : "") + '" src="' + esc(src) + '" alt=""' + (eager ? "" : ' loading="lazy"') + ' decoding="async">' : "";
@@ -724,8 +724,8 @@
     var run = curRun(), def = curDef();
     if (!run || !def || (run.phase !== "investigate" && run.phase !== "board")) { ui.screen = "title"; return screenTitle(); }
     var list = Core.puzzleList(run), left = Core.requiredLeft(run).length;
-    var h = thinkHtml() + '<h2 class="ys-sub">' + esc(t("ys_notes")) + '</h2><p id="ys-notes-left" class="ys-note">' +
-      esc(left ? t("ys_notes_left", { n: left }) : t("ys_notes_clear")) + "</p>";
+    var h = thinkHtml('<h2 class="ys-sub">' + esc(t("ys_notes")) + '</h2><p id="ys-notes-left" class="ys-note">' +
+      esc(left ? t("ys_notes_left", { n: left }) : t("ys_notes_clear")) + "</p>");
     if (!list.length) h += '<p class="ys-note">' + esc(t("ys_q_none")) + "</p>";
     h += '<div id="ys-q-list" class="ys-q-list">';
     list.forEach(function (q) {
@@ -805,7 +805,7 @@
     var run = curRun(), def = curDef();
     if (!run || !def || run.phase === "done") { ui.screen = "title"; return screenTitle(); }
     if (run.phase === "accuse") return screenAccuse(run, def);
-    var h = thinkHtml() + '<div id="ys-board"><div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + "</span></div>" +
+    var h = '<div id="ys-board">' + thinkHtml('<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + "</span></div>") +
       '<div class="ys-slots">';
     SLOT_KEYS.forEach(function (k) { h += slotHtml(def, run, k, t("ys_slot_" + k)); });
     if (def.deep) h += slotHtml(def, run, "deep", def.deep.label + " " + t("ys_deep_hint"));
