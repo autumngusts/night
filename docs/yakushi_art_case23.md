@@ -201,4 +201,23 @@
 
 - 序章、案 1、案 4、案 5 的場景（含黃昏、夜晚）、配角立繪、表情差分、地圖人偶、地點插圖全部到齊。
 - 6 案在桌機（1000px）和手機（375px）寬度都能完整通關（評價 S），所有調查點與追問都觸發過，沒有錯誤。
-- 案 2、案 3 沒有圖時會顯示文字版場景，可以正常遊玩。
+- 案 2、案 3 沒有圖時會顯示文字版場景，可以正常遊玩。（2026-12-19 起已有圖，見 §8）
+
+## 8. 驗收結果（2026-12-19，`yakushi_art_ref_20261219_case23`）
+
+- **全部可以直接用**：場景 8 張＋黃昏、夜晚 16 張、立繪 13 人、表情差分 9 張。時段差分與表情差分和底圖對齊，偏移 0。
+- 規格都有照做：屍體、病人只畫椅子、葦蓆、破被，不畫人；牌子與告示的字看不清；犯人錢萬貫的底圖自然；孫算盤（瘦）和劉掌櫃（圓）分得出來。
+- 可改可不改（低優先）：夜景裡客棧床底的皮箱 `wl_herb_bag`、酒窖酒罈 `br_jar`、廚房碎瓷 `kit_trash` 偏暗。熱點記號會疊在上面，不影響遊玩。
+- 孫算盤的 `confess` 目前用不到：劇本裡他沒有認罪的台詞。
+- 座標改用美術附的實測值（manifest 的 `suggest`）。手機寬時熱點最小 28px，西巷的水井與酒碗、宴廳的茶碗與酒壺會碰到，另外微調。**§1、§2 的位置表作廢，最終座標如下（以劇本為準）**：
+
+| 場景 | 調查點（左 上 寬 高 %） |
+|---|---|
+| `case2_banquet_hall` | `bh_body` 24 55 20 38；`bh_tea` 46 51 8 10；`bh_wine` 55 36 8 20；`bh_side_table` 1 53 12 34；`bh_seat` 85 13 13 35；`bh_xuejuan` 67 44 13 26；`bh_gepo` 60 71 14 26；`bh_zhao` 83 62 14 28 |
+| `case2_kl_kitchen` | `kit_sack` 0 62 17 29；`kit_trash` 74 72 18 18；`kit_cook` 33 38 14 26；`kit_yuetang` 72 38 13 26 |
+| `case2_willow_lane` | `wl_ledger` 66 40 17 13；`wl_herb_bag` 84 67 14 25；`wl_carriage` 8 34 18 28；`wl_clerk` 48 54 14 28；`wl_feitong` 74 6 9 30；`wl_innkeeper` 36 26 12 24 |
+| `case2_pharmacy` | `pha_cabinet` 4 16 27 62；`pha_duheng` 69 42 18 34 |
+| `case3_slum_alley` | `sa_patients` 2 72 27 22；`sa_well` 42 34 13 12；`sa_bowls` 39 52 13 12；`sa_stove` 70 44 11 20；`sa_barrel` 22 41 16 30；`sa_dahai` 39 70 14 26；`sa_auntliu` 56 62 13 28；`sa_shopboy` 18 13 11 27；`sa_officer` 85 42 13 28 |
+| `case3_herb_shop` | `hs_counter` 0 56 22 24；`hs_alum_jar` 74 37 20 24；`hs_hua` 42 8 16 26 |
+| `case3_brewery` | `br_stall` 0 18 27 42；`br_ledger` 30 35 13 15；`br_jar` 76 20 17 20；`br_powder` 57 54 14 21；`br_brewer` 44 44 12 28；`br_brewboy` 84 58 13 30 |
+| `case3_market_office` | `mo_registry` 5 45 22 19；`mo_notice` 77 15 11 32；`mo_clerk` 46 48 16 30 |
