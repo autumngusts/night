@@ -17,6 +17,8 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_hours_out", "時辰到了，卯卯被叫了回去。"),
     ("ys_next", "下一句"),
     ("ys_skip", "略過"),
+    ("ys_full_on", "全畫面"),
+    ("ys_full_off", "結束全畫面"),
     ("ys_to_board", "整理推理"),
     ("ys_lab", "鑑定・試藥・調藥"),
     ("ys_cards", "線索"),

@@ -232,3 +232,44 @@
 .ys-npc-unknown .ys-sprite-glow { display: none; }   /* 剪影不帶光暈（否則濾鏡會把光暈變成黑影） */
 .ys-npc .ys-mark { z-index: 4; }
 @media (prefers-reduced-motion: reduce) { .ys-sprite-walk { animation: none; } }
+/* ===== 劇情演出（2026-12-21）：場景插圖＋去背立繪＋疊在下方的台詞框 ===== */
+.ys-stage { margin: 8px 0 0; cursor: pointer; }
+.ys-stage-actor { position: absolute; z-index: 2; bottom: 0; left: 50%; height: 97%; width: auto; max-width: none; transform: translateX(-50%);
+  opacity: 0; transition: opacity .2s ease-out, filter .2s ease-out; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.ys-stage-actor.ys-ready { opacity: 1; }
+.ys-stage-dim.ys-ready { filter: brightness(.62) saturate(.8); }
+/* 台詞框固定用淺色紙（深色模式也一樣），疊在插圖上才讀得清楚 */
+.ys-stage-box { --ys-ink: #2b2420; --ys-line: #b9a986; position: absolute; z-index: 3; left: 2%; right: 2%; bottom: 3%; margin: 0;
+  padding: 10px 14px 2px; color: #2b2420; background: rgba(244,236,216,.9); border: 1px solid rgba(43,36,32,.3); border-left: 4px solid var(--ys-red);
+  border-radius: 4px; box-shadow: 0 4px 18px rgba(0,0,0,.28); cursor: auto; }
+.ys-stage-box .ys-row { margin: 4px 0 8px; }
+@media (max-width: 480px) {
+  .ys-stage { aspect-ratio: auto; height: min(78vh, 640px); }   /* 手機直向：16:9 太矮，改高一點，插圖從中間裁 */
+  .ys-stage-box { padding: 8px 10px 0; font-size: .95rem; }
+}
+@media (prefers-reduced-motion: reduce) { .ys-stage-actor { transition: none; } }
+/* ===== 全畫面（2026-12-21）===== */
+.ys-full-btn { position: absolute; z-index: 6; left: 6px; top: 6px; width: 44px; height: 44px; padding: 0; font: inherit; font-size: 1.25rem; line-height: 1;
+  color: #f4ecd8; background: rgba(43,36,32,.55); border: 1px solid rgba(244,236,216,.55); border-radius: 6px; cursor: pointer; }
+.ys-full-btn:hover, .ys-full-btn:focus-visible { background: rgba(168,50,45,.85); outline: none; }
+#ys-app.ys-full { position: fixed; inset: 0; z-index: 10000; width: 100%; max-width: none; height: 100vh; height: 100dvh; min-height: 0;
+  margin: 0; padding: 8px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+/* 場景、地圖：放到螢幕高度（維持 16:9，寬度不超出），下面的按鈕往下捲 */
+#ys-app.ys-full .ys-scene:not(.ys-stage) { width: min(100%, calc((100vh - 18px) * 16 / 9)); width: min(100%, calc((100dvh - 18px) * 16 / 9)); margin-left: auto; margin-right: auto; }
+#ys-app.ys-full .ys-stage { width: 100%; height: calc(100vh - 18px); height: calc(100dvh - 18px); aspect-ratio: auto; margin: 0; }
+#ys-app.ys-full .ys-stage-box { left: max(2%, calc(50% - 560px)); right: max(2%, calc(50% - 560px)); font-size: 1.05rem; }
+.ys-stage-box .ys-row { justify-content: flex-end; }
+.ys-stage-box .ys-row .ys-btn { flex: 0 0 auto; min-width: 7.5em; }
+.ys-stage #ys-story { min-height: 5.8em; }   /* 約 3 行：一般台詞「下一句」不跳；更長的句子框往上長 */
+/* 舞台不高過視窗（橫拿的手機、平板）；台詞框太長時框內捲動，不會頂到舞台外被切掉（qa 2026-12-21） */
+.ys-stage { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+.ys-stage-box { max-height: calc(100% - 12px); overflow-y: auto; }
+/* 台詞框是淺色紙：金色字（旁白、小劇場標題）改深一點，對比 4.5:1 以上 */
+.ys-stage-box .ys-who-narr, .ys-stage-box .ys-skit-title { color: #7a5a14; }
+@media (max-width: 480px) { .ys-stage #ys-story { min-height: 7.4em; } .ys-stage-box .ys-row .ys-btn { flex: 1 1 0; min-width: 0; } }
+/* 全畫面按鈕：寬螢幕在圖上左上角；手機寬時場景、地圖的改在圖下方（劇情畫面沒有調查點，留在圖上） */
+.ys-full-below { display: none; margin: 4px 0 0; }
+@media (max-width: 480px) {
+  .ys-scene:not(.ys-stage) > .ys-full-btn { display: none; }
+  .ys-full-below { display: flex; }
+}

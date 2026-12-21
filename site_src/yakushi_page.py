@@ -28,6 +28,7 @@ YAKUSHI_SCRIPTS: tuple[str, ...] = (
     "yakushi_chores.js",
     "yakushi_bonds.js",
     "yakushi_items.js",
+    "yakushi_cutout.js",
     "yakushi.js",
 )
 

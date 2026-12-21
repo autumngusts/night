@@ -77,6 +77,7 @@
   var Art = window.PriTestYakushiArt || {};
   Art.scenes = Art.scenes || {}; Art.portraits = Art.portraits || []; Art.sprites = Art.sprites || [];
   var ART_BASE = "../static/images/yakushi/";
+  var Cutout = window.PriTestYakushiCutout || { peek: function () { return null; }, apply: function () {}, prefetch: function () {} };
   function hasOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
   // 立繪檔名：主要人物 char_<id>（跨案共用）；本案配角 <案件id>_<id>。沒有圖就回空字串
   // faces：表情差分代號（依序試，docs/yakushi_art_expressions.md）；都沒有圖就用底圖。only：沒有差分時回空字串
@@ -126,9 +127,12 @@
 
   // ===== 劇情播放器 =====
   // daily：日常劇情（日課、委託、人物對話、支線），不套節日化妝（見 storyFaces）
-  function playLines(lines, doneCb, title, daily) {
+  // caseBg：背景用案件場景（見 storyBg）。日常劇情、或從地圖畫面（day）開始的劇情用地圖區域；
+  // 離開案件回地圖後 ui.caseId 還留著，不能只看 curRun()（qa 2026-12-21）
+  function playLines(lines, doneCb, title, daily, caseBg) {
     if (!lines || !lines.length) { doneCb(); return; }
-    ui.story = { lines: lines, i: 0, done: doneCb, title: title || "", daily: !!daily };
+    ui.story = { lines: lines, i: 0, done: doneCb, title: title || "", daily: !!daily,
+      caseBg: caseBg === undefined ? !daily && ui.screen !== "day" && ui.screen !== "title" : !!caseBg };
     ui.screen = "story";
     render();
   }
@@ -206,6 +210,40 @@
       for (var i = 0; i < walking.length; i++) walking[i].className = walking[i].className.replace(" ys-sprite-walk", "");
     }, 1250);
   }
+  // ===== 人偶閒晃（2026-12-21）=====
+  // 走到定點後，在原地附近（左右 ±IDLE_DX%、上下 ±IDLE_DY%）每隔幾秒隨機走幾步，增加生活感。
+  // 只改畫面上的 left／top，不動存檔；下次重繪就從 data-ys-x／y 的定點重來。減少動態、編輯模式不晃
+  var IDLE_DX = 2.5, IDLE_DY = 0.8;
+  var IDLE_ATTR = REDUCED || /[?&]ysedit=1\b/.test(location.search) ? "" : ' data-ys-idle="1"';   // EDIT 在後面才宣告，這裡直接看網址
+  function idleTick() {
+    if (!appEl || ui.screen !== "day" || document.hidden) return;
+    var els = appEl.querySelectorAll("[data-ys-idle]"), now = Date.now();
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], next = Number(el.getAttribute("data-ys-next")) || 0;
+      // 剛畫出來：等到達定點的移動（1.2s）走完再開始晃
+      if (!next) { el.setAttribute("data-ys-next", String(now + 1600 + Math.random() * 3000)); continue; }
+      if (now < next) continue;
+      var bx = Number(el.getAttribute("data-ys-x")), by = Number(el.getAttribute("data-ys-y"));
+      var cur = parseFloat(el.style.left); if (isNaN(cur)) cur = bx;
+      // 三成機率走回定點，其他隨機挑附近一點
+      var nx = Math.random() < 0.3 ? bx : bx + (Math.random() * 2 - 1) * IDLE_DX, ny = by + (Math.random() * 2 - 1) * IDLE_DY;
+      nx = Math.min(99, Math.max(1, Math.round(nx * 100) / 100)); ny = Math.min(99, Math.max(1, Math.round(ny * 100) / 100));
+      var dur = Math.max(0.7, Math.abs(nx - cur) * 0.6);
+      var sps = el.querySelectorAll(".ys-sprite");
+      for (var j = 0; j < sps.length; j++) {
+        if (nx < cur) sps[j].classList.add("ys-sprite-left"); else if (nx > cur) sps[j].classList.remove("ys-sprite-left");
+        sps[j].classList.add("ys-sprite-walk");
+      }
+      el.style.transitionDuration = dur + "s";
+      el.style.transitionTimingFunction = "linear";
+      el.style.left = nx + "%"; el.style.top = ny + "%";
+      stopWalkLater(sps, dur);
+      el.setAttribute("data-ys-next", String(now + dur * 1000 + 2000 + Math.random() * 4500));
+    }
+  }
+  function stopWalkLater(sps, dur) {
+    setTimeout(function () { for (var j = 0; j < sps.length; j++) sps[j].classList.remove("ys-sprite-walk"); }, dur * 1000);
+  }
   // 獎勵一行（日課、支線、委託共用）。who：信賴獎勵沒寫對象時的人物
   function giveLine(g, who) {
     if (g.kind === "trust") return t("ys_quest_gain_trust", { name: personName(g.who || who), n: g.n, total: g.total, max: Core.TRUST_MAX });
@@ -229,7 +267,7 @@
     var area = MapR.getWorld().areas.filter(function (a) { return a.id === aid; })[0] || MapR.getWorld().areas[0];
     var art = artBg(area && area.bg);
     var h = '<div id="ys-scene" class="ys-scene ys-map' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
-      '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>";
+      '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>" + fullBtn();
     MapR.areaPlaces(state).forEach(function (pl) {
       var p = pl.pos, story = !!mark && mark.place === pl.id;
       h += '<button type="button" class="ys-mplace' + (story ? " ys-mplace-story" : "") + (ui.mplace === pl.id ? " ys-on" : "") +
@@ -239,7 +277,7 @@
     MapR.walkersAt(time).forEach(function (w) {
       if (MapR.areaOf(w.from) !== aid) return;
       var wp = tokenPos("w:" + w.id, w.x, w.y), ws = spriteHtml("w:" + w.id, "sprite_" + w.id);
-      h += '<span class="ys-walker' + (ws ? " ys-walker-sprite" : "") + '" aria-hidden="true" ' + wp + ">" + ws + "</span>";
+      h += '<span class="ys-walker' + (ws ? " ys-walker-sprite" : "") + '" aria-hidden="true" ' + wp + IDLE_ATTR + ">" + ws + "</span>";
     });
     MapR.peopleAt(time, state).forEach(function (p) {
       if (MapR.personArea(p) !== aid) return;
@@ -253,11 +291,11 @@
       var np = tokenPos("n:" + p.id, x, y), ns = spriteHtml("n:" + p.id, "sprite_" + p.id);
       h += '<button type="button" class="ys-npc' + (met ? "" : " ys-npc-unknown") + (alert ? " ys-npc-alert" : "") + (quest ? " ys-npc-quest" : "") + (ns ? " ys-npc-sprite" : "") +
         '" data-ys-npc="' + esc(p.id) + '" ' +
-        np + ' aria-label="' + esc(name) + '">' + (ns || '<span class="ys-npc-face">' + esc(met ? name.charAt(0) : "？") + "</span>") +
+        np + IDLE_ATTR + ' aria-label="' + esc(name) + '">' + (ns || '<span class="ys-npc-face">' + esc(met ? name.charAt(0) : "？") + "</span>") +
         (alert || quest ? '<b class="ys-mark">！</b>' : "") + "</button>";
     });
     if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
-    h += "</div>";
+    h += "</div>" + fullBtnBelow();
     if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
     return h;
   }
@@ -274,7 +312,7 @@
     var pv = MapR.pano(), cur = MapR.currentArea(state), day = Core.clockOf(state.time).day, home = MapR.homeArea();
     var art = artBg(pv.bg);
     var h = '<div id="ys-scene" class="ys-scene ys-map ys-pano' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
-      '<span class="ys-scene-name" aria-hidden="true">' + esc(pv.name) + "</span>";
+      '<span class="ys-scene-name" aria-hidden="true">' + esc(pv.name) + "</span>" + fullBtn();
     MapR.getWorld().areas.forEach(function (a) {
       if (!a.pos) return;
       var p = a.pos, open = a.id === home || MapR.areaOpen(a.id, day);
@@ -283,7 +321,7 @@
         '<span class="ys-mplace-name">' + esc(a.name) + (a.id === cur ? esc(t("ys_pano_you")) : "") + (EDIT ? " <code>" + esc(a.id) + "</code>" : "") + "</span></button>";
     });
     if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
-    h += "</div>";
+    h += "</div>" + fullBtnBelow();
     if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
     return h;
   }
@@ -565,18 +603,84 @@
     return h;
   }
 
+  // 劇情演出的背景（2026-12-21）：辦案中用目前場所的插圖（照辦案的時段），其他時候用地圖所在區域的插圖；都沒有就是水墨底
+  function storyBg() {
+    var run = ui.story && ui.story.caseBg ? curRun() : null, def = run ? curDef() : null, key = null, slot;
+    if (def) def.places.forEach(function (p) { if (p.id === run.place && p.bg) key = p.bg; });
+    if (key) slot = Core.runClock(run).slot;
+    else {
+      var aid = MapR.currentArea(state), area = MapR.getWorld().areas.filter(function (a) { return a.id === aid; })[0];
+      key = area && area.bg;
+    }
+    return key && hasOwn(Art.scenes, key) ? artBg(key, slot) : { style: "", cls: "" };
+  }
+  function lineFace(ln) {
+    var named = ln && (ln.name || personName(ln.who));
+    return named ? portraitOf(ln.who, null, storyFaces(ln)) : "";
+  }
+  // 劇情演出（2026-12-21）：場景插圖上站著說話者的立繪（去背，見 yakushi_cutout.js），台詞框疊在下方。
+  // 旁白時留著上一位說話的人（變暗），不會一句旁白就空台。點畫面任何地方＝下一句
   function screenStory() {
     var s = ui.story; if (!s) return "";
     var ln = s.lines[s.i] || {};
     // ln.name：顯示名稱（例如以卡片名稱稱呼的犯人）；否則用人物名；都沒有就是旁白，絕不外露 id
     var named = ln.name || personName(ln.who);
-    var who = named || t("ys_narrator"), face = named ? portraitOf(ln.who, null, storyFaces(ln)) : "";
-    return '<div class="ys-story-box' + (face ? " ys-story-face" : "") + '">' + portraitHtml(face, "ys-portrait-story", true) + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
+    var who = named || t("ys_narrator"), face = named ? lineFace(ln) : "", dim = false;
+    if (!named) {
+      for (var k = s.i - 1; k >= 0; k--) {
+        var pl = s.lines[k];
+        if (pl && (pl.name || personName(pl.who))) { face = lineFace(pl); dim = true; break; }
+      }
+    }
+    // 先處理接下來幾句的立繪，換人時不用等
+    var ahead = [];
+    for (var j = s.i + 1; j < s.lines.length && j <= s.i + 4; j++) { var f = lineFace(s.lines[j]); if (f) ahead.push(f); }
+    Cutout.prefetch(ahead);
+    var bg = storyBg(), cut = face ? Cutout.peek(face) : null;
+    var actor = face ? '<img class="ys-stage-actor' + (dim ? " ys-stage-dim" : "") + (cut ? " ys-ready" : "") + '" data-ys-face="' + esc(face) + '" ' +
+      (cut ? 'src="' + esc(cut) + '"' : 'data-ys-cut="' + esc(face) + '"') + ' alt="" decoding="async">' : "";
+    return '<div class="ys-scene ys-stage' + bg.cls + '"' + bg.style + ' data-ys-stage="1">' + fullBtn() + actor +
+      '<div class="ys-story-box ys-stage-box">' + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
       '<div id="ys-story"><span class="ys-who' + (named ? "" : " ys-who-narr") + '">' + esc(who) + "</span>" +
       '<p class="ys-line">' + esc(ln.text) + "</p></div>" +
       '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-story-next">' + esc(t("ys_next")) + "</button>" +
-      '<button type="button" class="ys-btn ys-btn-quiet" id="ys-story-skip">' + esc(t("ys_skip")) + "</button></div></div>";
+      '<button type="button" class="ys-btn ys-btn-quiet" id="ys-story-skip">' + esc(t("ys_skip")) + "</button></div></div></div>";
   }
+
+  // ===== 全畫面（2026-12-21）=====
+  // 整個遊戲區塊鋪滿螢幕：支援 Fullscreen API 就順便進入瀏覽器全畫面；iPhone 等不支援時只靠 CSS（#ys-app.ys-full）鋪滿視窗。
+  // 切換時只更新按鈕，不重繪（render 有副作用：小劇場、餘韻會被拿出來播）
+  function fullOn() { return !!appEl && appEl.classList.contains("ys-full"); }
+  // 圖上左上角的小按鈕；手機寬時場景、地圖改用圖下方的按鈕（fullBtnBelow），免得 200px 高的小圖上擋到調查點、地點框
+  function fullBtn() {
+    if (EDIT) return "";
+    var on = fullOn();
+    return '<button type="button" class="ys-full-btn" id="ys-full" data-ys-full="icon" aria-pressed="' + on + '" aria-label="' + esc(t("ys_full_on")) + '" title="' + esc(t(on ? "ys_full_off" : "ys_full_on")) + '">' + (on ? "✕" : "⛶") + "</button>";
+  }
+  function fullBtnBelow() {
+    if (EDIT) return "";
+    var on = fullOn();   // 文字本身就寫「全畫面／結束全畫面」，不加 aria-pressed（免得念成「結束全畫面，已按下」）
+    return '<div class="ys-row ys-full-below"><button type="button" class="ys-btn ys-btn-quiet" data-ys-full="text">' + esc((on ? "✕ " : "⛶ ") + t(on ? "ys_full_off" : "ys_full_on")) + "</button></div>";
+  }
+  function syncFullBtn() {
+    var on = fullOn(), label = t(on ? "ys_full_off" : "ys_full_on"), list = document.querySelectorAll("[data-ys-full]");
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i];
+      if (b.getAttribute("data-ys-full") === "icon") { b.setAttribute("aria-pressed", String(on)); }
+      if (b.getAttribute("data-ys-full") === "icon") { b.title = label; b.textContent = on ? "✕" : "⛶"; }   // aria-label 固定「全畫面」，狀態只看 aria-pressed
+      else b.textContent = (on ? "✕ " : "⛶ ") + label;
+    }
+  }
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function setFull(on) {
+    appEl.classList.toggle("ys-full", on);
+    var fe = fsElement(), call = null, target = null;
+    if (on && !fe) { call = appEl.requestFullscreen || appEl.webkitRequestFullscreen; target = appEl; }
+    if (!on && fe) { call = document.exitFullscreen || document.webkitExitFullscreen; target = document; }
+    if (call) { try { var pr = call.call(target); if (pr && pr.catch) pr.catch(function () {}); } catch (e) { /* 不支援就只用 CSS */ } }
+    syncFullBtn();
+  }
+  function onFsChange() { if (!fsElement() && fullOn()) { appEl.classList.remove("ys-full"); syncFullBtn(); } }
 
   function cardHtml(def, id) {
     var info = Core.cardInfo(def, id); if (!info) return "";
@@ -624,11 +728,11 @@
     if (placed.length || place.bg) {
       var art = artBg(place.bg, Core.runClock(run).slot);
       h += '<div id="ys-scene" class="ys-scene' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
-        '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>";
+        '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>" + fullBtn();
       var narrow = narrowView();
       placed.forEach(function (sp) { h += hotspotHtml(run, sp, narrow); });
       if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
-      h += "</div>";
+      h += "</div>" + fullBtnBelow();
       if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
       // 手機寬（CSS 才顯示）：圖上只留「看／問」記號，文字改列在圖下，避免小圖上的文字互相重疊、被切掉
       var open = placed.filter(function (sp) { return spotState(run, sp) !== "locked"; });
@@ -1139,7 +1243,10 @@
       ui.screen = "title"; ui.story = null; html = screenTitle();
     }
     appEl.innerHTML = html;
+    // 全畫面只給有插圖的畫面：換到沒有插圖（也就沒有退出鈕）的畫面就自動退出（qa 2026-12-21）
+    if (fullOn() && !appEl.querySelector("[data-ys-full]")) setFull(false);
     if (ui.screen === "day") animateTokens();
+    if (ui.screen === "story") Cutout.apply(appEl);
   }
 
   // ===== 操作 =====
@@ -1174,7 +1281,7 @@
     if (run.error) return;
     save();
     var def = Core.getCase(id);
-    playLines((def.story && def.story.intro) || [], function () { ui.screen = "investigate"; done(); });
+    playLines((def.story && def.story.intro) || [], function () { ui.screen = "investigate"; done(); }, "", false, true);
   }
   // 重新調查此案：清掉這一案的 run，從頭開始（推理板／指認卡住時的出口）
   function restartCase(id) {
@@ -1234,6 +1341,9 @@
 
   function onClick(e) {
     var el = e.target && e.target.closest ? e.target.closest("button, [data-ys-act], [data-ys-card]") : null;
+    if (el && el.hasAttribute("data-ys-full")) { setFull(!fullOn()); return; }
+    // 劇情演出：點畫面（台詞框以外）＝下一句；台詞框裡的字可以選取，不會誤觸
+    if (!el && ui.screen === "story" && e.target.closest && e.target.closest("[data-ys-stage]") && !e.target.closest(".ys-stage-box")) { storyAdvance(); return; }
     if (!el || !appEl.contains(el) || el.disabled) return;
     var d = el.dataset, run = curRun();
     if (d.ysChoreOpt !== undefined && ui.chore) {
@@ -1467,6 +1577,11 @@
     appEl = document.getElementById("ys-app");
     if (!appEl) return;
     appEl.addEventListener("click", onClick);
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    // 只靠 CSS 鋪滿（iPhone 等沒有 Fullscreen API）時，Esc 也能退出
+    document.addEventListener("keydown", function (e) { if ((e.key === "Escape" || e.keyCode === 27) && fullOn()) setFull(false); });
+    if (IDLE_ATTR) setInterval(idleTick, 500);
     bindSceneEdit();
     appEl.addEventListener("input", function (e) {
       if (!e.target || e.target.id !== "ys-book-search") return;
