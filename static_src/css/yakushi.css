@@ -194,8 +194,8 @@
 #ys-story { min-height: clamp(190px, 30vw, 230px); }   /* 台詞框固定高（約 6 行），有立繪與旁白同高，「下一句」不會跳；超過 6 行的長句才會撐高 */
 .ys-story-box .ys-row { clear: both; }
 .ys-portrait-story { float: left; width: clamp(84px, 22%, 150px); margin: 0 12px 6px 0; }
-.ys-portrait-card, .ys-portrait-cast { float: right; width: clamp(64px, 18%, 110px); margin: 0 0 6px 10px; }
-#ys-npc-card, .ys-cast-face { display: flow-root; }
+.ys-portrait-cast { float: right; width: clamp(64px, 18%, 110px); margin: 0 0 6px 10px; }
+.ys-cast-face { display: flow-root; }
 /* 有插圖的地圖：地點框不蓋住建築，只留細框與地名；選中或聚焦時才淡淡上色 */
 .ys-scene-art .ys-mplace { background: transparent; border-color: rgba(244,236,216,.45); }
 .ys-scene-art .ys-mplace.ys-on, .ys-scene-art .ys-mplace:hover, .ys-scene-art .ys-mplace:focus-visible { background: rgba(244,236,216,.22); border-color: var(--ys-red); }
@@ -211,10 +211,6 @@
   .ys-scene:not(.ys-scene-edit) .ys-hot-label { display: none; }
   .ys-spots-narrow { display: flex; }
 }
-/* 推理板、整理推理：卯卯思考的立繪（有 char_maomao_think 才出現） */
-.ys-think { display: flex; align-items: flex-end; gap: 10px; }   /* 標題列在左、卯卯思考的立繪在右（只裁上半身） */
-.ys-think-main { flex: 1; min-width: 0; }
-.ys-portrait-think { flex: none; width: clamp(72px, 18%, 120px); aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 0; }
 /* Q 版地圖人偶（docs/yakushi_art_sprites.md）：每格 128×160，第 1 格站立、第 2～5 格往右走；腳底在格子下緣上方 8px */
 .ys-sprite { --ys-sf: 38.4px; display: block; width: var(--ys-sf); height: calc(var(--ys-sf) * 1.25);
   background-repeat: no-repeat; background-size: auto 100%; background-position: 0 0; pointer-events: none; }
@@ -233,7 +229,7 @@
 .ys-npc .ys-mark { z-index: 4; }
 @media (prefers-reduced-motion: reduce) { .ys-sprite-walk { animation: none; } }
 /* ===== 劇情演出（2026-12-21）：場景插圖＋去背立繪＋疊在下方的台詞框 ===== */
-.ys-stage { margin: 8px 0 0; cursor: pointer; }
+.ys-stage { margin: 0; cursor: pointer; }
 .ys-stage-actor { position: absolute; z-index: 2; bottom: 0; left: 50%; height: 97%; width: auto; max-width: none; transform: translateX(-50%);
   opacity: 0; transition: opacity .2s ease-out, filter .2s ease-out; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .ys-stage-actor.ys-ready { opacity: 1; }
@@ -254,8 +250,6 @@
 .ys-full-btn:hover, .ys-full-btn:focus-visible { background: rgba(168,50,45,.85); outline: none; }
 #ys-app.ys-full { position: fixed; inset: 0; z-index: 10000; width: 100%; max-width: none; height: 100vh; height: 100dvh; min-height: 0;
   margin: 0; padding: 8px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-/* 場景、地圖：放到螢幕高度（維持 16:9，寬度不超出），下面的按鈕往下捲 */
-#ys-app.ys-full .ys-scene:not(.ys-stage) { width: min(100%, calc((100vh - 18px) * 16 / 9)); width: min(100%, calc((100dvh - 18px) * 16 / 9)); margin-left: auto; margin-right: auto; }
 #ys-app.ys-full .ys-stage { width: 100%; height: calc(100vh - 18px); height: calc(100dvh - 18px); aspect-ratio: auto; margin: 0; }
 #ys-app.ys-full .ys-stage-box { left: max(2%, calc(50% - 560px)); right: max(2%, calc(50% - 560px)); font-size: 1.05rem; }
 .ys-stage-box .ys-row { justify-content: flex-end; }
@@ -267,9 +261,129 @@
 /* 台詞框是淺色紙：金色字（旁白、小劇場標題）改深一點，對比 4.5:1 以上 */
 .ys-stage-box .ys-who-narr, .ys-stage-box .ys-skit-title { color: #7a5a14; }
 @media (max-width: 480px) { .ys-stage #ys-story { min-height: 7.4em; } .ys-stage-box .ys-row .ys-btn { flex: 1 1 0; min-width: 0; } }
-/* 全畫面按鈕：寬螢幕在圖上左上角；手機寬時場景、地圖的改在圖下方（劇情畫面沒有調查點，留在圖上） */
-.ys-full-below { display: none; margin: 4px 0 0; }
-@media (max-width: 480px) {
-  .ys-scene:not(.ys-stage) > .ys-full-btn { display: none; }
-  .ys-full-below { display: flex; }
+/* ===== 舞台外框（2026-12-22，yakushi.js playHtml）=====
+   所有畫面都疊在插圖上。預設（直向、窄螢幕）由上往下排；橫向（桌機、橫拿的手機）左邊場景、右邊操作列，面板疊在場景上 */
+html:has(#ys-app.ys-full) { overflow: hidden; }
+.ys-play { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: hidden; border-radius: 6px;
+  min-height: min(calc(100vh - 24px), 900px); background: #2b2420; }
+#ys-app.ys-full .ys-play { min-height: calc(100vh - 16px); min-height: calc(100dvh - 16px); }
+.ys-play-bg { position: absolute; z-index: -1; inset: -24px; background-size: cover; background-position: center; filter: blur(14px) brightness(.5); }
+.ys-hud, .ys-side { --ys-ink: #f4ecd8; --ys-line: rgba(244,236,216,.45); --ys-gold: #ecd08c; color: #f4ecd8; background: rgba(30,24,20,.62); border-radius: 5px; padding: 6px 8px; }
+.ys-hud { display: flex; align-items: flex-start; gap: 8px; }
+.ys-hud-text { flex: 1; min-width: 0; }
+.ys-hud .ys-clock-bar { margin: 0; font-size: .9rem; line-height: 1.5; }
+.ys-hud .ys-bar { padding: 2px 0 0; border: 0; justify-content: flex-start; gap: 1rem; }
+.ys-hud .ys-wallet { margin: 0; }
+.ys-hud .ys-full-btn { position: static; flex: none; }
+.ys-area { position: relative; flex: none; }
+.ys-area .ys-scene { margin: 0; }
+.ys-area .ys-edit-out { color: #2b2420; background: #f4ecd8; }
+.ys-scene-plain { filter: brightness(.82); }
+.ys-side { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.ys-side > .ys-btn { flex: 1 1 40%; }
+.ys-side .ys-btn, .ys-side .ys-tab { background: rgba(30,24,20,.5); border-color: rgba(244,236,216,.45); }
+.ys-side .ys-btn-main { background: var(--ys-red); border-color: #d9837f; }
+.ys-side .ys-btn-notes { border-color: #ecd08c; color: #ecd08c; }
+.ys-side .ys-btn-quiet { opacity: 1; border-style: dashed; }
+.ys-side .ys-btn:focus-visible, .ys-side .ys-tab:focus-visible { outline: 2px solid #ecd08c; outline-offset: 1px; }
+.ys-side .ys-places { flex: 1 1 100%; margin: 0; }
+.ys-side .ys-tab { flex: 1 1 auto; }
+.ys-side .ys-tab.ys-on { color: #2b2420; background: #f4ecd8; border-color: #f4ecd8; }
+.ys-places-btn { display: none; }
+/* 面板：固定用淺色紙（深色模式也一樣），疊在插圖上才讀得清楚 */
+.ys-over { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ys-panel { --ys-paper: #f4ecd8; --ys-ink: #2b2420; --ys-line: #b9a986; --ys-gold: #7a5a14; --ys-jade: #3d6450; margin: 0; padding: 10px 12px; color: #2b2420;
+  background: rgba(244,236,216,.94); border: 1px solid rgba(43,36,32,.3); border-radius: 5px; box-shadow: 0 4px 18px rgba(0,0,0,.3); overflow-wrap: anywhere; }
+.ys-panel > :first-child { margin-top: 0; }
+.ys-over .ys-spot { background: rgba(244,236,216,.9); color: #2b2420; border-color: rgba(43,36,32,.4); }
+.ys-caption .ys-spot-text { min-height: 0; margin: 0; padding: 0; border: 0; }
+.ys-caption .ys-row { justify-content: flex-end; margin: 6px 0 0; }
+.ys-caption .ys-row .ys-btn { flex: 0 0 auto; }
+.ys-spot-gain { margin-top: 4px; font-weight: bold; color: #7a5a14; }
+.ys-day-notes { display: flex; flex-wrap: wrap; gap: 4px 6px; pointer-events: none; }
+.ys-day-notes .ys-day-note { padding: 2px 10px; font-size: .88rem; color: #f4ecd8; background: rgba(30,24,20,.72); border-radius: 12px; }
+.ys-actor-shadow.ys-ready { filter: brightness(0) drop-shadow(0 0 2px rgba(255,248,230,.9)); opacity: .8; }
+.ys-play-read { display: block; }
+.ys-play-read .ys-hud { background: transparent; padding: 0 0 8px; }
+.ys-play-read .ys-head { padding-top: 4px; }
+/* 時段換了：中央短暫顯示日期與時段 */
+.ys-time-flash { position: absolute; z-index: 7; left: 50%; top: 42%; padding: 10px 28px; transform: translate(-50%, -50%); white-space: nowrap; font-size: clamp(1.2rem, 4vw, 2rem);
+  letter-spacing: .15em; color: #f4ecd8; background: rgba(30,24,20,.78); border-radius: 4px; pointer-events: none; opacity: 0; animation: ys-time-flash 1.8s ease-out; }
+@keyframes ys-time-flash { 0% { opacity: 0; } 15%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ys-time-flash { animation-timing-function: step-end; } }
+/* 確認框 */
+.ys-ask { position: fixed; z-index: 10001; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(20,16,14,.6); }
+.ys-ask-box { width: min(420px, 100%); padding: 16px; }
+.ys-ask-box .ys-row { margin: 14px 0 0; }
+
+@media (orientation: landscape) and (min-width: 560px) {
+  .ys-play, #ys-app.ys-full .ys-play { --ys-side-w: 176px; display: grid; grid-template-columns: minmax(0, 1fr) var(--ys-side-w); grid-template-rows: auto minmax(0, 1fr);
+    height: min(calc(100vh - 24px), max(440px, 50vw), 780px); min-height: 0; }
+  .ys-stage { aspect-ratio: auto; height: min(calc(100vh - 24px), max(440px, 50vw), 780px); }
+  #ys-app.ys-full .ys-play { height: calc(100vh - 16px); height: calc(100dvh - 16px); }
+  .ys-area { grid-column: 1; grid-row: 1 / 3; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .ys-area .ys-scene { flex: none; width: 100%; width: min(100cqw, calc(100cqh * 16 / 9)); }
+  .ys-hud { grid-column: 2; grid-row: 1; flex-direction: row-reverse; }
+  .ys-hud .ys-clock-bar { flex-direction: column; gap: 0; font-size: .85rem; line-height: 1.4; }
+  .ys-hud .ys-bar { flex-direction: column; gap: 0; font-size: .9rem; }
+  .ys-side { grid-column: 2; grid-row: 2; margin: 0; flex-direction: column; flex-wrap: nowrap; overflow-y: auto; }
+  .ys-side > .ys-btn, .ys-side .ys-tab { flex: none; width: 100%; padding: 6px 8px; font-size: .92rem; line-height: 1.3; }
+  .ys-side .ys-places { flex: none; flex-direction: column; flex-wrap: nowrap; }
+  /* 面板疊在場景上：外層不擋點擊，只有面板本身可以點、可以捲 */
+  .ys-over { grid-column: 1; grid-row: 1 / 3; z-index: 4; align-self: stretch; min-height: 0; padding: 6px; pointer-events: none; }
+  .ys-over > .ys-spots { pointer-events: auto; }
+  .ys-over > .ys-panel { min-height: 0; overflow-y: auto; pointer-events: auto; }
+  .ys-play-day .ys-over { justify-content: flex-end; align-items: flex-end; }
+  .ys-play-day .ys-panel { width: min(400px, 56%); }
+  .ys-play-day .ys-day-notes { flex: none; align-self: flex-start; }
+  .ys-play-inv .ys-over { justify-content: flex-end; }
+  .ys-play-inv .ys-caption { max-height: 62%; }
+  .ys-play-inv #ys-cards-panel { align-self: flex-end; width: min(440px, 62%); }
+  /* 立繪站在左邊，面板讓開 */
+  .ys-play .ys-stage-actor { left: 20%; max-width: none; }
+  .ys-play-inv.ys-has-actor .ys-caption { margin-left: 34%; max-height: 88%; }
+  .ys-play-work.ys-has-actor .ys-over { margin-left: 34%; }
+  .ys-play-work .ys-over { overflow-y: auto; pointer-events: auto; }
+  .ys-play-work .ys-over > .ys-panel { flex: none; overflow: visible; margin: auto 0; }
+  .ys-play-read, #ys-app.ys-full .ys-play-read { display: block; height: auto; min-height: min(calc(100vh - 24px), 780px); }
+  .ys-play-read .ys-over { padding: 0; pointer-events: auto; }
+  .ys-play-read .ys-panel { max-width: 960px; width: 100%; margin: 0 auto; padding: 14px 18px; }
+}
+/* 直拿的手機：左右貼齊螢幕邊（抵銷 body 的 1.5rem 留白），插圖盡量大 */
+@media (orientation: portrait) and (max-width: 640px) {
+  #ys-app:not(.ys-full) { max-width: none; margin-inline: -1.5rem; padding: 4px; }
+  #ys-app.ys-full { padding: 4px; }
+  .ys-play { padding: 5px; }
+  #ys-app.ys-full .ys-play { min-height: calc(100vh - 8px); min-height: calc(100dvh - 8px); }
+  #ys-app.ys-full .ys-stage { height: calc(100vh - 8px); height: calc(100dvh - 8px); max-height: none; }
+}
+/* 桌機：遊戲區比網站的內文（900px）寬 */
+@media (min-width: 961px) { #ys-app:not(.ys-full) { max-width: none; margin-inline: calc(50% - min(50vw - 20px, 660px)); } }
+/* 橫拿的手機：字和按鈕縮小，場所收進「移動」 */
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+  #ys-app.ys-full { padding: 4px; }
+  .ys-play, #ys-app.ys-full .ys-play { --ys-side-w: 138px; gap: 4px; padding: 4px; }
+  #ys-app.ys-full .ys-play { height: calc(100vh - 8px); height: calc(100dvh - 8px); }
+  #ys-app.ys-full .ys-play-read { height: auto; min-height: calc(100dvh - 8px); }
+  .ys-hud, .ys-side { padding: 4px 5px; }
+  .ys-hud .ys-clock-bar, .ys-hud .ys-bar, .ys-hud .ys-wallet { font-size: .72rem; line-height: 1.35; }
+  .ys-hud { gap: 4px; }
+  .ys-hud .ys-full-btn { width: 36px; height: 36px; font-size: 1rem; }
+  .ys-side { gap: 4px; }
+  .ys-side > .ys-btn, .ys-side .ys-tab { min-height: 38px; padding: 3px 6px; font-size: .78rem; line-height: 1.25; }
+  .ys-panel { padding: 7px 10px; font-size: .88rem; line-height: 1.55; }
+  .ys-panel .ys-btn, .ys-panel .ys-tab, .ys-panel .ys-chip { min-height: 38px; padding: 4px 10px; }
+  .ys-panel .ys-tabs, .ys-panel .ys-row { margin: 5px 0; }
+  .ys-panel .ys-place-art { aspect-ratio: auto; height: 84px; }
+  .ys-places-btn { display: block; }
+  .ys-side .ys-places:not(.ys-open), .ys-side .ys-places.ys-open ~ .ys-btn { display: none; }
+  #ys-app.ys-full .ys-stage { height: calc(100vh - 8px); height: calc(100dvh - 8px); max-height: none; }
+  .ys-hot { min-width: 34px; min-height: 34px; gap: 1px; padding: 0; }
+  .ys-hot-mark { width: 1.7em; height: 1.7em; font-size: .82rem; }
+  .ys-hot-label { font-size: .66rem; padding: 0 3px; line-height: 1.2; }
+  .ys-mplace { min-width: 0; min-height: 0; }
+  .ys-mplace-name { font-size: .66rem; }
+  .ys-sprite { --ys-sf: 30px; }
+  .ys-walker-sprite .ys-sprite { --ys-sf: 25px; }
+  .ys-stage #ys-story { min-height: 4.4em; }
 }

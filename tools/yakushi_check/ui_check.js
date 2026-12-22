@@ -13,7 +13,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await page.addInitScript(function () { try { localStorage.setItem("pritest-pay-unlocked", "1"); } catch (e) {} });
   page.on("pageerror", function (e) { errors.push(String(e)); });
   page.on("console", function (m) { if (m.type() === "error") errors.push(m.text()); });
-  page.on("dialog", function (d) { d.accept(); });
+  page.on("dialog", function (d) { errors.push("不該出現瀏覽器對話框：" + d.message()); d.accept(); });   // 2026-12-22 起確認框畫在畫面內（#ys-ask）
   async function tap(sel) { await page.dispatchEvent(sel, "click"); }
   async function run() { return page.evaluate(function () { return JSON.parse(JSON.stringify(window.PriTestYakushi._debugRun())); }); }
   async function st() { return page.evaluate(function () { return JSON.parse(JSON.stringify(window.PriTestYakushi._debugState())); }); }
@@ -316,6 +316,10 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual((await run()).hours, def1.hours, "案 1 的開局時辰＝期限天數 × 12");
   await solveRequired1();
   await tap("#ys-to-board");
+  assert.strictEqual(await page.locator("#ys-ask").count(), 1, "整理推理要先問");
+  await tap("#ys-ask-no");
+  assert.strictEqual((await run()).phase, "investigate", "按取消留在調查");
+  await tap("#ys-to-board"); await tap("#ys-ask-yes");
   await expectSkit("board", null, "案 1「推理前」", def1);
   assert.strictEqual(await page.locator('[data-ys-slot="deep"]').count(), 1);
 
@@ -334,7 +338,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-story-next");
   r = await run(); assert.strictEqual(r.phase, "board"); assert.strictEqual(r.hours, 0);
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0);
-  await tap("#ys-restart");                          // confirm 由 dialog handler accept
+  await tap("#ys-restart"); await tap("#ys-ask-yes");
   await enterCase1();
   r = await run();
   assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, await worldHours("case1"), "重新調查：期限從今天早上重新算");
@@ -401,12 +405,16 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-day-close");
   assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("繼續") >= 0);
   assert.strictEqual(await page.locator('[data-ys-restart="case0"]').count(), 0, "已結案的案件不該有重新調查");
-  await tap('[data-ys-restart="case1"]');
+  await tap('[data-ys-restart="case1"]'); await tap("#ys-ask-yes");
   await enterCase1();
   r = await run();
   assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, await worldHours("case1")); assert.deepStrictEqual(r.cards, []);
   await solveRequired1();
   await tap("#ys-to-board");
+  assert.strictEqual(await page.locator("#ys-ask").count(), 1, "整理推理要先問");
+  await tap("#ys-ask-no");
+  assert.strictEqual((await run()).phase, "investigate", "按取消留在調查");
+  await tap("#ys-to-board"); await tap("#ys-ask-yes");
 
   // 壞檔不可讓畫面整個空白
   await page.evaluate(function () {
@@ -625,6 +633,41 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await page.locator("#ys-pano-panel").count(), 0, "夜裡回宮後全景收起");
   assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 1);
   await tap("#ys-day-close");
+
+  // 2026-12-22：橫拿手機自動鋪滿；推理板捲到底提交，結果要看得到；按 ✕ 後重繪不再自動鋪滿
+  var save1 = await page.evaluate(function () {
+    var C = window.PriTestYakushiCore, s = C.newSave();
+    s.unlocked = C.CASE_ORDER.slice(); s.cases.case1 = { cleared: true };
+    return JSON.stringify(s);
+  });
+  var ctx2 = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }), p2 = await ctx2.newPage();
+  p2.on("pageerror", function (e) { errors.push(String(e)); });
+  await p2.addInitScript(function (sv) {
+    localStorage.setItem("pritest-pay-unlocked", "1"); localStorage.setItem("pritest-yakushi-save", sv);
+    Element.prototype.requestFullscreen = undefined; Element.prototype.webkitRequestFullscreen = undefined;   // 等同 iPhone：只靠 CSS
+  }, save1);
+  await p2.goto(BASE);
+  function full2() { return p2.evaluate(function () { return document.getElementById("ys-app").classList.contains("ys-full"); }); }
+  assert.strictEqual(await full2(), true, "橫拿手機要自動鋪滿");
+  await p2.dispatchEvent('[data-ys-case="case1"]', "click");
+  while (await p2.locator("#ys-story-skip").count()) await p2.dispatchEvent("#ys-story-skip", "click");
+  await p2.evaluate(function () {
+    var r = window.PriTestYakushi._debugRun(), d = window.PriTestYakushiCore.getCase("case1");
+    (d.requiredPuzzles || []).forEach(function (q) { r.solved[q] = true; });
+    Object.keys(d.cards).slice(0, 20).forEach(function (c) { if (r.cards.indexOf(c) < 0) r.cards.push(c); });
+  });
+  await p2.dispatchEvent("#ys-to-board", "click"); await p2.dispatchEvent("#ys-ask-yes", "click");
+  while (await p2.locator("#ys-story-skip").count()) await p2.dispatchEvent("#ys-story-skip", "click");
+  await p2.evaluate(function () { var o = document.querySelector(".ys-over"); o.scrollTop = o.scrollHeight; });
+  await p2.dispatchEvent("#ys-submit", "click");
+  assert.ok(await p2.evaluate(function () {
+    var r = document.getElementById("ys-board-feedback").getBoundingClientRect(), o = document.querySelector(".ys-over").getBoundingClientRect();
+    return r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+  }), "提交後的結果要在畫面內");
+  await p2.dispatchEvent("#ys-full", "click");
+  await p2.dispatchEvent("[data-ys-board-card]", "click");
+  assert.strictEqual(await full2(), false, "按 ✕ 退出後，重繪不能又自動鋪滿");
+  await ctx2.close();
 
   var noScroll = await page.evaluate(function () { return document.documentElement.scrollWidth <= window.innerWidth; });
   assert.ok(noScroll, "手機寬度出現橫向捲動");

@@ -49,7 +49,7 @@
 
   // ===== UI 狀態（不存檔）=====
   // screen: title | story | investigate | board | lab | book | day（今日，M3a）
-  var ui = { screen: "title", caseId: null, story: null, spotText: "", hoursOutShown: false,
+  var ui = { screen: "title", caseId: null, story: null, spotText: "", spotId: null, spotGain: "", cardsOpen: false, placesOpen: false, hoursOutShown: false,
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
@@ -104,11 +104,6 @@
       if (e && e.festival) return ["fest_" + e.festival.id, "fest"];
     }
     return ln.face ? [ln.face] : [];
-  }
-  // 推理板、整理推理：有 char_maomao_think 才在標題列右邊顯示卯卯思考的立繪（head：標題列的 HTML）
-  function thinkHtml(head) {
-    var src = portraitOf("maomao", null, ["think"], true);
-    return src ? '<div class="ys-think"><div class="ys-think-main">' + head + "</div>" + portraitHtml(src, "ys-portrait-think", true) + "</div>" : head;
   }
   function portraitHtml(src, cls, eager) {
     return src ? '<img class="ys-portrait' + (cls ? " " + cls : "") + '" src="' + esc(src) + '" alt=""' + (eager ? "" : ' loading="lazy"') + ' decoding="async">' : "";
@@ -267,7 +262,7 @@
     var area = MapR.getWorld().areas.filter(function (a) { return a.id === aid; })[0] || MapR.getWorld().areas[0];
     var art = artBg(area && area.bg);
     var h = '<div id="ys-scene" class="ys-scene ys-map' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
-      '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>" + fullBtn();
+      '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>";
     MapR.areaPlaces(state).forEach(function (pl) {
       var p = pl.pos, story = !!mark && mark.place === pl.id;
       h += '<button type="button" class="ys-mplace' + (story ? " ys-mplace-story" : "") + (ui.mplace === pl.id ? " ys-on" : "") +
@@ -295,7 +290,7 @@
         (alert || quest ? '<b class="ys-mark">！</b>' : "") + "</button>";
     });
     if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
-    h += "</div>" + fullBtnBelow();
+    h += "</div>";
     if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
     return h;
   }
@@ -312,7 +307,7 @@
     var pv = MapR.pano(), cur = MapR.currentArea(state), day = Core.clockOf(state.time).day, home = MapR.homeArea();
     var art = artBg(pv.bg);
     var h = '<div id="ys-scene" class="ys-scene ys-map ys-pano' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
-      '<span class="ys-scene-name" aria-hidden="true">' + esc(pv.name) + "</span>" + fullBtn();
+      '<span class="ys-scene-name" aria-hidden="true">' + esc(pv.name) + "</span>";
     MapR.getWorld().areas.forEach(function (a) {
       if (!a.pos) return;
       var p = a.pos, open = a.id === home || MapR.areaOpen(a.id, day);
@@ -321,13 +316,13 @@
         '<span class="ys-mplace-name">' + esc(a.name) + (a.id === cur ? esc(t("ys_pano_you")) : "") + (EDIT ? " <code>" + esc(a.id) + "</code>" : "") + "</span></button>";
     });
     if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
-    h += "</div>" + fullBtnBelow();
+    h += "</div>";
     if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
     return h;
   }
   function panoPanelHtml() {
     var a = ui.parea ? MapR.areaInfo(ui.parea) : null, out = MapR.isOut(state);
-    var h = '<div id="ys-pano-panel" class="ys-npc-card">';
+    var h = '<div id="ys-pano-panel" class="ys-npc-card ys-panel">';
     if (!a) h += '<p class="ys-day-note">' + esc(t("ys_pano_pick")) + "</p>";
     else {
       h += '<p class="ys-npc-name">' + esc(a.name) + "</p>";
@@ -350,7 +345,7 @@
     if (!pl || !MapR.reachable(state, pl.id)) { ui.mplace = null; return ""; }   // 夜裡自動回宮後，城下的面板不留（qa 2026-12-17）
     var mark = MapR.storyMark(state), here = MapR.peopleAt(state.time, state).filter(function (p) { return p.place === pl.id; });
     var art = artBg(pl.bg);
-    var h = '<div id="ys-place-panel" class="ys-npc-card">' +
+    var h = '<div id="ys-place-panel" class="ys-npc-card ys-panel">' +
       (pl.bg ? '<div id="ys-place-art" class="ys-place-art' + art.cls + '"' + art.style + ' role="img" aria-label="' + esc(pl.name) + '"></div>' : "") +
       '<p class="ys-npc-name">' + esc(pl.name) + "</p>";
     if (pl.text) h += '<p class="ys-npc-doing">' + esc(pl.text) + "</p>";
@@ -415,7 +410,7 @@
     if (!pos || !p) return "";
     var met = MapR.known(state, id), c = Cast.get(id), f = MapR.followable(state, id);
     var run = Core.activeRun(state), busy = !!run && run.phase !== "investigate", tags = [];
-    var h = '<div id="ys-npc-card" class="ys-npc-card">' + (met ? portraitHtml(portraitOf(id), "ys-portrait-card") : "") +
+    var h = '<div id="ys-npc-card" class="ys-npc-card ys-panel">' +
       '<p class="ys-npc-name">' + esc(met && c ? c.name + "・" + c.role : t("ys_npc_unknown")) + "</p>";
     if (!met) h += '<p class="ys-npc-looks">' + esc(p.looks) + "</p>";
     h += '<p class="ys-npc-doing">' + esc(pos.doing) + "</p>";
@@ -434,47 +429,46 @@
       smallBtn("ys-npc-close", "ys_npc_close", false, true) + "</div></div>";
   }
   function screenDay() {
-    var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, mark = MapR.storyMark(state);
-    var h = clockBar() + '<p id="ys-wallet" class="ys-wallet">' + esc(t("ys_wallet", { money: state.money || 0, passes: state.passes || 0 })) +
-      ' <button type="button" class="ys-btn ys-btn-quiet" id="ys-open-satchel">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</button></p>" +
-      '<div id="ys-day" class="ys-day">';
-    if (panoOn()) h += panoHtml() + panoPanelHtml();
+    var run = Core.activeRun(state), def = run ? Core.getCase(run.caseId) : null, mark = MapR.storyMark(state), busy = !!run && run.phase !== "investigate";
+    var pano = panoOn(), scene, panel, notes = [], side = "", actor = "";
+    if (pano) { scene = panoHtml(); panel = panoPanelHtml(); }
     else {
-      h += mapHtml() + placePanelHtml() + npcCardHtml();
-      if (MapR.isOut(state)) h += '<div class="ys-row">' + (MapR.pano() ? smallBtn("ys-open-pano", "ys_pano") : "") +
-        '<button type="button" class="ys-btn" id="ys-go-home">' + esc(t("ys_go_home")) + "</button></div>";
+      scene = mapHtml(); panel = placePanelHtml() + npcCardHtml();
+      // 選了人物：立繪站在地圖上；還沒認識的人只有剪影
+      if (ui.npc && MapR.hereNow(state, ui.npc)) actor = actorHtml(portraitOf(ui.npc), MapR.known(state, ui.npc) ? "" : " ys-actor-shadow");
     }
-    if (ui.dayNote) h += '<p class="ys-day-note">' + esc(ui.dayNote) + "</p>";
-    if (run && def) {
-      h += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
-        esc(t(run.phase === "investigate" ? "ys_day_case" : run.phase === "done" ? "ys_day_ending" : "ys_day_board", { title: def.title })) + "</button>";
-    } else {
+    if (ui.dayNote) notes.push(ui.dayNote);
+    if (!(run && def)) {
       var mp = mark ? MapR.place(mark.place) : null;
-      h += '<p class="ys-day-note">' + esc(mp ? t("ys_day_story_at", { place: mp.name }) : t("ys_day_quiet")) + "</p>";
+      notes.push(mp ? t("ys_day_story_at", { place: mp.name }) : t("ys_day_quiet"));
     }
-    if (Chores.available(state).ok && !MapR.isOut(state)) h += '<p class="ys-day-note">' + esc(t("ys_chore_hint")) + "</p>";
-    var busy = !!run && run.phase !== "investigate";
-    h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-rest"' + (busy ? " disabled" : "") + ">" + esc(t("ys_rest")) + "</button>" +
-      '<button type="button" class="ys-btn" id="ys-sleep"' + (busy ? " disabled" : "") + ">" + esc(t("ys_sleep")) + "</button></div>" +
-      '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-day-close">' + esc(t("ys_day_close")) + "</button></div></div>";
-    return h;
+    if (Chores.available(state).ok && !MapR.isOut(state)) notes.push(t("ys_chore_hint"));
+    if (run && def) side += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
+      esc(t(run.phase === "investigate" ? "ys_day_case" : run.phase === "done" ? "ys_day_ending" : "ys_day_board", { title: def.title })) + "</button>";
+    side += '<button type="button" class="ys-btn" id="ys-open-satchel">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</button>";
+    if (!pano && MapR.isOut(state)) side += (MapR.pano() ? smallBtn("ys-open-pano", "ys_pano") : "") + smallBtn("ys-go-home", "ys_go_home");
+    side += smallBtn("ys-rest", "ys_rest", busy) + smallBtn("ys-sleep", "ys_sleep", busy) + smallBtn("ys-day-close", "ys_day_close", false, true);
+    return playHtml({ id: "ys-day", kind: "day", scene: scene, actor: actor,
+      hud: clockBar() + '<p id="ys-wallet" class="ys-wallet">' + esc(t("ys_wallet", { money: state.money || 0, passes: state.passes || 0 })) + "</p>",
+      over: panel + '<div class="ys-day-notes">' + notes.map(function (n) { return '<p class="ys-day-note">' + esc(n) + "</p>"; }).join("") + "</div>",
+      side: side, keep: "day:" + (pano ? "p" + ui.parea : (ui.mplace || "") + "/" + (ui.npc || "")) });
   }
 
   // ===== 藥箱、調製（M5）=====
   function satchelKeys() { return Object.keys(state.satchel || {}).filter(function (k) { return Core.satchelOf(state, k) > 0; }); }
   function screenSatchel() {
-    var h = clockBar() + '<div id="ys-satchel" class="ys-satchel"><h2 class="ys-sub">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</h2>";
+    var h = '<div id="ys-satchel" class="ys-satchel ys-panel"><h2 class="ys-sub">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</h2>";
     var keys = satchelKeys();
     keys.forEach(function (k) {
       h += '<div class="ys-satchel-item" data-ys-item="' + esc(k) + '"><span>' + esc(t("ys_item_n", { name: itemName(k), n: Core.satchelOf(state, k) })) + "</span>" +
         '<button type="button" class="ys-btn ys-btn-quiet" data-ys-drop="' + esc(k) + '">' + esc(t("ys_satchel_drop")) + "</button></div>";
     });
     if (!keys.length) h += '<p class="ys-note">' + esc(t("ys_satchel_empty")) + "</p>";
-    return h + smallBtn("ys-satchel-close", "ys_close", false, true) + "</div>";
+    return workHtml({ kind: "satchel", face: maomaoFace(), over: h + "</div>", side: smallBtn("ys-satchel-close", "ys_close"), keep: "satchel" });
   }
   function screenBrew() {
     var herbs = satchelKeys().filter(function (k) { return k.indexOf("fm_") !== 0; });
-    var h = clockBar() + '<div id="ys-brew" class="ys-satchel"><h2 class="ys-sub">' + esc(t("ys_brew_title")) + '</h2><p class="ys-note">' + esc(t("ys_brew_pick")) + '</p><div class="ys-tags">';
+    var h = '<div id="ys-brew" class="ys-satchel ys-panel"><h2 class="ys-sub">' + esc(t("ys_brew_title")) + '</h2><p class="ys-note">' + esc(t("ys_brew_pick")) + '</p><div class="ys-tags">';
     herbs.forEach(function (k) {
       var on = ui.brewPick.indexOf(k) >= 0;
       h += '<button type="button" class="ys-chip' + (on ? " ys-on" : "") + '" aria-pressed="' + on + '" data-ys-brew-herb="' + esc(k) + '">' +
@@ -485,7 +479,8 @@
     h += '</div><div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-brew-go"' + (can ? "" : " disabled") + ">" + esc(t("ys_brew_go")) + "</button></div>";
     if (ui.brewNote) h += '<p id="ys-brew-note" class="ys-spot-text">' + esc(ui.brewNote) + "</p>";
     h += '<h3 class="ys-sub">' + esc(t("ys_codex_formula")) + "</h3>" + formulaBookHtml();
-    return h + smallBtn("ys-brew-close", "ys_close", false, true) + "</div>";
+    var bp = ui.brewPlace ? MapR.place(ui.brewPlace) : null;
+    return workHtml({ kind: "brew", bg: bp && bp.bg ? sceneBg(bp.bg) : null, face: maomaoFace(["think"]), over: h + "</div>", side: smallBtn("ys-brew-close", "ys_close"), keep: "brew" });
   }
   function formulaBookHtml() {
     var h = "";
@@ -567,10 +562,10 @@
     var c = ui.chore, ty = c ? Chores.type(c.type) : null, q = null;
     if (ty) ty.questions.forEach(function (x) { if (x.id === c.qid) q = x; });
     if (!q) { ui.screen = "day"; return screenDay(); }
-    var h = clockBar() + '<div id="ys-chore" class="ys-chore"><p class="ys-npc-name">' + esc(t("ys_chore_title", { name: ty.name, title: q.title })) + "</p>" +
+    var h = '<div id="ys-chore" class="ys-chore ys-panel"><p class="ys-npc-name">' + esc(t("ys_chore_title", { name: ty.name, title: q.title })) + "</p>" +
       '<p class="ys-chore-ask">' + esc(q.ask) + '</p><div class="ys-chore-opts">';
     q.options.forEach(function (o, i) { h += '<button type="button" class="ys-btn" data-ys-chore-opt="' + i + '">' + esc(o) + "</button>"; });
-    return h + "</div>" + smallBtn("ys-chore-back", "ys_chore_back", false, true) + "</div>";
+    return workHtml({ kind: "chore", face: maomaoFace(["think"]), over: h + "</div></div>", side: smallBtn("ys-chore-back", "ys_chore_back"), keep: "chore:" + c.qid });
   }
 
   function screenTitle() {
@@ -604,15 +599,80 @@
   }
 
   // 劇情演出的背景（2026-12-21）：辦案中用目前場所的插圖（照辦案的時段），其他時候用地圖所在區域的插圖；都沒有就是水墨底
-  function storyBg() {
-    var run = ui.story && ui.story.caseBg ? curRun() : null, def = run ? curDef() : null, key = null, slot;
+  function storyBg() { return stageBg(ui.story && ui.story.caseBg ? curRun() : null); }
+  function sceneBg(key, slot) { return key && hasOwn(Art.scenes, key) ? artBg(key, slot) : { style: "", cls: "" }; }
+  function stageBg(run) {
+    var def = run ? curDef() : null, key = null, slot;
     if (def) def.places.forEach(function (p) { if (p.id === run.place && p.bg) key = p.bg; });
     if (key) slot = Core.runClock(run).slot;
     else {
       var aid = MapR.currentArea(state), area = MapR.getWorld().areas.filter(function (a) { return a.id === aid; })[0];
       key = area && area.bg;
     }
-    return key && hasOwn(Art.scenes, key) ? artBg(key, slot) : { style: "", cls: "" };
+    return sceneBg(key, slot);
+  }
+
+  // ===== 舞台外框（2026-12-22）=====
+  // 所有畫面都在插圖上操作：底是模糊放大的插圖，上面是場景（調查點、地圖）、立繪、疊在圖上的面板、狀態與操作列。
+  // 橫向（桌機、橫拿的手機）：左邊場景、右邊操作列，面板疊在場景上；直向：由上往下排在同一張底圖上。版面都在 yakushi.css。
+  // o：id、kind、bg（{style, cls}，沒給就用目前的場景）、scene（有調查點的場景 HTML；沒給就只畫插圖）、actor、hud、over、side、
+  //    keep（重繪後保留捲動位置的鍵）
+  var lastSlot = null;
+  function playHtml(o) {
+    var bg = o.bg || stageBg(o.run || null), c = Core.clockOf(state.time), slot = c.day + "/" + c.slot;
+    // 時段換了：畫面中央短暫顯示「第 N 日・時段」
+    var flash = lastSlot !== null && lastSlot !== slot ? '<div class="ys-time-flash" aria-hidden="true">' + esc(t("ys_clock_novol", { day: c.day, slot: t("ys_slot_" + c.slot) })) + "</div>" : "";
+    lastSlot = slot;
+    return "<div" + (o.id ? ' id="' + o.id + '"' : "") + ' class="ys-play ys-play-' + o.kind + (o.actor ? " ys-has-actor" : "") + '">' +
+      '<div class="ys-play-bg' + bg.cls + '"' + bg.style + ' aria-hidden="true"></div>' +
+      '<div class="ys-hud"><div class="ys-hud-text">' + (o.hud || "") + "</div>" + fullBtn() + "</div>" +
+      '<div class="ys-area">' + (o.scene || '<div class="ys-scene ys-scene-plain' + bg.cls + '"' + bg.style + ' aria-hidden="true"></div>') + (o.actor || "") + flash + "</div>" +
+      '<div class="ys-over" data-ys-keep="' + esc(o.keep || o.kind) + '">' + (o.over || "") + "</div>" +
+      '<div class="ys-side">' + (o.side || "") + "</div></div>";
+  }
+  // 工作類畫面（藥箱、調製、日課、工作台、疑點、推理板、指認）：立繪站在左邊、面板在右邊
+  function workHtml(o) {
+    o.actor = actorHtml(o.face || "", "");
+    o.keep = o.keep || o.kind;
+    o.kind = "work ys-play-" + o.kind;
+    if (o.hud === undefined) o.hud = clockBar();
+    return playHtml(o);
+  }
+  // 閱讀類畫面（標題、圖鑑、獨語帖、人物、結局）：整頁的紙疊在插圖上
+  function readHtml(html) {
+    var pv = MapR.pano(), bg = sceneBg(pv && pv.bg);
+    return '<div class="ys-play ys-play-read"><div class="ys-play-bg' + bg.cls + '"' + bg.style + ' aria-hidden="true"></div>' +
+      '<div class="ys-hud"><div class="ys-hud-text"></div>' + fullBtn() + '</div><div class="ys-over" data-ys-keep="read:' + esc(ui.screen) + '"><div class="ys-panel">' + html + "</div></div></div>";
+  }
+  function actorHtml(face, cls) {
+    if (!face) return "";
+    var cut = Cutout.peek(face);
+    return '<img class="ys-stage-actor' + (cls || "") + (cut ? " ys-ready" : "") + '" data-ys-face="' + esc(face) + '" ' +
+      (cut ? 'src="' + esc(cut) + '"' : 'data-ys-cut="' + esc(face) + '"') + ' alt="" decoding="async">';
+  }
+  // 卯卯的立繪：節慶案件穿節日的衣服（和劇情一致），其他照指定的表情
+  function maomaoFace(faces) {
+    var run = ui.screen === "satchel" || ui.screen === "brew" || ui.screen === "chore" ? null : curRun(), e = run && Core.calendarEntry(run.caseId);
+    return portraitOf("maomao", null, e && e.festival ? ["fest_" + e.festival.id, "fest"] : faces || []);
+  }
+  // 從文字（調查點、病人的名稱）認出是哪個人物：本案配角或主要人物的名字，取最長的
+  function personIn(text, def) {
+    var best = "", bl = 0, pp = (def && def.people) || {};
+    function hit(id, name) { if (name && name.length > bl && String(text).indexOf(name) >= 0) { best = id; bl = name.length; } }
+    Object.keys(pp).forEach(function (id) { if (pp[id]) hit(id, pp[id].name); });
+    Cast.list().forEach(function (c) { hit(c.id, c.name); });
+    return best;
+  }
+  // 問話的調查點是在問誰：先看名稱，再看追問對白裡第一個不是卯卯的說話者；都認不出就不顯示立繪
+  function spotPerson(def, spotId) {
+    var sp = null, who = "";
+    def.places.forEach(function (p) { p.spots.forEach(function (x) { if (x.id === spotId) sp = x; }); });
+    if (!sp || sp.kind !== "talk") return "";
+    who = personIn(sp.label, def);
+    if (!who) (def.presses || []).forEach(function (pr) {
+      if (pr.spot === spotId) (pr.lines || []).forEach(function (ln) { if (!who && ln.who && ln.who !== "maomao" && personName(ln.who, def)) who = ln.who; });
+    });
+    return who;
   }
   function lineFace(ln) {
     var named = ln && (ln.name || personName(ln.who));
@@ -636,9 +696,7 @@
     var ahead = [];
     for (var j = s.i + 1; j < s.lines.length && j <= s.i + 4; j++) { var f = lineFace(s.lines[j]); if (f) ahead.push(f); }
     Cutout.prefetch(ahead);
-    var bg = storyBg(), cut = face ? Cutout.peek(face) : null;
-    var actor = face ? '<img class="ys-stage-actor' + (dim ? " ys-stage-dim" : "") + (cut ? " ys-ready" : "") + '" data-ys-face="' + esc(face) + '" ' +
-      (cut ? 'src="' + esc(cut) + '"' : 'data-ys-cut="' + esc(face) + '"') + ' alt="" decoding="async">' : "";
+    var bg = storyBg(), actor = actorHtml(face, dim ? " ys-stage-dim" : "");
     return '<div class="ys-scene ys-stage' + bg.cls + '"' + bg.style + ' data-ys-stage="1">' + fullBtn() + actor +
       '<div class="ys-story-box ys-stage-box">' + (s.title ? '<p id="ys-skit-title" class="ys-skit-title">' + esc(s.title) + "</p>" : "") +
       '<div id="ys-story"><span class="ys-who' + (named ? "" : " ys-who-narr") + '">' + esc(who) + "</span>" +
@@ -651,36 +709,77 @@
   // 整個遊戲區塊鋪滿螢幕：支援 Fullscreen API 就順便進入瀏覽器全畫面；iPhone 等不支援時只靠 CSS（#ys-app.ys-full）鋪滿視窗。
   // 切換時只更新按鈕，不重繪（render 有副作用：小劇場、餘韻會被拿出來播）
   function fullOn() { return !!appEl && appEl.classList.contains("ys-full"); }
-  // 圖上左上角的小按鈕；手機寬時場景、地圖改用圖下方的按鈕（fullBtnBelow），免得 200px 高的小圖上擋到調查點、地點框
+  // 每個畫面都有一顆：劇情在圖上左上角，其他在狀態列
   function fullBtn() {
     if (EDIT) return "";
     var on = fullOn();
     return '<button type="button" class="ys-full-btn" id="ys-full" data-ys-full="icon" aria-pressed="' + on + '" aria-label="' + esc(t("ys_full_on")) + '" title="' + esc(t(on ? "ys_full_off" : "ys_full_on")) + '">' + (on ? "✕" : "⛶") + "</button>";
   }
-  function fullBtnBelow() {
-    if (EDIT) return "";
-    var on = fullOn();   // 文字本身就寫「全畫面／結束全畫面」，不加 aria-pressed（免得念成「結束全畫面，已按下」）
-    return '<div class="ys-row ys-full-below"><button type="button" class="ys-btn ys-btn-quiet" data-ys-full="text">' + esc((on ? "✕ " : "⛶ ") + t(on ? "ys_full_off" : "ys_full_on")) + "</button></div>";
-  }
   function syncFullBtn() {
-    var on = fullOn(), label = t(on ? "ys_full_off" : "ys_full_on"), list = document.querySelectorAll("[data-ys-full]");
-    for (var i = 0; i < list.length; i++) {
-      var b = list[i];
-      if (b.getAttribute("data-ys-full") === "icon") { b.setAttribute("aria-pressed", String(on)); }
-      if (b.getAttribute("data-ys-full") === "icon") { b.title = label; b.textContent = on ? "✕" : "⛶"; }   // aria-label 固定「全畫面」，狀態只看 aria-pressed
-      else b.textContent = (on ? "✕ " : "⛶ ") + label;
-    }
+    var on = fullOn(), b = document.getElementById("ys-full");
+    if (!b) return;
+    b.setAttribute("aria-pressed", String(on));   // aria-label 固定「全畫面」，狀態只看 aria-pressed
+    b.title = t(on ? "ys_full_off" : "ys_full_on"); b.textContent = on ? "✕" : "⛶";
   }
   function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
-  function setFull(on) {
+  function callFs(fn, target) { try { var pr = fn && fn.call(target); if (pr && pr.catch) pr.catch(function () {}); } catch (e) { /* 不支援就只用 CSS */ } }
+  // cssOnly：只鋪滿視窗，不叫瀏覽器的全畫面（沒有使用者操作時瀏覽器會拒絕）
+  function setFull(on, cssOnly) {
     appEl.classList.toggle("ys-full", on);
-    var fe = fsElement(), call = null, target = null;
-    if (on && !fe) { call = appEl.requestFullscreen || appEl.webkitRequestFullscreen; target = appEl; }
-    if (!on && fe) { call = document.exitFullscreen || document.webkitExitFullscreen; target = document; }
-    if (call) { try { var pr = call.call(target); if (pr && pr.catch) pr.catch(function () {}); } catch (e) { /* 不支援就只用 CSS */ } }
+    var fe = fsElement();
+    if (on && !fe && !cssOnly) callFs(appEl.requestFullscreen || appEl.webkitRequestFullscreen, appEl);
+    if (!on && fe) callFs(document.exitFullscreen || document.webkitExitFullscreen, document);
     syncFullBtn();
   }
-  function onFsChange() { if (!fsElement() && fullOn()) { appEl.classList.remove("ys-full"); syncFullBtn(); } }
+  function onFsChange() { if (!fsElement() && fullOn()) { appEl.classList.remove("ys-full"); autoFull = false; syncFullBtn(); } }
+  // 手機橫拿：自動鋪滿視窗，第一次點畫面時再進瀏覽器的全畫面（藏掉網址列）；轉回直向就恢復。
+  // 玩家自己按 ✕ 退出後，這次橫拿就不再自動鋪滿。寬度下限：直拿時鍵盤彈出，視窗也會變成「橫向」，不能算
+  var autoFull = false, fsTried = false;
+  var LAND = !/[?&]ysedit=1\b/.test(location.search) && window.matchMedia ? window.matchMedia("(orientation: landscape) and (min-width: 560px) and (max-height: 500px) and (pointer: coarse)") : null;
+  function syncLand() {
+    fsTried = false;
+    if (LAND.matches) { if (!fullOn()) { autoFull = true; setFull(true, true); } }
+    else if (autoFull) { autoFull = false; setFull(false); }
+  }
+  function autoFsTry() {
+    if (fsTried) return;   // 不支援（iPhone）或被拒絕就不要每次點都試
+    fsTried = true;
+    callFs(appEl.requestFullscreen || appEl.webkitRequestFullscreen, appEl);
+  }
+
+  // ===== 畫面內的確認框（2026-12-22）=====
+  // 不用 window.confirm：瀏覽器的對話框會退出全畫面。直接加在 #ys-app 上，不重繪
+  var ask = null;
+  function showAsk(text, yes) {
+    closeAsk();
+    ask = { yes: yes, back: document.activeElement };
+    var box = document.createElement("div");
+    box.id = "ys-ask"; box.className = "ys-ask";
+    box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "ys-ask-text");
+    box.innerHTML = '<div class="ys-panel ys-ask-box"><p id="ys-ask-text">' + esc(text) + '</p><div class="ys-row"><button type="button" class="ys-btn" id="ys-ask-no">' + esc(t("ys_ask_no")) +
+      '</button><button type="button" class="ys-btn ys-btn-main" id="ys-ask-yes">' + esc(t("ys_ask_yes")) + "</button></div></div>";
+    appEl.appendChild(box);
+    document.getElementById("ys-ask-no").focus();
+  }
+  function closeAsk() {
+    var box = document.getElementById("ys-ask"), a = ask;
+    ask = null;
+    if (box) box.parentNode.removeChild(box);
+    if (a && a.back && a.back.focus && appEl.contains(a.back)) a.back.focus();
+  }
+  // 確認框開著時 Tab 只在兩顆按鈕之間，Esc＝取消；其他時候 Esc 退出全畫面（只靠 CSS 鋪滿的 iPhone 等也能退出）
+  function onKey(e) {
+    var isEsc = e.key === "Escape" || e.keyCode === 27;
+    if (ask) {
+      if (isEsc) { e.preventDefault(); closeAsk(); }
+      else if (e.key === "Tab") {
+        e.preventDefault();
+        document.getElementById(document.activeElement && document.activeElement.id === "ys-ask-no" ? "ys-ask-yes" : "ys-ask-no").focus();
+      }
+      return;
+    }
+    if (isEsc && fullOn()) setFull(false);
+  }
 
   function cardHtml(def, id) {
     var info = Core.cardInfo(def, id); if (!info) return "";
@@ -723,17 +822,26 @@
   }
   function sceneHtml(run, place) {
     if (!place) return "";
-    var spots = place.spots || [], placed = spots.filter(function (sp) { return sp.pos; }), loose = spots.filter(function (sp) { return !sp.pos; });
+    var spots = place.spots || [], placed = spots.filter(function (sp) { return sp.pos; });
     var h = "";
     if (placed.length || place.bg) {
       var art = artBg(place.bg, Core.runClock(run).slot);
       h += '<div id="ys-scene" class="ys-scene' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
-        '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>" + fullBtn();
+        '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>";
       var narrow = narrowView();
       placed.forEach(function (sp) { h += hotspotHtml(run, sp, narrow); });
       if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
-      h += "</div>" + fullBtnBelow();
+      h += "</div>";
       if (EDIT) h += '<p id="ys-edit-out" class="ys-edit-out">' + esc(t("ys_edit_hint")) + "</p>";
+    }
+    return h || '<div class="ys-scene ys-scene-plain"></div>';
+  }
+  // 場景下方的清單：手機寬的調查點文字、沒寫位置的調查點
+  function spotListHtml(run, place) {
+    if (!place) return "";
+    var spots = place.spots || [], placed = spots.filter(function (sp) { return sp.pos; }), loose = spots.filter(function (sp) { return !sp.pos; });
+    var h = "";
+    if (placed.length) {
       // 手機寬（CSS 才顯示）：圖上只留「看／問」記號，文字改列在圖下，避免小圖上的文字互相重疊、被切掉
       var open = placed.filter(function (sp) { return spotState(run, sp) !== "locked"; });
       if (open.length && !EDIT) {
@@ -788,27 +896,37 @@
     });
   }
 
+  function hoursBar(run) {
+    return (run.world ? clockBar() : "") + '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
+  }
   function screenInvestigate() {
     var run = curRun(), def = curDef();
     if (!run || !def) { ui.screen = "title"; return screenTitle(); }
-    var h = (run.world ? clockBar() : "") + '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
-    h += '<div class="ys-tabs">';
-    def.places.forEach(function (p) {
-      h += '<button type="button" class="ys-tab' + (p.id === run.place ? " ys-on" : "") + '" data-ys-place="' + esc(p.id) + '">' + esc(p.name) + "</button>";
-    });
-    h += "</div>";
-    var place = null;
+    var place = null, over = "", side, actor = "";
     def.places.forEach(function (p) { if (p.id === run.place) place = p; });
-    h += sceneHtml(run, place);
-    h += '<p id="ys-spot-text" class="ys-spot-text">' + esc(ui.spotText) + "</p>";
-    h += pressHtml(run, def);
-    h += '<h3 class="ys-sub">' + esc(t("ys_cards")) + '</h3><ul id="ys-cards" class="ys-cards">';
-    run.cards.forEach(function (c) { h += cardHtml(def, c); });
-    h += "</ul>";
-    h += '<div class="ys-row"><button type="button" class="ys-btn" id="ys-open-lab">' + esc(t("ys_lab")) + "</button>" + notesBtn(run, def) +
-      '<button type="button" class="ys-btn ys-btn-main" id="ys-to-board">' + esc(t("ys_to_board")) + "</button>" +
-      '<button type="button" class="ys-btn ys-btn-quiet" id="ys-back-title">' + esc(t("ys_back_title")) + "</button></div>";
-    return h;
+    // 線索（手上的卡）：按「線索」才疊在圖上
+    over += '<div id="ys-cards-panel" class="ys-panel"' + (ui.cardsOpen ? "" : " hidden") + '><h3 class="ys-sub">' + esc(t("ys_cards")) + '</h3><ul id="ys-cards" class="ys-cards">';
+    run.cards.forEach(function (c) { over += cardHtml(def, c); });
+    over += "</ul>" + smallBtn("ys-cards-close", "ys_close", false, true) + "</div>";
+    // 查看、問話的描述：像台詞框一樣疊在圖的下方；問話時被問的人站在場景上
+    if (!ui.cardsOpen && (ui.spotText || ui.pressSpot)) {
+      var who = ui.spotId ? spotPerson(def, ui.spotId) : "";
+      if (who) actor = actorHtml(portraitOf(who, def), "");
+      over += '<div class="ys-panel ys-caption">' + (who ? '<span class="ys-who">' + esc(personName(who, def)) + "</span>" : "") +
+        '<p id="ys-spot-text" class="ys-spot-text">' + esc(ui.spotText) + "</p>" + (ui.spotGain ? '<p id="ys-spot-gain" class="ys-spot-gain">' + esc(ui.spotGain) + "</p>" : "") +
+        pressHtml(run, def) + '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-spot-close">' + esc(t("ys_close")) + "</button></div></div>";
+    }
+    over += spotListHtml(run, place);
+    side = '<button type="button" class="ys-btn ys-places-btn" id="ys-places-btn" aria-expanded="' + !!ui.placesOpen + '">' + esc(t("ys_move_to", { place: place ? place.name : "" })) + "</button>" +
+      '<div class="ys-tabs ys-places' + (ui.placesOpen ? " ys-open" : "") + '">';
+    def.places.forEach(function (p) {
+      side += '<button type="button" class="ys-tab' + (p.id === run.place ? " ys-on" : "") + '" data-ys-place="' + esc(p.id) + '">' + esc(p.name) + "</button>";
+    });
+    side += '</div><button type="button" class="ys-btn" id="ys-cards-btn" aria-expanded="' + !!ui.cardsOpen + '">' + esc(t("ys_cards_n", { n: run.cards.length })) + "</button>" +
+      '<button type="button" class="ys-btn" id="ys-open-lab">' + esc(t("ys_lab")) + "</button>" + notesBtn(run, def) +
+      '<button type="button" class="ys-btn ys-btn-main" id="ys-to-board">' + esc(t("ys_to_board")) + "</button>" + smallBtn("ys-back-title", "ys_back_title", false, true);
+    return playHtml({ kind: "inv", run: run, hud: hoursBar(run), scene: sceneHtml(run, place), actor: actor, over: over, side: side,
+      keep: "inv:" + run.place + ":" + (ui.cardsOpen ? "cards" : ui.spotId || "") });
   }
 
   // ===== 追問（M1）=====
@@ -822,7 +940,7 @@
     run.cards.forEach(function (c) {
       h += '<button type="button" class="ys-btn ys-board-card' + (run.pressed[sp + "|" + c] ? " ys-used" : "") + '" data-ys-press="' + esc(c) + '">' + esc(cardName(def, c)) + "</button>";
     });
-    return h + '</div><div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-press-close">' + esc(t("ys_close")) + "</button></div></div>";
+    return h + "</div></div>";
   }
 
   // ===== 疑點（M1）=====
@@ -836,8 +954,8 @@
     var run = curRun(), def = curDef();
     if (!run || !def || (run.phase !== "investigate" && run.phase !== "board")) { ui.screen = "title"; return screenTitle(); }
     var list = Core.puzzleList(run), left = Core.requiredLeft(run).length;
-    var h = thinkHtml('<h2 class="ys-sub">' + esc(t("ys_notes")) + '</h2><p id="ys-notes-left" class="ys-note">' +
-      esc(left ? t("ys_notes_left", { n: left }) : t("ys_notes_clear")) + "</p>");
+    var h = '<div class="ys-panel"><h2 class="ys-sub">' + esc(t("ys_notes")) + '</h2><p id="ys-notes-left" class="ys-note">' +
+      esc(left ? t("ys_notes_left", { n: left }) : t("ys_notes_clear")) + "</p>";
     if (!list.length) h += '<p class="ys-note">' + esc(t("ys_q_none")) + "</p>";
     h += '<div id="ys-q-list" class="ys-q-list">';
     list.forEach(function (q) {
@@ -870,11 +988,15 @@
       }
       h += "</div>";
     }
-    return h + '<div class="ys-row"><button type="button" class="ys-btn" id="ys-notes-close">' + esc(t("ys_close")) + "</button></div>";
+    return workHtml({ kind: "notes", run: run, hud: hoursBar(run), face: maomaoFace(["think"]), over: h + "</div>", side: smallBtn("ys-notes-close", "ys_close") });
   }
   function notesClick(d, run, def) {
     if (!run || !def) return false;
-    if (d.ysQ) { if (ui.q !== d.ysQ) { ui.qPick = []; ui.qFeedback = null; } ui.q = d.ysQ; render(); return true; }
+    if (d.ysQ) { if (ui.q !== d.ysQ) { ui.qPick = []; ui.qFeedback = null; } ui.q = d.ysQ; render();
+      var qd = document.getElementById("ys-q-detail");   // 疑點多的時候，選了之後把內容捲進畫面
+      if (qd && qd.scrollIntoView) qd.scrollIntoView({ block: "nearest" });
+      return true;
+    }
     if (d.ysQCard) {
       var cur = Core.puzzleList(run).filter(function (q) { return q.id === ui.q; })[0];
       if (!cur || cur.solved) return true;
@@ -917,8 +1039,7 @@
     var run = curRun(), def = curDef();
     if (!run || !def || run.phase === "done") { ui.screen = "title"; return screenTitle(); }
     if (run.phase === "accuse") return screenAccuse(run, def);
-    var h = '<div id="ys-board">' + thinkHtml('<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + "</span></div>") +
-      '<div class="ys-slots">';
+    var h = '<div id="ys-board" class="ys-panel">' + (ui.boardFeedback ? '<p id="ys-board-feedback" class="ys-spot-text">' + esc(ui.boardFeedback) + "</p>" : "") + '<div class="ys-slots">';
     SLOT_KEYS.forEach(function (k) { h += slotHtml(def, run, k, t("ys_slot_" + k)); });
     if (def.deep) h += slotHtml(def, run, "deep", def.deep.label + " " + t("ys_deep_hint"));
     h += '</div><h3 class="ys-sub">' + esc(t("ys_cards")) + '</h3><div class="ys-tabs">';
@@ -926,17 +1047,14 @@
       var used = SLOT_KEYS.concat(["deep"]).some(function (k) { return run.board[k] === c; });
       h += '<button type="button" class="ys-btn ys-board-card' + (ui.selCard === c ? " ys-selected" : "") + (used ? " ys-used" : "") + '" data-ys-board-card="' + esc(c) + '">' + esc(cardName(def, c)) + "</button>";
     });
-    h += '</div><p id="ys-board-feedback" class="ys-spot-text">' + esc(ui.boardFeedback) + "</p>" +
-      '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-submit">' + esc(t("ys_submit")) + "</button>" +
-      (run.phase === "board" && run.hours > 0 ? '<button type="button" class="ys-btn" id="ys-board-back">' + esc(t("ys_board_back")) + "</button>" : "") +
-      notesBtn(run, def) +
-      '<button type="button" class="ys-btn ys-btn-quiet" id="ys-restart">' + esc(t("ys_restart")) + "</button>" +
-      '<button type="button" class="ys-btn ys-btn-quiet" id="ys-back-title">' + esc(t("ys_back_title")) + "</button></div></div>";
-    return h;
+    var side = '<button type="button" class="ys-btn ys-btn-main" id="ys-submit">' + esc(t("ys_submit")) + "</button>" +
+      (run.phase === "board" && run.hours > 0 ? smallBtn("ys-board-back", "ys_board_back") : "") +
+      notesBtn(run, def) + smallBtn("ys-restart", "ys_restart", false, true) + smallBtn("ys-back-title", "ys_back_title", false, true);
+    return workHtml({ kind: "board", run: run, hud: hoursBar(run), face: maomaoFace(["think"]), over: h + "</div></div>", side: side });
   }
   function screenAccuse(run, def) {
     var r = Core.currentRebuttal(run), who = r ? whoName(def, r.who) : "";
-    var h = '<div id="ys-accuse"><h2 class="ys-sub">' + esc(t("ys_accuse")) + '</h2><p id="ys-accuse-claim" class="ys-spot-text">' +
+    var h = '<div id="ys-accuse" class="ys-panel"><h2 class="ys-sub">' + esc(t("ys_accuse")) + '</h2><p id="ys-accuse-claim" class="ys-spot-text">' +
       (who ? "<b>" + esc(who) + "</b>　" : "") + esc(r ? r.claim : "") + '</p><p id="ys-trust" class="ys-note">' + esc(t("ys_trust", { n: run.trust })) +
       '</p><p id="ys-accuse-reply" class="ys-note">' + esc(ui.accuseReply) + '</p><h3 class="ys-sub">' + esc(t("ys_present")) + '</h3><div class="ys-tabs">';
     run.cards.forEach(function (c) {
@@ -951,9 +1069,10 @@
       });
       h += '<button type="button" class="ys-btn ys-btn-quiet' + (run.board.deep ? "" : " ys-selected") + '" data-ys-deep-pick="">' + esc(t("ys_deep_none")) + "</button></div>";
     }
-    h += '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-restart">' + esc(t("ys_restart")) + "</button>" +
-      '<button type="button" class="ys-btn ys-btn-quiet" id="ys-back-title">' + esc(t("ys_back_title")) + "</button></div>";
-    return h + "</div>";
+    // 正在反駁的人站在台上（who 可能是人物卡，就從卡名認人）
+    var face = r ? portraitOf(personName(r.who, def) ? r.who : personIn(who, def), def) : "";
+    return workHtml({ kind: "accuse", run: run, hud: hoursBar(run), face: face || maomaoFace(["sharp"]), over: h + "</div>",
+      side: smallBtn("ys-restart", "ys_restart", false, true) + smallBtn("ys-back-title", "ys_back_title", false, true) });
   }
   function boardClick(d, run, def) {
     if (!run || !def) return false;
@@ -977,7 +1096,7 @@
           return true;
         }
       } else ui.accuseReply = t(res.reset ? "ys_accuse_reset" : "ys_present_miss");
-      done(); return true;
+      done(); showResult("ys-accuse-claim"); return true;
     }
     return false;
   }
@@ -1143,15 +1262,19 @@
   function screenLab() {
     var run = curRun();
     if (!run) { ui.screen = "title"; return screenTitle(); }
-    var h = (run.world ? clockBar() : "") + '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
-    h += '<div class="ys-tabs">';
+    var h = '<div class="ys-panel"><div class="ys-tabs">', face = "";
     ["identify", "test", "remedy"].forEach(function (k) {
       h += '<button type="button" class="ys-tab' + (ui.lab === k ? " ys-on" : "") + '" data-ys-lab="' + k + '">' + esc(t("ys_lab_" + k)) + "</button>";
     });
     h += '</div><div id="ys-lab">' + (ui.lab === "test" ? labTest() : ui.lab === "remedy" ? labRemedy() : labIdentify()) +
-      '</div><div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-open-book-lab">' + esc(t("ys_book")) + "</button>" +
-      '<button type="button" class="ys-btn" id="ys-lab-close">' + esc(t("ys_close")) + "</button></div>";
-    return h;
+      "</div></div>";
+    // 調藥時選了病人：病人的立繪站在台上（認不出是誰就是卯卯）
+    if (ui.lab === "remedy" && ui.patient) (curDef().patients || []).forEach(function (p) {
+      var id = p.id === ui.patient ? personIn(p.name, curDef()) : "", ps = run.patients[p.id] || {};
+      if (id) face = portraitOf(id, curDef(), ps.cured ? [] : ["sick"]);
+    });
+    return workHtml({ kind: "lab", run: run, hud: hoursBar(run), face: face || maomaoFace(["think"]), over: h,
+      side: smallBtn("ys-open-book-lab", "ys_book") + smallBtn("ys-lab-close", "ys_close"), keep: "lab:" + ui.lab });
   }
 
   // ===== 藥材圖鑑 =====
@@ -1198,8 +1321,12 @@
     ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay, chore: screenChore,
     satchel: screenSatchel, brew: screenBrew, codex: screenCodex };
 
+  // 閱讀類畫面整頁包成一張紙（readHtml）；其他畫面自己用 playHtml／workHtml／ys-stage。
+  // 畫面函式可能中途改回標題（例：沒有進行中的案件），所以看產生出來的 HTML 而不是 ui.screen
+  function framed(html) { return /^<div[^>]* class="(ys-play|ys-scene ys-stage)/.test(html) ? html : readHtml(html); }
   function render() {
     if (!appEl) return;
+    closeAsk();
     Core.syncTime(state);   // 日期顯示不落後（M3a）
     var run = curRun();
     // 調查中時辰用完 → 先顯示一句再切推理板
@@ -1238,15 +1365,21 @@
       }
     }
     var html;
-    try { html = (SCREENS[ui.screen] || screenTitle)(); } catch (e) {
+    try { html = framed((SCREENS[ui.screen] || screenTitle)()); } catch (e) {
       if (window.console && console.warn) console.warn("yakushi render failed", e);
-      ui.screen = "title"; ui.story = null; html = screenTitle();
+      ui.screen = "title"; ui.story = null; html = framed(screenTitle());
     }
+    // 重繪會換掉面板：同一個面板（data-ys-keep 相同）重繪後捲回原來的位置
+    var over = appEl.querySelector(".ys-over"), keep = over && over.getAttribute("data-ys-keep"), top = over ? over.scrollTop : 0;
     appEl.innerHTML = html;
-    // 全畫面只給有插圖的畫面：換到沒有插圖（也就沒有退出鈕）的畫面就自動退出（qa 2026-12-21）
-    if (fullOn() && !appEl.querySelector("[data-ys-full]")) setFull(false);
+    over = appEl.querySelector(".ys-over");
+    if (over && keep !== null && over.getAttribute("data-ys-keep") === keep) over.scrollTop = top;
+    else {   // 換了面板：直向時面板接在場景下面，捲過頭就回到場景，才看得到新內容
+      var area = appEl.querySelector(".ys-area, .ys-stage, .ys-play");
+      if (area && area.scrollIntoView && area.getBoundingClientRect().top < 0) area.scrollIntoView({ block: "start" });
+    }
     if (ui.screen === "day") animateTokens();
-    if (ui.screen === "story") Cutout.apply(appEl);
+    Cutout.apply(appEl);
   }
 
   // ===== 操作 =====
@@ -1260,8 +1393,14 @@
     ui.patient = null; ui.meds = []; ui.remedyResult = "";
   }
   function resetNotesUi() { ui.q = null; ui.qPick = []; ui.qFeedback = null; ui.pressSpot = null; }
+  // 捲動位置會保留（render），結果文字在卡片上方時要捲回來，否則按了像沒反應（qa 2026-12-22）
+  function showResult(id) {
+    var e = document.getElementById(id);
+    if (e && e.textContent && e.scrollIntoView) e.scrollIntoView({ block: "nearest" });
+  }
+  function clearSpot() { ui.spotText = ""; ui.spotId = null; ui.spotGain = ""; ui.pressSpot = null; ui.placesOpen = false; }
   function openCase(id) {
-    ui.caseId = id; ui.spotText = ""; ui.hoursOutShown = false;
+    ui.caseId = id; clearSpot(); ui.cardsOpen = false; ui.hoursOutShown = false;
     resetNotesUi();
     resetLabUi();
     var c = state.cases[id], run = c && c.run;
@@ -1285,8 +1424,11 @@
   }
   // 重新調查此案：清掉這一案的 run，從頭開始（推理板／指認卡住時的出口）
   function restartCase(id) {
-    if (!id || !Core.getCase(id) || !window.confirm(t("ys_restart_confirm"))) return;
-    ui.caseId = id; ui.spotText = ""; ui.hoursOutShown = false;
+    if (!id || !Core.getCase(id)) return;
+    showAsk(t("ys_restart_confirm"), function () { restartNow(id); });
+  }
+  function restartNow(id) {
+    ui.caseId = id; clearSpot(); ui.cardsOpen = false; ui.hoursOutShown = false;
     resetNotesUi();
     resetLabUi();
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
@@ -1339,9 +1481,23 @@
     return false;
   }
 
+  function closePanels() {
+    if (ui.screen === "day" && (ui.mplace || ui.npc)) { ui.mplace = null; ui.npc = null; ui.npcNote = ""; }
+    else if (ui.screen === "investigate" && (ui.cardsOpen || ui.placesOpen || ui.spotText || ui.pressSpot)) { ui.cardsOpen = false; clearSpot(); }
+    else return false;
+    render(); return true;
+  }
   function onClick(e) {
     var el = e.target && e.target.closest ? e.target.closest("button, [data-ys-act], [data-ys-card]") : null;
-    if (el && el.hasAttribute("data-ys-full")) { setFull(!fullOn()); return; }
+    if (el && el.hasAttribute("data-ys-full")) { autoFull = false; setFull(!fullOn()); return; }
+    if (autoFull && fullOn() && !fsElement()) autoFsTry();   // 瀏覽器只准在使用者操作中進全畫面
+    if (ask) {
+      if (el && el.id === "ys-ask-yes") { var yes = ask.yes; closeAsk(); yes(); }
+      else if ((el && el.id === "ys-ask-no") || (e.target && e.target.id === "ys-ask")) closeAsk();
+      return;
+    }
+    // 點場景的空白處：收起疊在圖上的面板
+    if (!el && !EDIT && e.target.closest && e.target.closest(".ys-area") && closePanels()) return;
     // 劇情演出：點畫面（台詞框以外）＝下一句；台詞框裡的字可以選取，不會誤觸
     if (!el && ui.screen === "story" && e.target.closest && e.target.closest("[data-ys-stage]") && !e.target.closest(".ys-stage-box")) { storyAdvance(); return; }
     if (!el || !appEl.contains(el) || el.disabled) return;
@@ -1387,9 +1543,11 @@
     if (d.ysNpc) { ui.npc = d.ysNpc; ui.npcNote = ""; ui.mplace = null; render(); return; }
     if (d.ysCase) { openCase(d.ysCase); return; }
     if (d.ysRestart) { restartCase(d.ysRestart); return; }
-    if (d.ysPlace && run) { Core.move(run, d.ysPlace); ui.spotText = ""; ui.pressSpot = null; done(); return; }
+    if (d.ysPlace && run) { Core.move(run, d.ysPlace); clearSpot(); ui.cardsOpen = false; done(); return; }
     if (d.ysSpot && run) {
       var r = Core.visit(run, d.ysSpot, state);
+      ui.cardsOpen = false; ui.placesOpen = false; ui.spotId = d.ysSpot;
+      ui.spotGain = r.ok && r.gives.length ? t("ys_q_gain_card", { name: r.gives.map(function (c) { return cardName(curDef(), c); }).join("、") }) : "";
       if (r.ok) ui.spotText = r.text;
       else if (r.error === "done") ui.spotText = spotTextOf(d.ysSpot);
       ui.pressSpot = (r.ok || r.error === "done") && Core.canPress(run, d.ysSpot) ? d.ysSpot : null;
@@ -1445,14 +1603,17 @@
         }
         done(); break;
       case "ys-to-board":
-        if (run && Core.requiredLeft(run).length) { ui.spotText = t("ys_need_puzzles", { n: Core.requiredLeft(run).length }); render(); break; }
-        if (run && window.confirm(t("ys_to_board_confirm")) && Core.toBoard(run).ok) { ui.hoursOutShown = true; ui.screen = "board"; done(); }
+        if (run && Core.requiredLeft(run).length) { clearSpot(); ui.cardsOpen = false; ui.spotText = t("ys_need_puzzles", { n: Core.requiredLeft(run).length }); render(); break; }
+        if (run) showAsk(t("ys_to_board_confirm"), function () { if (Core.toBoard(run).ok) { ui.hoursOutShown = true; ui.screen = "board"; done(); } });
         break;
       case "ys-open-notes": ui.notesFrom = ui.screen === "board" ? "board" : "investigate"; ui.screen = "notes"; render(); break;
       case "ys-notes-close": ui.screen = ui.notesFrom; render(); break;
       case "ys-q-clear": ui.qPick = []; ui.qFeedback = null; render(); break;
       case "ys-q-submit": if (run && ui.q) submitPuzzle(run, curDef()); break;
-      case "ys-press-close": ui.pressSpot = null; render(); break;
+      case "ys-spot-close": clearSpot(); render(); break;
+      case "ys-cards-btn": ui.cardsOpen = !ui.cardsOpen; ui.placesOpen = false; render(); break;
+      case "ys-cards-close": ui.cardsOpen = false; render(); break;
+      case "ys-places-btn": ui.placesOpen = !ui.placesOpen; render(); break;
       case "ys-board-back":
         if (run && Core.backToInvestigate(run).ok) {
           ui.screen = "investigate"; ui.selCard = null; ui.boardFeedback = ""; ui.hoursOutShown = false; done();
@@ -1465,7 +1626,7 @@
           ui.boardFeedback = sr.error ? t("ys_board_empty") : t("ys_board_result", { n: sr.correct });
           if (!sr.error && sr.correct === 4) ui.accuseReply = "";
         }
-        done(); break;
+        done(); showResult("ys-board-feedback"); break;
       case "ys-ending-back": ui.ending = null; ui.screen = "title"; render(); break;
       case "ys-open-journal": ui.screen = "journal"; render(); break;
       case "ys-open-cast": ui.screen = "cast"; render(); break;
@@ -1567,7 +1728,7 @@
       case "ys-sleep": if (Core.sleep(state).ok) { ui.npc = null; ui.npcNote = ""; ui.dayNote = dayNoteAfter("ys_slept"); done(); } break;
       case "ys-day-case": { var ar = Core.activeRun(state); if (ar) openCase(ar.caseId); } break;
       case "ys-reset":
-        if (window.confirm(t("ys_reset_confirm"))) { state = Core.newSave(); ui.caseId = null; ui.ending = null; resetLabUi(); ui.bookHerb = null; ui.bookQ = ""; save(); render(); }
+        showAsk(t("ys_reset_confirm"), function () { state = Core.newSave(); lastSlot = null; ui.caseId = null; ui.ending = null; resetLabUi(); ui.bookHerb = null; ui.bookQ = ""; save(); render(); });
         break;
       default: break;
     }
@@ -1579,8 +1740,7 @@
     appEl.addEventListener("click", onClick);
     document.addEventListener("fullscreenchange", onFsChange);
     document.addEventListener("webkitfullscreenchange", onFsChange);
-    // 只靠 CSS 鋪滿（iPhone 等沒有 Fullscreen API）時，Esc 也能退出
-    document.addEventListener("keydown", function (e) { if ((e.key === "Escape" || e.keyCode === 27) && fullOn()) setFull(false); });
+    document.addEventListener("keydown", onKey);
     if (IDLE_ATTR) setInterval(idleTick, 500);
     bindSceneEdit();
     appEl.addEventListener("input", function (e) {
@@ -1591,6 +1751,10 @@
       if (dt) dt.innerHTML = "";
     });
     render();
+    if (LAND) {
+      if (LAND.addEventListener) LAND.addEventListener("change", syncLand); else if (LAND.addListener) LAND.addListener(syncLand);
+      syncLand();
+    }
   }
   window.PriTestYakushi = {
     _debugState: function () { return state; },
