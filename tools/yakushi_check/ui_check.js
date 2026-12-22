@@ -238,6 +238,10 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.ok(s.unlocked.indexOf("case1") >= 0);
   assert.ok(s.monologues["case0:main"]);
   assert.ok((await page.textContent("#ys-rating")).length > 0);
+  // 2026-12-22：劇情說的賞錢要進錢袋，結案畫面說一聲
+  var pay0 = await page.evaluate(function () { return window.PriTestYakushiCore.getCase("case0").bounty; });
+  assert.ok(pay0 > 0); assert.strictEqual(s.money, pay0, "賞錢進錢袋");
+  assert.ok((await page.textContent("#ys-bounty")).indexOf(String(pay0)) >= 0);
   await tap("#ys-ending-back");
   assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), true, "已解鎖但沒通關的案件要從地圖開始");
   assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("第 3 日") >= 0);
@@ -274,7 +278,12 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   // M3c：第 2 日早上，到浣衣局做日課
   while ((await st()).time < 12) await tap("#ys-sleep");
   assert.strictEqual((await st()).time % 12, 0, "停在早上");
-  assert.ok((await page.textContent("#ys-wallet")).indexOf("錢 0 文") >= 0);
+  // 序章的餘韻：結案隔天早上在今日畫面播，獎勵這時候給
+  assert.strictEqual(await page.locator("#ys-story").count(), 1, "隔天早上先播餘韻");
+  await tap("#ys-story-skip");
+  var sa = await st();
+  assert.deepStrictEqual(sa.aftermath, []); assert.ok(sa.trust.xiaoman >= 1, "餘韻的信賴");
+  assert.ok((await page.textContent("#ys-wallet")).indexOf("錢 " + sa.money + " 文") >= 0);
   await tap('[data-ys-mplace="laundry"]');
   var cq = await page.evaluate(function () {
     var s = window.PriTestYakushi._debugState(), q = window.PriTestYakushiChores.questionFor(s, "laundry");
@@ -291,8 +300,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   var sc = await st();
   assert.strictEqual(sc.time, tChore + 3, "日課耗 1 時段");
   assert.strictEqual(sc.chores.done[cq.id], 0, "答錯記 0");
-  assert.strictEqual(sc.money, 1, "答錯只有工錢 1 文");
-  assert.strictEqual(sc.passes, 0);
+  assert.strictEqual(sc.money, sa.money + 1, "答錯只有工錢 1 文");
+  assert.strictEqual(sc.passes, sa.passes);
   assert.ok((await page.textContent("#ys-day")).indexOf("日課做完了") >= 0);
   assert.ok((await page.textContent("#ys-wallet")).indexOf("錢 " + sc.money + " 文") >= 0);
   await tap('[data-ys-mplace="laundry"]');
@@ -433,7 +442,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await page.locator('[data-ys-case="case4"]').isDisabled(), true, "案 4 一開始要鎖住");
   await page.evaluate(function () {
     var s = JSON.parse(localStorage.getItem("pritest-yakushi-save"));
-    ["case1", "case2", "case3"].forEach(function (id) { s.cases[id] = { cleared: true }; });
+    ["case1", "case2", "case3"].forEach(function (id) { s.cases[id] = { cleared: true, paid: true, after: true }; });   // paid／after：餘韻、賞錢給過了（不會先播補發的餘韻）
     ["case2", "case3", "case4"].forEach(function (id) { if (s.unlocked.indexOf(id) < 0) s.unlocked.push(id); });
     s.time = 20 * 12; s.active = null;
     localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
@@ -587,6 +596,17 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await page.dispatchEvent('[data-ys-buy="gancao"]', "click");
   s6 = await st();
   assert.strictEqual(s6.money, 8); assert.strictEqual(s6.satchel.gancao, 1, "市集買到甘草");
+  // 2026-12-22：標本——付錢看，記進藥材冊、不進藥箱；看完攤開說明。渡口、南市都找得到人
+  await tap('[data-ys-mplace="ferry"]');
+  var look = await page.evaluate(function () {
+    return window.PriTestYakushiItems.specimen(window.PriTestYakushi._debugState(), "ferry").list.filter(function (x) { return x.price <= 8; })[0];
+  });
+  await tap('[data-ys-look="' + look.id + '"]');
+  s6 = await st();
+  assert.strictEqual(s6.money, 8 - look.price); assert.strictEqual(s6.herbsSeen[look.id], true); assert.ok(!s6.satchel[look.id], "標本不進藥箱");
+  assert.ok((await page.textContent("#ys-specimen-card")).length > 10, "看完要有說明");
+  assert.strictEqual(await page.locator('[data-ys-look="' + look.id + '"]').count(), 0, "看過的不再列成按鈕");
+  assert.strictEqual(await page.locator("[data-ys-look]:not([disabled])").count(), 0, "錢不夠的不能按");
   await tap("#ys-go-home");
   s6 = await st();
   assert.strictEqual(s6.outing, 0); assert.strictEqual(s6.outArea, ""); assert.strictEqual(s6.time, 8 * 12 + 9, "回宮也耗 1 時段");
@@ -636,10 +656,82 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await page.locator('[data-ys-mplace="gate"]').count(), 1);
   await tap("#ys-day-close");
 
+  // 2026-12-22：深夜的案件（日曆「場景：夜」）早上開始也用夜景；開場、結尾寫了「場景：早」的段落用白天的圖
+  await page.evaluate(function () {
+    var C = window.PriTestYakushiCore, s = C.newSave();
+    s.time = 0;
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  async function artNow(sel) { return page.evaluate(function (q) { return document.querySelector(q).style.backgroundImage; }, sel); }
+  await tap("#ys-open-day");
+  await tap('[data-ys-mplace="dorm"]'); await tap("#ys-place-case");
+  assert.ok((await artNow(".ys-stage, .ys-play-bg")).indexOf("_night") < 0, "開場從清晨開始，不是夜景");
+  await tap("#ys-story-skip");
+  while (await page.locator("#ys-story-skip").count()) await tap("#ys-story-skip");
+  assert.ok((await st()).time < 3, "還在早上");
+  assert.ok((await artNow("#ys-scene")).indexOf("_night") >= 0, "調查場景固定夜景");
+  // 舊存檔：賞錢、餘韻寫好之前就通關的案件，開遊戲時補發一次
+  await page.evaluate(function () {
+    var C = window.PriTestYakushiCore, s = C.newSave();
+    s.time = 30; s.unlocked = ["case0", "case1"]; s.cases = { case0: { cleared: true, best: "S" } };
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  assert.strictEqual((await st()).money, pay0, "補發賞錢");
+  await page.reload();
+  assert.strictEqual((await st()).money, pay0, "重新整理不會再補一次");
+  // 補發的提示還沒看就重新開始：新遊戲不能再說補發了錢（qa 2026-12-22）
+  await page.evaluate(function () {
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 30; s.unlocked = ["case0", "case1"]; s.cases = { case0: { cleared: true, best: "S" } };
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-reset"); await tap("#ys-ask-yes"); await tap("#ys-open-day");
+  assert.strictEqual((await st()).money, 0); assert.ok((await page.textContent("#ys-day")).indexOf("補發") < 0, "重新開始後不提補發");
+  await page.evaluate(function () {   // 提示要看得到：再放一次沒補過的存檔
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 30; s.unlocked = ["case0", "case1"]; s.cases = { case0: { cleared: true, best: "S" } };
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-open-day");
+  assert.strictEqual(await page.locator("#ys-story").count(), 1, "補播餘韻");
+  await tap("#ys-story-skip");
+  assert.ok((await page.textContent("#ys-day")).indexOf("補發了先前案件的賞錢 " + pay0) >= 0, "補發的提示看得到");
+  await tap("#ys-day-close");
+  // 結尾播到一半重新整理再接著播：插圖仍是案件場景，並照「場景：」換（qa 2026-12-22）
+  await page.evaluate(function () {
+    var C = window.PriTestYakushiCore, s = C.newSave(), r = C.startCase(s, "case0", { world: true });
+    r.phase = "done"; localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap('[data-ys-case="case0"]');
+  assert.ok((await artNow(".ys-stage")).indexOf("_night") >= 0, "真相是夜景");
+  var end0 = await page.evaluate(function () { var st = window.PriTestYakushiCore.getCase("case0").story; return { n: st.truth.length, first: st.outro[0].text }; });
+  while ((await page.textContent("#ys-story")).indexOf(end0.first) < 0) await tap("#ys-story-next");
+  assert.ok((await artNow(".ys-stage")).indexOf("_night") < 0 && (await artNow(".ys-stage")).indexOf("map_") < 0, "結尾換成白天的案件場景");
+  // 橫向：在長清單底部買東西，面板不能跳回最上面（qa 2026-12-22）
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(function () {
+    var s = window.PriTestYakushiCore.newSave();
+    s.time = 28 * 12 + 3; s.money = 50; s.outing = 29; s.outArea = "city"; s.unlocked = ["case0"];
+    localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+  });
+  await page.reload();
+  await tap("#ys-open-day"); await tap('[data-ys-mplace="nanshi"]');
+  var sc0 = await page.evaluate(function () { var p = document.querySelector("#ys-place-panel"); p.scrollTop = p.scrollHeight; return p.scrollTop; });
+  assert.ok(sc0 > 100, "清單要長到需要捲");
+  await tap('[data-ys-buy="lvdou"]');
+  var sc1 = await page.evaluate(function () { return document.querySelector("#ys-place-panel").scrollTop; });
+  assert.ok(Math.abs(sc1 - sc0) < 60, "買完停在原來的位置：" + sc0 + " → " + sc1);
+  await page.setViewportSize({ width: 375, height: 800 });
+
   // 2026-12-22：橫拿手機自動鋪滿；推理板捲到底提交，結果要看得到；按 ✕ 後重繪不再自動鋪滿
   var save1 = await page.evaluate(function () {
     var C = window.PriTestYakushiCore, s = C.newSave();
-    s.unlocked = C.CASE_ORDER.slice(); s.cases.case1 = { cleared: true };
+    s.unlocked = C.CASE_ORDER.slice(); s.cases.case1 = { cleared: true, paid: true, after: true };
     return JSON.stringify(s);
   });
   var ctx2 = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }), p2 = await ctx2.newPage();

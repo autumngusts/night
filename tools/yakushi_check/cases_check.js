@@ -107,6 +107,47 @@ test("日課：每種都答對一次（每天早上做一種），錢、許可�
   assert.ok(s.money >= 5); assert.ok(s.passes >= 1); assert.ok(Object.keys(s.herbsSeen).length >= 1);
 });
 
+// 2026-12-22：圖鑑的 100 味都要有「不會錯過」的取得管道：最後一卷（之後的日子都是最後一卷）的市集、採藥、標本，或可以一直重做的日課
+test("藥材圖鑑：100 味在最後一卷都還拿得到或看得到", function () {
+  var W = MapRules.getWorld(), last = String(Core.volumeAt(9999).id), src = {};
+  Object.keys(W.gather).forEach(function (p) { (W.gather[p][last] || []).forEach(function (h) { src[h] = true; }); });
+  Object.keys(W.market).forEach(function (p) { (W.market[p][last] || []).forEach(function (x) { src[x.id] = true; }); });
+  Object.keys(W.specimen).forEach(function (p) { Object.keys(W.specimen[p].vols).forEach(function (v) { W.specimen[p].vols[v].forEach(function (x) { src[x.id] = true; }); }); });
+  Chores.getChores().types.forEach(function (ty) { ty.questions.forEach(function (q) { q.gives.forEach(function (g) { if (g.id) src[g.id] = true; }); }); });
+  var miss = Herbs.list().filter(function (h) { return !src[h.id]; }).map(function (h) { return h.name; });
+  assert.deepStrictEqual(miss, []);
+});
+// 指示書 §4：毒物不能拿到手，只能看（見識、標本）。危險度 2 以上（含苦杏仁這類不在毒草分類的）都算
+test("毒草、礦石不賣、不能採，日課和獎勵也只給「見識」", function () {
+  var W = MapRules.getWorld(), bad = [];
+  function chk(id, where) { var h = Herbs.get(id); if (h && (h.cat === "poison" || h.cat === "mineral" || h.danger >= 2)) bad.push(where + " " + h.name); }
+  Object.keys(W.gather).forEach(function (p) { Object.keys(W.gather[p]).forEach(function (v) { W.gather[p][v].forEach(function (h) { chk(h, "採藥 " + p); }); }); });
+  Object.keys(W.market).forEach(function (p) { Object.keys(W.market[p]).forEach(function (v) { W.market[p][v].forEach(function (x) { chk(x.id, "市集 " + p); }); }); });
+  function gives(list, where) { (list || []).forEach(function (g) { if (g.kind === "herb") chk(g.id, where); }); }
+  Chores.getChores().types.forEach(function (ty) { ty.questions.forEach(function (q) { gives(q.gives, q.id); }); });
+  Object.keys(W.people).forEach(function (p) { (W.people[p].quests || []).forEach(function (q) { gives(q.gives, q.id); }); });
+  W.requests.forEach(function (r) { gives(r.gives, r.id); });
+  defs.forEach(function (d) { gives(d.aftermath && d.aftermath.gives, d.id); });
+  assert.deepStrictEqual(bad, []);
+});
+
+// 每段「信賴 N」的對白、人物頁、支線條件都要到得了：把全作給這個人的信賴加總（qa 2026-12-22）
+test("信賴：每個人物的「信賴 N」都達得到", function () {
+  var W = MapRules.getWorld(), sum = {}, bad = [];
+  function add(list, who) { (list || []).forEach(function (g) { if (g.kind === undefined || g.kind === "trust") { var k = g.who || who; sum[k] = (sum[k] || 0) + g.n; } }); }
+  defs.forEach(function (d) { add(d.aftermath && d.aftermath.trust); });
+  W.requests.forEach(function (r) { add(r.gives); });
+  Chores.getChores().types.forEach(function (ty) { ty.questions.forEach(function (q) { add(q.gives); }); });
+  var other = JSON.parse(JSON.stringify(sum));   // 支線以外的來源
+  Object.keys(W.people).forEach(function (id) {
+    var p = W.people[id], n = other[id] || 0;
+    (p.quests || []).forEach(function (q) { if (q.needs.trust > n) bad.push(q.id + " 要 " + q.needs.trust + "，最多 " + n); q.gives.forEach(function (g) { if (g.kind === "trust") n += g.n; }); });
+    Object.keys(p.contact).forEach(function (k) { var m = /^trust(\d)$/.exec(k); if (m && Number(m[1]) > n) bad.push(id + " 接觸 信賴" + m[1] + "，最多 " + n); });
+    (p.pages || []).forEach(function (pg) { if (pg.unlock.kind === "trust" && pg.unlock.n > n) bad.push(pg.id); });
+  });
+  assert.deepStrictEqual(bad, []);
+});
+
 test("已登記案件數 ≥ " + REQUIRED, function () { assert.ok(defs.length >= REQUIRED, "只有 " + defs.length + " 案"); });
 
 test("人物：12 人，案件 cast 都存在", function () {

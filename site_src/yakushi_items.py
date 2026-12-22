@@ -1,10 +1,10 @@
 """少女藥師的獨語：藥箱相關資料的轉換器（M5～M6）。
 
-- world/map.txt 的【採藥 地點id】【市集 地點id】（依卷＝季節列出藥材）
+- world/map.txt 的【採藥 地點id】【市集 地點id】【標本 地點id】（依卷＝季節列出藥材）
 - formula/*.txt 的【方劑 fm_id】
 - request/*.txt 的【委託 rq_id】【委託完成 rq_id】
 - codex/*.txt 的【風物 cu_id】
-→ 併進 yakushi_world.js 的 gather／market／formulas／requests／codex。
+→ 併進 yakushi_world.js 的 gather／market／specimen／shopNames／formulas／requests／codex。
 寫法見 docs/yakushi_script_guide.md §14；設計見 docs/yakushi_expansion_plan.md §4.4～§4.6。
 """
 
@@ -100,7 +100,7 @@ def _by_volume(b: dict, herbs: dict[str, str], priced: bool) -> dict[str, list]:
             if priced:
                 m = re.fullmatch(r"(\S+?)\s*(\d+)", part)
                 if not m or int(m.group(2)) < 1:
-                    raise _err(b, f"【市集】每一項要寫「藥材 價錢」，例如 甘草 2：{part}", ln)
+                    raise _err(b, f"【{b['kind']}】每一項要寫「藥材 價錢」，例如 甘草 2：{part}", ln)
                 items.append({"id": herb_id(b, m.group(1), ln, herbs), "price": int(m.group(2))})
             else:
                 items.append(herb_id(b, part, ln, herbs))
@@ -116,10 +116,12 @@ def parse_map_items(world: dict, text: str, name: str, herbs: dict[str, str]) ->
     places = {p["id"]: p for p in world["places"]}
     gather: dict[str, dict] = {}
     market: dict[str, dict] = {}
+    specimen: dict[str, dict] = {}
+    names: dict[str, str] = {}   # 【市集 id】後面寫的名稱（香料庫不叫「市集」）
     for b in _blocks(text, name, {**{k: set() for k in MAP_KINDS}, **ITEM_MAP_KINDS}):
         if b["kind"] not in ITEM_MAP_KINDS:
             continue
-        if b["args"] or b["body"]:
+        if b["args"] or (b["body"] and b["kind"] != "標本"):
             raise _err(b, f"【{b['kind']}】只寫一個地點 id 與「卷N：」欄位")
         if b["id"] not in places:
             raise _err(b, f"【{b['kind']} {b['id']}】的地點不存在")
@@ -127,17 +129,36 @@ def parse_map_items(world: dict, text: str, name: str, herbs: dict[str, str]) ->
             if b["id"] in gather:
                 raise _err(b, f"【採藥 {b['id']}】重複")
             gather[b["id"]] = _by_volume(b, herbs, False)
+        elif b["kind"] == "標本":
+            if b["id"] in specimen:
+                raise _err(b, f"【標本 {b['id']}】重複")
+            if "specimen" not in places[b["id"]]["facilities"]:
+                raise _err(b, f"地點 {b['id']} 要寫「設施：標本」才能開【標本】")
+            if not b["title"] or not b["body"]:
+                raise _err(b, "【標本】要寫名稱與一句說明，例如【標本 clinic】太醫署的藥櫃")
+            vols = _by_volume(b, herbs, True)
+            ids = [x["id"] for lst in vols.values() for x in lst]
+            dup = sorted({herbs.get(x, x) for x in ids if ids.count(x) > 1})
+            if dup:   # 標本跨卷累加，同一味寫兩次會出現兩顆鈕
+                raise _err(b, "【標本】的藥材重複（前面的卷寫過，之後的卷會一直留著）：" + "、".join(dup))
+            specimen[b["id"]] = {"title": b["title"], "text": "\n".join(s for s, _ in b["body"]), "vols": vols}
         else:
             if b["id"] in market:
                 raise _err(b, f"【市集 {b['id']}】重複")
             if "market" not in places[b["id"]]["facilities"]:
                 raise _err(b, f"地點 {b['id']} 要寫「設施：市集」才能開【市集】")
             market[b["id"]] = _by_volume(b, herbs, True)
+            if b["title"]:
+                names[b["id"]] = b["title"]
     for pid, p in places.items():
         if "market" in p["facilities"] and pid not in market:
             raise ScriptError(f"{name}: 地點 {pid} 有「設施：市集」，但沒有【市集 {pid}】")
+        if "specimen" in p["facilities"] and pid not in specimen:
+            raise ScriptError(f"{name}: 地點 {pid} 有「設施：標本」，但沒有【標本 {pid}】")
     world["gather"] = gather
     world["market"] = market
+    world["specimen"] = specimen
+    world["shopNames"] = names
 
 
 # ---- 委託 ----
@@ -173,16 +194,16 @@ def _req_item(b: dict, value: str, line: int, herbs: dict[str, str], formulas: l
 
 
 def rewards(b: dict, value: str, line: int, herbs: dict[str, str], people: set[str], field: str = "獎勵") -> list[dict]:
-    """錢 N、許可 N、藥材 名字、信賴 人物id N。"""
+    """錢 N、許可 N、藥材 名字、見識 名字、信賴 人物id N。"""
     out = []
     for part in _parts(value):
         m = re.fullmatch(r"(錢|許可)\s*(\d+)", part)
         if m and int(m.group(2)) > 0:
             out.append({"kind": "money" if m.group(1) == "錢" else "pass", "n": int(m.group(2))})
             continue
-        m = re.fullmatch(r"藥材\s*(\S+)", part)
+        m = re.fullmatch(r"(藥材|見識)\s*(\S+)", part)
         if m:
-            out.append({"kind": "herb", "id": herb_id(b, m.group(1), line, herbs)})
+            out.append({"kind": "herb" if m.group(1) == "藥材" else "learn", "id": herb_id(b, m.group(2), line, herbs)})
             continue
         m = re.fullmatch(r"信賴\s*([a-z0-9_]+)\s+(\d+)", part)
         if m:
@@ -192,7 +213,7 @@ def rewards(b: dict, value: str, line: int, herbs: dict[str, str], people: set[s
                 raise _err(b, f"「信賴」要寫 1～{TRUST_MAX}", line)
             out.append({"kind": "trust", "who": m.group(1), "n": int(m.group(2))})
             continue
-        raise _err(b, f"「{field}」只能寫：錢 N、許可 N、藥材 名字、信賴 人物id N（用「、」分隔）：{part}", line)
+        raise _err(b, f"「{field}」只能寫：錢 N、許可 N、藥材 名字、見識 名字、信賴 人物id N（用「、」分隔）：{part}", line)
     if not out:
         raise _err(b, f"「{field}」至少寫一項", line)
     return out
@@ -317,7 +338,8 @@ def parse_items(world: dict, map_text: str, formulas: list[dict], req_files: lis
                 case_ids: set[str], volumes: int | None = None) -> None:
     parse_map_items(world, map_text, WORLD_FILE, herbs)
     if volumes is not None:
-        for kind, table in (("採藥", world["gather"]), ("市集", world["market"])):
+        for kind, table in (("採藥", world["gather"]), ("市集", world["market"]),
+                            ("標本", {k: v["vols"] for k, v in world["specimen"].items()})):
             for pid, vols in table.items():
                 bad = [v for v in vols if int(v) > volumes]
                 if bad:

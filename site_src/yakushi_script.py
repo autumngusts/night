@@ -46,7 +46,7 @@ NARRATOR = ("旁白",)
 # 各段落可用的欄位（中文 → 內部名稱）。
 FIELDS: dict[str, dict[str, str]] = {
     "案件": {"時辰": "hours", "起點": "startPlace", "登場": "cast", "起始卡": "startCards", "藥箱": "medicineBox",
-           "必要疑點": "requiredPuzzles"},
+           "必要疑點": "requiredPuzzles", "賞錢": "bounty"},   # 賞錢：第一次結案當場收進錢袋（2026-12-22）
     "場所": {"背景": "bg"},
     "調查點": {"位置": "pos", "需要": "requires", "獲得": "gives", "時辰": "cost",
             "時段": "slots", "日": "day", "信賴": "trust"},   # 時段／日／信賴：M5e（擴張計畫 §5.2、§4.3）
@@ -62,7 +62,7 @@ FIELDS: dict[str, dict[str, str]] = {
     "追問": {"獲得": "gives", "時辰": "cost"},
     "人物": {"身分": "role"},
     "跟上去": {"對象": "npc", "日": "day", "時段": "slots", "需要": "requires", "獲得": "gives"},
-    "餘韻": {"信賴": "trust"},   # M5e：結案隔天早上的後日談（擴張計畫 §3.6）
+    "餘韻": {"信賴": "trust", "獎勵": "extras"},   # M5e：結案隔天早上的後日談（擴張計畫 §3.6）；獎勵＝播的時候給
     "需求": {"負責": "owner", "狀態": "status", "調查點": "n_spots", "問話": "n_talks", "疑點": "n_puzzles",
            "必要疑點": "n_required", "小劇場": "n_skits", "追問": "n_presses", "推論卡": "n_inferences"},
 }
@@ -96,6 +96,7 @@ SPRITE_DIR = ROOT / "static_src" / "images" / "yakushi" / "sprites"
 # 台詞「名字［表情］：」：表情代號（docs/yakushi_art_expressions.md）。只檢查寫法；沒有那張差分圖時畫面用底圖
 SAY_RE = re.compile(r"^([^：:「（(［\[]{1,8}?)\s*(?:[［\[]\s*([^］\]]*?)\s*[］\]])?\s*[：:]\s*(.*)$")
 FACE_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
+LIGHT_RE = re.compile(r"^場景\s*[：:]\s*(.*)$")
 # 日曆「節日：」可以寫的節日 → 卯卯節日化妝差分的後綴（fest_<id>，沒有就用 fest）
 FESTIVALS = {"元宵": "yuanxiao", "上巳": "shangsi", "端午": "duanwu", "七夕": "qixi", "中秋": "zhongqiu",
              "重陽": "chongyang", "冬至": "dongzhi", "除夕": "chuxi"}
@@ -130,6 +131,8 @@ def _list(value: str) -> list[str]:
 
 def say_line(s: str, cast: dict[str, str]) -> dict:
     """台詞一行 →{"who", "text"[, "face"]}。「名字［表情］：」的表情只能用在人物身上，代號是英文小寫。"""
+    if LIGHT_RE.match(s):   # 【開場】【真相】【結尾】【獨語】在 _Parser.line 先處理掉了；寫在別處會被當成旁白念出來
+        raise ScriptError("「場景：」只能寫在【開場】【真相】【結尾】【獨語】")
     m = SAY_RE.match(s)
     if m:
         who, face, text = m.group(1).strip(), m.group(2), m.group(3)
@@ -159,7 +162,7 @@ class _Parser:
             "places": [], "cards": {}, "tests": [], "patients": [], "medicineBox": [],
             "solution": None, "rebuttals": [], "deep": None,
             "story": {"intro": [], "truth": [], "outro": []}, "monologue": [],
-            "requiredPuzzles": [], "puzzles": [], "skits": [], "presses": [], "follows": [], "aftermath": None,
+            "bounty": 0, "requiredPuzzles": [], "puzzles": [], "skits": [], "presses": [], "follows": [], "aftermath": None,
         }
         self.meta: dict = {}                 # 【需求】（不輸出到遊戲）
         self.d["people"] = {}                # 本案配角（【人物 id】名字），只在這一案有效
@@ -171,6 +174,8 @@ class _Parser:
         self.ln: dict[int, int] = {}         # 段落物件 → 標題所在行（報錯用）
         self.filled: set[str] = set()        # 目前段落已寫過的欄位（同一欄位寫兩次就報錯）
         self.seen: set[str] = set()          # 已出現過的段落（重複偵測）
+        self.light: str | None = None        # 劇情裡的「場景：夜」，記在下一句台詞上
+        self.light_line = 0
 
     def err(self, msg: str) -> ScriptError:
         return ScriptError(f"{self.name}:{self.lineno}: {msg}")
@@ -297,7 +302,7 @@ class _Parser:
             d["follows"].append(self.obj)
             self.lines = self.obj["lines"]
         elif kind == "餘韻":
-            self.obj = d["aftermath"] = {"trust": [], "lines": []}
+            self.obj = d["aftermath"] = {"trust": [], "gives": [], "lines": []}
             self.lines = self.obj["lines"]
         elif kind == "人物":
             # 名字與 id 已在 parse_full 的預掃描加進 self.cast，這裡只收「身分」與說明
@@ -311,6 +316,8 @@ class _Parser:
             self.ln[id(self.obj)] = self.lineno
 
     def flush(self) -> None:
+        if self.light is not None:
+            raise ScriptError(f"{self.name}:{self.light_line}: 「場景：」後面要接台詞（從下一句開始換插圖）")
         if self.text is not None and self.obj is not None:
             body = "\n".join(self.text).strip()
             if body or self.sec != "調查點" or "text" not in self.obj:
@@ -329,7 +336,16 @@ class _Parser:
         if self.sec is None:
             raise self.err("第一個段落之前不能有內容（從【案件 id】開始）")
         if self.lines is not None and self.sec not in MIXED:
-            self.lines.append(self.dialogue(s))
+            lm = LIGHT_RE.match(s) if self.sec in DIALOGUE else None
+            if lm:   # 劇情中途換插圖的時段（例：開場從清晨演到入夜），到下一個「場景：」或這段劇情播完為止
+                if lm.group(1) not in SLOT_NAMES:
+                    raise self.err(f"「場景」只能寫：早、午、暮、夜：{lm.group(1)}")
+                self.light, self.light_line = SLOT_NAMES[lm.group(1)], self.lineno
+                return
+            ln = self.dialogue(s)
+            if self.light is not None:
+                ln["light"], self.light = self.light, None
+            self.lines.append(ln)
             return
         fm = FIELD_RE.match(s)
         fields = FIELDS.get(self.sec if self.sec in FIELDS else "", {})
@@ -356,6 +372,28 @@ class _Parser:
             return say_line(s, self.cast)
         except ScriptError as e:
             raise self.err(str(e))
+
+    def extras(self, value: str) -> list[dict]:
+        """【餘韻】的「獎勵」：錢 N、許可 N、藥材 名字、見識 名字（信賴寫在「信賴」欄位）。"""
+        herbs = load_herb_names()
+        by_name = {v: k for k, v in herbs.items()}
+        out = []
+        for part in (x.strip() for x in re.split(r"[、,，]+", value) if x.strip()):
+            m = re.fullmatch(r"(錢|許可)\s*(\d+)", part)
+            if m and int(m.group(2)) > 0:
+                out.append({"kind": "money" if m.group(1) == "錢" else "pass", "n": int(m.group(2))})
+                continue
+            m = re.fullmatch(r"(藥材|見識)\s*(\S+)", part)
+            if m:
+                hid = m.group(2) if m.group(2) in herbs else by_name.get(m.group(2))
+                if not hid:
+                    raise self.err(f"藥材「{m.group(2)}」不在藥材資料裡（寫 id 或名字，例如 gancao 或 甘草）")
+                out.append({"kind": "herb" if m.group(1) == "藥材" else "learn", "id": hid})
+                continue
+            raise self.err(f"「獎勵」只能寫：錢 N、許可 N、藥材 名字、見識 名字（用「、」分隔；信賴寫在「信賴：」）：{part}")
+        if not out:
+            raise self.err("「獎勵」至少寫一項")
+        return out
 
     def field(self, key: str, label: str, value: str) -> None:
         o = self.obj
@@ -390,6 +428,14 @@ class _Parser:
                 o["trust"] = out[0]
             else:
                 o["trust"] = out
+            return
+        if key == "extras":
+            o["gives"] = self.extras(value)
+            return
+        if key == "bounty":
+            if not re.fullmatch(r"\d+", value) or int(value) < 1:
+                raise self.err(f"「賞錢」要寫數字（文）：{value}")
+            o["bounty"] = int(value)
             return
         if key == "cast":
             names = _list(value)
@@ -1050,6 +1096,11 @@ def parse_calendar(text: str, name: str, case_hours: dict[str, int], place_ids: 
             if value not in FESTIVALS:
                 raise err(lineno, f"「節日」只能寫：{'、'.join(FESTIVALS)}（要新增請改 yakushi_script.py 的 FESTIVALS）：{value}")
             cur["festival"] = {"name": value, "id": FESTIVALS[value]}
+        elif "caseId" in cur and key == "場景":
+            # 固定用哪個時段的插圖，日曆的時間照走（使用者指定 2026-12-22：深夜的案件固定用夜景）
+            if value not in SLOT_NAMES:
+                raise err(lineno, f"「場景」只能寫：早、午、暮、夜：{value}")
+            cur["light"] = SLOT_NAMES[value]
         elif "caseId" in cur and key == "地點":
             if not ID_RE.match(value):
                 raise err(lineno, f"「地點」要寫地圖上的地點 id：{value}")

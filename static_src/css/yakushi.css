@@ -175,6 +175,12 @@
 .ys-cast-quest { font-size: .85rem; color: var(--ys-gold); }
 .ys-cast-page { margin-top: 6px; padding: 4px 8px; border-left: 3px solid var(--ys-line); }
 .ys-cast-page .ys-note { margin: 2px 0; font-size: .9rem; }
+.ys-new { color: var(--ys-red); }
+/* 市集、標本：一格一味，手機直向也排得下兩欄 */
+.ys-goods { display: grid; grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)); gap: 6px; }
+.ys-goods .ys-btn { width: auto; margin: 0; padding-left: 4px; padding-right: 4px; }
+.ys-place-who { align-items: center; }
+.ys-place-who #ys-place-close { flex: 0 0 auto; margin-left: auto; }
 .ys-board { margin: 6px 0; padding: 6px 8px; border: 1px dashed var(--ys-line); }
 .ys-req { margin: 4px 0; padding-top: 4px; border-top: 1px dotted var(--ys-line); }
 .ys-req-need { color: var(--ys-gold); }

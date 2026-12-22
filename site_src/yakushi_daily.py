@@ -28,12 +28,12 @@ def _gives(b: dict, value: str, line: int, herbs: dict[str, str], people: set[st
         if m and int(m.group(2)) > 0:
             out.append({"kind": "money" if m.group(1) == "錢" else "pass", "n": int(m.group(2))})
             continue
-        m = re.fullmatch(r"藥材\s*(\S+)", part)
-        if m:
-            hid = m.group(1) if m.group(1) in herbs else by_name.get(m.group(1))
+        m = re.fullmatch(r"(藥材|見識)\s*(\S+)", part)
+        if m:   # 見識＝只認得（記進藥材冊），不放進藥箱；毒物一律用見識
+            hid = m.group(2) if m.group(2) in herbs else by_name.get(m.group(2))
             if not hid:
-                raise _err(b, f"藥材「{m.group(1)}」不在藥材資料裡（寫 id 或名字，例如 gancao 或 甘草）", line)
-            out.append({"kind": "herb", "id": hid})
+                raise _err(b, f"藥材「{m.group(2)}」不在藥材資料裡（寫 id 或名字，例如 gancao 或 甘草）", line)
+            out.append({"kind": "herb" if m.group(1) == "藥材" else "learn", "id": hid})
             continue
         m = re.fullmatch(r"信賴\s*([a-z0-9_]+)\s+(\d+)", part)
         if m:   # M5e：日課時遇到的人
@@ -43,7 +43,7 @@ def _gives(b: dict, value: str, line: int, herbs: dict[str, str], people: set[st
                 raise _err(b, "「信賴」要寫 1～5", line)
             out.append({"kind": "trust", "who": m.group(1), "n": int(m.group(2))})
             continue
-        raise _err(b, f"「獲得」只能寫：錢 N、許可 N、藥材 名字、信賴 人物id N（用「、」分隔）：{part}", line)
+        raise _err(b, f"「獲得」只能寫：錢 N、許可 N、藥材 名字、見識 名字、信賴 人物id N（用「、」分隔）：{part}", line)
     return out
 
 

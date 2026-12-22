@@ -112,10 +112,12 @@
     ["met", "observed", "talked"].forEach(function (k) { if (!save.world[k] || typeof save.world[k] !== "object") save.world[k] = {}; });
     return save.world;
   }
-  function known(save, id) {
+  // 見過＝在地圖上搭過話，或在案件裡出場過。認識＝見過，或本來就相識（人物檔「相識：是」：養父、錦鯉樓的人）
+  function seen(save, id) {
     var w = ws(save);
     return (own(w.met, id) && w.met[id] === true) || (own(save.castSeen, id) && save.castSeen[id] === true);
   }
+  function known(save, id) { var p = person(id); return !!(p && p.acquainted) || seen(save, id); }
   function observed(save, id) { var w = ws(save); return own(w.observed, id) && w.observed[id] === slotIndex(save.time); }
   function talkedToday(save, id) { var w = ws(save); return own(w.talked, id) && w.talked[id] === C().clockOf(save.time).day; }
 
@@ -144,10 +146,13 @@
   function contact(save, id) {
     var p = person(id);
     if (!p || !hereNow(save, id)) return { error: "absent" };
-    var w = ws(save), c = C().clockOf(save.time), wasKnown = known(save, id);
+    var w = ws(save), c = C().clockOf(save.time), wasKnown = seen(save, id);
     // 時段專用的對白（例：夜裡在睡覺）優先；沒有才看是不是第一次見面（在案件裡見過也算見過）
     var slotLines = own(p.contact, c.slot) && p.contact[c.slot] && p.contact[c.slot].length ? p.contact[c.slot] : null;
-    var first = !slotLines && !wasKnown;
+    // 本來就相識的人（養父、錦鯉樓的人）、夜裡醒著的人（韓當、秦尚宮），第一次見面一律播「初次」，不管什麼時段；
+    // 其他人夜裡在睡覺，時段對白照播，但不算見過
+    var first = !wasKnown && (!slotLines || !!p.acquainted || !!p.awake);
+    if (first) slotLines = null;
     var r = C().passTime(save, C().HOURS_PER_SLOT);
     if (r.error) return r;
     w.talked[id] = c.day;

@@ -688,6 +688,34 @@ test("M5e：調查點的時段／日／信賴條件、小劇場「日 N 時段�
   assert.deepStrictEqual(kept.aftermath[0].gives, [{ who: "zhou", n: 1, total: 1 }]);
 });
 
+test("賞錢、餘韻獎勵：第一次結案給賞錢；餘韻播的時候給獎勵；重玩不再給；舊存檔補發一次", function () {
+  var D = JSON.parse(JSON.stringify(TCASE));
+  D.id = "case_pay"; D.bounty = 200;
+  D.aftermath = { trust: [{ who: "xiaoman", n: 1 }], gives: [{ kind: "money", n: 30 }, { kind: "herb", id: "gancao" }, { kind: "learn", id: "pishuang" }, { kind: "pass", n: 1 }],
+    lines: [{ who: null, text: "後來" }] };
+  Core.registerCase(D); Core.CASE_ORDER.push("case_pay");
+  try {
+    var s = Core.newSave(); s.unlocked.push("case_pay");
+    var r = Core.startCase(s, "case_pay", { world: true }); r.phase = "done";
+    var res = Core.finish(s, r);
+    assert.strictEqual(res.bounty, 200); assert.strictEqual(s.money, 200, "賞錢當場進錢袋"); assert.strictEqual(s.passes, 0, "餘韻的獎勵還沒給");
+    s.time = 12 * (Math.floor(s.time / 12) + 1);
+    var due = Core.takeAftermath(s);
+    assert.deepStrictEqual(due[0].extras, [{ kind: "money", n: 30 }, { kind: "herb", id: "gancao", fresh: true, stored: true }, { kind: "learn", id: "pishuang", fresh: true }, { kind: "pass", n: 1 }]);
+    assert.strictEqual(s.money, 230); assert.strictEqual(s.passes, 1); assert.strictEqual(s.herbsSeen.pishuang, true);
+    assert.strictEqual(Core.satchelOf(s, "gancao"), 1); assert.strictEqual(Core.satchelOf(s, "pishuang"), 0, "見識不進藥箱");
+    r = Core.startCase(s, "case_pay"); r.phase = "done";
+    assert.strictEqual(Core.finish(s, r).bounty, 0, "重玩沒有賞錢"); assert.strictEqual(s.money, 230); assert.deepStrictEqual(s.aftermath, []);
+    assert.deepStrictEqual(Core.backfill(s), { money: 0, stories: 0 }, "給過的不補");
+    // 舊存檔：通關時還沒有賞錢與餘韻
+    var o = Core.normalizeSave({ v: 2, time: 40, unlocked: ["case0"], cases: { case_pay: { cleared: true, best: "S" } } });
+    assert.deepStrictEqual(Core.backfill(o), { money: 200, stories: 1 }); assert.strictEqual(o.money, 200); assert.strictEqual(Core.trustOf(o, "xiaoman"), 1);
+    o = Core.normalizeSave(JSON.parse(JSON.stringify(o)));
+    assert.deepStrictEqual(Core.backfill(o), { money: 0, stories: 0 }, "存過檔再讀，不會補第二次");
+    assert.strictEqual(Core.takeAftermath(o).length, 1);
+  } finally { Core.CASE_ORDER.pop(); }
+});
+
 test("boardShort：缺正解的卡、或某段辯解沒有卡可反駁，就提示湊不齊；能用疑點補上的不算缺", function () {
   var s = Core.newSave(), r = start8(s, "case0"), d = Core.getCase("case0");
   assert.strictEqual(Core.boardShort(r), true, "什麼都沒查");

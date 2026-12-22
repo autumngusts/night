@@ -53,7 +53,7 @@
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
-    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", mplace: null, npc: null, npcNote: "", chore: null,
+    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", bootNote: "", mplace: null, look: null, npc: null, npcNote: "", chore: null,
     pano: false, gate: null, parea: null, panoTime: -1,
     brewPlace: null, brewPick: [], brewNote: "", codexTab: "herb" };
   var appEl = null;
@@ -109,7 +109,7 @@
     return src ? '<img class="ys-portrait' + (cls ? " " + cls : "") + '" src="' + esc(src) + '" alt=""' + (eager ? "" : ' loading="lazy"') + ' decoding="async">' : "";
   }
   // 場景／地圖／地點插圖依時段換圖：暮、夜有差分圖（<key>_dusk／_night）就換；
-  // 早、以及沒有差分圖的暮夜，在底圖上疊色（ys-tod-*）。slot：案件場景傳 Core.runClock(run).slot（和調查點的時段條件一致）
+  // 早、以及沒有差分圖的暮夜，在底圖上疊色（ys-tod-*）。slot：案件場景傳 caseLight(run)
   function artBg(key, slot) {
     if (!key) return { style: "", cls: "" };
     slot = slot || Core.clockOf(state.time).slot;
@@ -244,6 +244,7 @@
     if (g.kind === "trust") return t("ys_quest_gain_trust", { name: personName(g.who || who), n: g.n, total: g.total, max: Core.TRUST_MAX });
     if (g.kind === "money") return t("ys_chore_gain_money", { n: g.n });
     if (g.kind === "pass") return t("ys_chore_gain_pass", { n: g.n });
+    if (g.kind === "learn") return t(g.fresh ? "ys_gain_learn" : "ys_gain_learn_seen", { name: herbName(g.id) });
     return t(g.fresh ? "ys_chore_gain_herb" : "ys_chore_gain_herb_seen", { name: herbName(g.id) }) + (g.stored === false ? t("ys_satchel_full_note") : "");
   }
   function itemName(id) {
@@ -360,16 +361,16 @@
       if (av.ok) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-chore">' + esc(t("ys_chore_btn", { name: ct.name })) + "</button>";
       else if (av.error !== "busy") h += '<p class="ys-day-note" id="ys-place-chore-note">' + esc(t(av.error === "done" ? "ys_chore_done_today" : "ys_chore_morning_only")) + "</p>";
     }
-    h += placeItemsHtml(pl);
     if ((pl.facilities || []).indexOf("gate") >= 0 && MapR.outsideArea()) {   // M6：出宮
       var go = MapR.canGoOut(state, pl.id);
       if (go.ok) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-out">' + esc(t("ys_out_btn", { n: state.passes || 0 })) + "</button>";
       else if (go.error !== "busy") h += '<p class="ys-day-note" id="ys-place-out-note">' + esc(t("ys_out_" + go.error)) + "</p>";
     }
-    h += '<div class="ys-row">';
+    // 人物與關閉鈕排在市集、標本前面：清單很長，排後面要捲到底才看得到
+    h += '<div class="ys-row ys-place-who">';
     here.forEach(function (p) { h += '<button type="button" class="ys-btn" data-ys-npc="' + esc(p.id) + '">' + esc(npcLabel(p.id)) + "</button>"; });
     if (!here.length) h += '<p class="ys-day-note">' + esc(t("ys_place_empty")) + "</p>";
-    return h + "</div>" + smallBtn("ys-place-close", "ys_place_close", false, true) + "</div>";
+    return h + smallBtn("ys-place-close", "ys_place_close", false, true) + "</div>" + placeItemsHtml(pl) + "</div>";
   }
   // M5～M6：地點的採藥、調製、委託板、市集
   function placeItemsHtml(pl) {
@@ -396,14 +397,32 @@
     var mk = Items.marketList(state, pl.id);
     if (mk.length) {
       var full = Core.satchelCount(state) >= Core.SATCHEL_MAX;
-      h += '<div id="ys-market" class="ys-board"><p class="ys-npc-tags">' + esc(t("ys_market")) + '</p><div class="ys-row">';
+      h += '<div id="ys-market" class="ys-board"><p class="ys-npc-tags">' + esc(Items.shopName(pl.id) || t("ys_market")) + '</p><div class="ys-row ys-goods">';
       mk.forEach(function (x) {
         h += '<button type="button" class="ys-btn" data-ys-buy="' + esc(x.id) + '"' + ((state.money || 0) < x.price || full ? " disabled" : "") + ">" +
-          esc(t("ys_buy", { name: herbName(x.id), price: x.price })) + "</button>";
+          esc(t("ys_buy", { name: herbName(x.id), price: x.price })) +
+          (state.herbsSeen[x.id] === true ? "" : ' <small class="ys-new">' + esc(t("ys_new_mark")) + "</small>") + "</button>";
       });
       h += "</div></div>";
     }
-    return h;
+    return h + specimenHtml(pl, busy);
+  }
+  // 標本：沒看過的列成按鈕，看過的只列名字；剛看的那一味把圖鑑的說明攤開
+  function specimenHtml(pl, busy) {
+    var sp = Items.specimen(state, pl.id);
+    if (!sp) return "";
+    var seen = sp.list.filter(function (x) { return state.herbsSeen[x.id] === true; }), left = sp.list.filter(function (x) { return state.herbsSeen[x.id] !== true; });
+    var x = ui.look && Herbs.get(ui.look);
+    var h = '<div id="ys-specimen" class="ys-board"><p class="ys-npc-tags">' + esc(sp.title + "　" + t("ys_codex_count", { n: seen.length, total: sp.list.length })) + "</p>" +
+      sp.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("");
+    if (x) h += '<div id="ys-specimen-card" class="ys-req"><b>' + esc(x.name) + "</b>" + (x.lore ? '<p class="ys-note">' + esc(x.lore) + "</p>" : "") +
+      (x.distinguish ? '<p class="ys-note">' + esc(t("ys_book_distinguish") + "：" + x.distinguish) + "</p>" : "") + "</div>";
+    h += '<div class="ys-row ys-goods">';
+    left.forEach(function (s) {
+      h += '<button type="button" class="ys-btn" data-ys-look="' + esc(s.id) + '"' + ((state.money || 0) < s.price || busy ? " disabled" : "") + ">" +
+        esc(t("ys_look", { name: herbName(s.id), price: s.price })) + "</button>";
+    });
+    return h + "</div>" + (left.length ? "" : '<p class="ys-day-note">' + esc(t("ys_look_all")) + "</p>") + "</div>";
   }
   function npcCardHtml() {
     var id = ui.npc, pos = id && MapR.hereNow(state, id) ? MapR.positionAt(id, state.time, state) : null, p = id ? MapR.person(id) : null;
@@ -418,7 +437,7 @@
     if (MapR.talkedToday(state, id)) tags.push(t("ys_npc_tag_talked"));
     if (tags.length) h += '<p class="ys-npc-tags">' + esc(tags.join("・")) + "</p>";
     var qo = Bonds.offer(state, id), qd = Bonds.deliverable(state, id), qn = Bonds.openQuest(state, id);
-    if (met && Bonds.quests(id).length) h += '<p id="ys-npc-trust" class="ys-npc-tags">' + esc(trustMarks(id)) + "</p>";
+    if (met && (Bonds.quests(id).length || Core.trustOf(state, id) > 0)) h += '<p id="ys-npc-trust" class="ys-npc-tags">' + esc(trustMarks(id)) + "</p>";
     if (qn) h += '<p id="ys-npc-quest" class="ys-npc-quest-hint">' + esc(t("ys_quest_open", { title: qn.title, hint: qn.hint })) + "</p>";
     if (ui.npcNote) h += '<p id="ys-npc-note" class="ys-npc-note">' + esc(ui.npcNote) + "</p>";
     return h + '<div class="ys-row">' +
@@ -600,11 +619,17 @@
 
   // 劇情演出的背景（2026-12-21）：辦案中用目前場所的插圖（照辦案的時段），其他時候用地圖所在區域的插圖；都沒有就是水墨底
   function storyBg() { return stageBg(ui.story && ui.story.caseBg ? curRun() : null); }
+  // 案件場景用哪個時段的插圖（2026-12-22）：劇情中途寫的「場景：」 → 日曆的「場景：」（深夜的案件固定夜景） → 辦案的時段
+  function caseLight(run) {
+    var s = ui.story, e = Core.calendarEntry(run.caseId);
+    if (s && s.caseBg) for (var i = s.i; i >= 0; i--) if (s.lines[i] && s.lines[i].light) return s.lines[i].light;
+    return (e && e.light) || Core.runClock(run).slot;
+  }
   function sceneBg(key, slot) { return key && hasOwn(Art.scenes, key) ? artBg(key, slot) : { style: "", cls: "" }; }
   function stageBg(run) {
     var def = run ? curDef() : null, key = null, slot;
     if (def) def.places.forEach(function (p) { if (p.id === run.place && p.bg) key = p.bg; });
-    if (key) slot = Core.runClock(run).slot;
+    if (key) slot = caseLight(run);
     else {
       var aid = MapR.currentArea(state), area = MapR.getWorld().areas.filter(function (a) { return a.id === aid; })[0];
       key = area && area.bg;
@@ -825,7 +850,7 @@
     var spots = place.spots || [], placed = spots.filter(function (sp) { return sp.pos; });
     var h = "";
     if (placed.length || place.bg) {
-      var art = artBg(place.bg, Core.runClock(run).slot);
+      var art = artBg(place.bg, caseLight(run));
       h += '<div id="ys-scene" class="ys-scene' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
         '<span class="ys-scene-name" aria-hidden="true">' + esc(place.name) + "</span>";
       var narrow = narrowView();
@@ -1114,20 +1139,21 @@
     var st = def.story || {}, opt = Core.deepOption(def, run);
     var lines = (prefix || []).concat(st.truth || [], opt ? opt.monologue || [] : [], st.outro || [], def.monologue || []);
     ui.ending = { rating: null };
-    playLines(lines, finishEnding);
+    playLines(lines, finishEnding, "", false, true);   // caseBg：從標題、今日畫面接著播時也要用案件場景（qa 2026-12-22）
   }
   function finishEnding() {
     var run = curRun();
     if (!run || run.phase !== "done" || !ui.ending || ui.ending.rating) return;   // 只結算一次
     var res = Core.finish(state, run);
     if (res.error) return;
-    ui.ending.rating = res.rating;
+    ui.ending.rating = res.rating; ui.ending.bounty = res.bounty;
     ui.screen = "ending"; done();
   }
   function screenEnding() {
     if (!ui.ending || !ui.ending.rating) { ui.screen = "title"; return screenTitle(); }
     return '<div class="ys-head"><h2 class="ys-title">' + esc(curDef() ? curDef().title : "") + '</h2></div><p id="ys-rating" class="ys-rating">' +
-      esc(t("ys_rating", { r: ui.ending.rating })) + '</p><div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-ending-back">' + esc(t("ys_ending_back")) + "</button></div>";
+      esc(t("ys_rating", { r: ui.ending.rating })) + "</p>" +
+      (ui.ending.bounty ? '<p id="ys-bounty" class="ys-day-note">' + esc(t("ys_bounty", { n: ui.ending.bounty, money: state.money || 0 })) + "</p>" : "") + '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-ending-back">' + esc(t("ys_ending_back")) + "</button></div>";
   }
 
   // ===== 獨語帖／人物圖鑑 =====
@@ -1166,6 +1192,7 @@
       (c.notes || []).forEach(function (n) {
         if (n.after == null || (state.cases[n.after] && state.cases[n.after].cleared)) h += '<p class="ys-note ys-cast-note">' + esc(n.text) + "</p>";
       });
+      if (!Bonds.quests(c.id).length && Core.trustOf(state, c.id) > 0) h += '<p class="ys-note ys-trust">' + esc(trustMarks(c.id)) + "</p>";
       if (Bonds.quests(c.id).length) {   // M4：信賴、支線進度、進行中的提示
         var pr = Bonds.progress(state, c.id), oq = Bonds.openQuest(state, c.id);
         h += '<p class="ys-note ys-trust">' + esc(trustMarks(c.id)) + "　" +
@@ -1364,7 +1391,8 @@
         var playAft = function (list) {
           if (!list.length) { ui.screen = "day"; render(); return; }
           var a = list[0];
-          playLines(a.lines.concat(a.gives.map(function (g) { return { who: null, text: giveLine({ kind: "trust", who: g.who, n: g.n, total: g.total }) }; })),
+          playLines(a.lines.concat(a.gives.map(function (g) { return { who: null, text: giveLine({ kind: "trust", who: g.who, n: g.n, total: g.total }) }; }),
+            a.extras.map(function (g) { return { who: null, text: giveLine(g) }; })),
             function () { playAft(list.slice(1)); }, t("ys_aftermath", { title: a.title }));
         };
         playAft(aft);
@@ -1378,9 +1406,15 @@
     }
     // 重繪會換掉面板：同一個面板（data-ys-keep 相同）重繪後捲回原來的位置
     var over = appEl.querySelector(".ys-over"), keep = over && over.getAttribute("data-ys-keep"), top = over ? over.scrollTop : 0;
+    // 橫向時捲的是裡面的面板（.ys-over > .ys-panel），直向是整頁：兩層都記（qa 2026-12-22）
+    var inner = over && over.querySelector(".ys-panel"), innerTop = inner ? inner.scrollTop : 0;
     appEl.innerHTML = html;
     over = appEl.querySelector(".ys-over");
-    if (over && keep !== null && over.getAttribute("data-ys-keep") === keep) over.scrollTop = top;
+    if (over && keep !== null && over.getAttribute("data-ys-keep") === keep) {
+      over.scrollTop = top;
+      inner = over.querySelector(".ys-panel");
+      if (inner && innerTop) inner.scrollTop = innerTop;
+    }
     else {   // 換了面板：直向時面板接在場景下面，捲過頭就回到場景，才看得到新內容
       var area = appEl.querySelector(".ys-area, .ys-stage, .ys-play");
       if (area && area.scrollIntoView && area.getBoundingClientRect().top < 0) area.scrollIntoView({ block: "start" });
@@ -1521,7 +1555,7 @@
     }
     if (d.ysParea) { ui.parea = ui.parea === d.ysParea ? null : d.ysParea; render(); return; }
     if (d.ysMplace) {
-      ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null;
+      ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null; ui.look = null;
       if (ui.mplace && Items.seePlace(state, ui.mplace)) save();   // 場所冊（M5）
       render(); return;
     }
@@ -1539,6 +1573,13 @@
       ui.dayNote = bu.ok ? t("ys_bought", { name: herbName(bu.id), price: bu.price }) : t("ys_buy_" + bu.error);
       if (bu.ok) save();
       render(); return;
+    }
+    if (d.ysLook && ui.mplace) {
+      var lk = Items.look(state, ui.mplace, d.ysLook);
+      ui.look = lk.ok ? lk.id : null;
+      ui.dayNote = lk.ok ? t("ys_looked", { name: herbName(lk.id), price: lk.price }) : lk.error === "busy" ? t("ys_npc_busy") : t("ys_buy_" + lk.error);
+      if (lk.ok) save();
+      render(); showResult("ys-specimen-card"); return;
     }
     if (d.ysDrop) { Core.satchelTake(state, d.ysDrop, 1); done(); return; }
     if (d.ysBrewHerb) {
@@ -1686,7 +1727,7 @@
             function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_followed"); render(); });
         }
         break;
-      case "ys-open-day": ui.dayNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.pano = false; ui.parea = null; ui.screen = "day"; render(); break;
+      case "ys-open-day": ui.dayNote = ui.bootNote; ui.bootNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.pano = false; ui.parea = null; ui.screen = "day"; render(); break;
       case "ys-place-gather": {
         var gr = ui.mplace ? Items.gather(state, ui.mplace) : { error: "none" };
         if (gr.ok) { ui.dayNote = t("ys_gathered", { name: herbName(gr.id) }) + (gr.stored ? "" : t("ys_satchel_full_note")); save(); }
@@ -1735,7 +1776,7 @@
       case "ys-sleep": if (Core.sleep(state).ok) { ui.npc = null; ui.npcNote = ""; ui.dayNote = dayNoteAfter("ys_slept"); done(); } break;
       case "ys-day-case": { var ar = Core.activeRun(state); if (ar) openCase(ar.caseId); } break;
       case "ys-reset":
-        showAsk(t("ys_reset_confirm"), function () { state = Core.newSave(); lastSlot = null; ui.caseId = null; ui.ending = null; resetLabUi(); ui.bookHerb = null; ui.bookQ = ""; save(); render(); });
+        showAsk(t("ys_reset_confirm"), function () { state = Core.newSave(); lastSlot = null; ui.bootNote = ""; ui.caseId = null; ui.ending = null; resetLabUi(); ui.bookHerb = null; ui.bookQ = ""; save(); render(); });
         break;
       default: break;
     }
@@ -1750,6 +1791,8 @@
     document.addEventListener("keydown", onKey);
     if (IDLE_ATTR) setInterval(idleTick, 500);
     bindSceneEdit();
+    var old = Core.backfill(state);   // 賞錢、餘韻寫好之前就通關的案件（2026-12-22）
+    if (old.money || old.stories) { save(); if (old.money) ui.bootNote = t("ys_backfill", { n: old.money }); }
     appEl.addEventListener("input", function (e) {
       if (!e.target || e.target.id !== "ys-book-search") return;
       ui.bookQ = e.target.value; ui.bookHerb = null;

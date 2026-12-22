@@ -1,6 +1,6 @@
 // 少女藥師的獨語（yakushi）：藥箱以外的物品規則（M5～M6，擴張計畫 §4.4～§4.6）。不碰 DOM、不讀寫 localStorage。
-//   採藥、市集、調製與方劑冊、委託板、風物冊、場所冊。藥箱本身（satchel*、gainHerb）在 yakushi_core.js。
-//   資料由 yakushi_world.js 的 gather／market／formulas／requests／codex 提供（建置時從劇本檔產生）。
+//   採藥、市集、標本、調製與方劑冊、委託板、風物冊、場所冊。藥箱本身（satchel*、gainHerb）在 yakushi_core.js。
+//   資料由 yakushi_world.js 的 gather／market／specimen／formulas／requests／codex 提供（建置時從劇本檔產生）。
 (function () {
   "use strict";
   var root = typeof window !== "undefined" ? window : globalThis;
@@ -64,6 +64,28 @@
     save.money -= item.price;
     var h = C().gainHerb(save, herbId);
     return { ok: true, id: herbId, price: item.price, fresh: h.fresh };
+  }
+
+  function shopName(placeId) { var n = W().shopNames || {}; return own(n, placeId) ? n[placeId] : ""; }
+
+  // ===== 標本（2026-12-22）：付幾文錢看一味，記進藥材冊，不會拿到藥材（毒物、礦石、買不起的珍品）。不耗時段 =====
+  // 標本跨卷累加：之前的卷看得到的，之後一直都看得到
+  function specimen(save, placeId) {
+    var t = W().specimen || {}, v = volNow(save), s = own(t, placeId) ? t[placeId] : null, list = [];
+    if (!s || !hasFacility(placeId, "specimen")) return null;
+    Object.keys(s.vols).sort(function (a, b) { return a - b; }).forEach(function (k) { if (Number(k) <= v) list = list.concat(s.vols[k]); });
+    return list.length ? { title: s.title, text: s.text, list: list } : null;
+  }
+  function look(save, placeId, herbId) {
+    var s = placeOpenNow(save, placeId) ? specimen(save, placeId) : null, item = null;
+    if (s) s.list.forEach(function (x) { if (x.id === herbId) item = x; });
+    if (!item) return { error: "none" };
+    if (busy(save)) return { error: "busy" };
+    if (obj(save, "herbsSeen")[herbId] === true) return { ok: true, id: herbId, price: 0, fresh: false };   // 認得的，再看不用錢
+    if ((save.money || 0) < item.price) return { error: "money" };
+    save.money -= item.price;
+    C().learnHerb(save, herbId);
+    return { ok: true, id: herbId, price: item.price, fresh: true };
   }
 
   // ===== 調製：在「調製」設施，選藥箱裡 2～3 味，耗 1 時段 =====
@@ -139,14 +161,7 @@
     var pr = C().passTime(save, C().HOURS_PER_SLOT);
     if (pr.error) return pr;
     C().satchelTake(save, r.item.id, r.item.n || 1);
-    var gives = (r.gives || []).map(function (g) {
-      var o = { kind: g.kind };
-      if (g.kind === "herb") { var h = C().gainHerb(save, g.id); o.id = g.id; o.fresh = h.fresh; o.stored = h.stored; }
-      else if (g.kind === "trust") { o.who = g.who; o.n = g.n; o.total = C().addTrust(save, g.who, g.n); }
-      else if (g.kind === "money") { o.n = g.n; save.money = (save.money || 0) + g.n; }
-      else if (g.kind === "pass") { o.n = g.n; save.passes = (save.passes || 0) + g.n; }
-      return o;
-    });
+    var gives = C().grant(save, r.gives);
     obj(save, "requests")[r.id] = reqDoneCount(save, r.id) + 1;
     obj(save, "reqDay")[r.id] = today(save);
     return { ok: true, request: r, lines: r.done || [], gives: gives };
@@ -180,7 +195,7 @@
   var api = {
     REQUESTS_PER_BOARD: REQUESTS_PER_BOARD,
     gatherList: gatherList, canGather: canGather, gather: gather,
-    marketList: marketList, buy: buy,
+    marketList: marketList, buy: buy, shopName: shopName, specimen: specimen, look: look,
     formulas: formulas, formula: formula, canBrew: canBrew, brew: brew, formulaBook: formulaBook,
     requests: requests, request: request, requestsAt: requestsAt, reqReady: reqReady, deliverRequest: deliverRequest,
     codex: codex, codexOpen: codexOpen, codexBook: codexBook, seePlace: seePlace, placeBook: placeBook

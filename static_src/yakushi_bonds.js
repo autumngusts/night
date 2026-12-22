@@ -58,18 +58,7 @@
     save.money = (save.money || 0) - paid;
     if (q.finish && (q.finish.kind === "herb" || q.finish.kind === "formula")) C().satchelTake(save, q.finish.id, 1);
     qs(save)[q.id] = "done";
-    var gives = (q.gives || []).map(function (g) {
-      var o = { kind: g.kind };
-      if (g.kind === "herb") o.id = g.id; else o.n = g.n;
-      return o;
-    });
-    gives.forEach(function (g) {
-      if (g.kind === "trust") g.total = C().addTrust(save, id, g.n);
-      else if (g.kind === "money") save.money += g.n;
-      else if (g.kind === "pass") save.passes = (save.passes || 0) + g.n;
-      else if (g.kind === "herb") { var r = C().gainHerb(save, g.id); g.fresh = r.fresh; g.stored = r.stored; }
-    });
-    return { gives: gives, paid: paid };
+    return { gives: C().grant(save, q.gives, id), paid: paid };
   }
   function accept(save, id) {
     var q = offer(save, id);

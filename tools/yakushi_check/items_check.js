@@ -20,14 +20,15 @@ Core.registerCalendar({ volumes: [{ id: 1, title: "一", season: "春" }, { id: 
 MapR.registerWorld({
   areas: [{ id: "inner", name: "內廷", bg: null }],
   places: [
-    { id: "a", name: "甲", area: "inner", pos: [0, 0, 10, 10], bg: null, open: 1, text: "甲處", facilities: ["brew", "board"] },
+    { id: "a", name: "甲", area: "inner", pos: [0, 0, 10, 10], bg: null, open: 1, text: "甲處", facilities: ["brew", "board", "specimen"] },
     { id: "b", name: "乙", area: "inner", pos: [50, 0, 10, 10], bg: null, open: 1, text: "乙處", facilities: ["market"] },
     { id: "c", name: "丙", area: "inner", pos: [50, 50, 10, 10], bg: null, open: 2, text: "丙處", facilities: [] }
   ],
   paths: [], walkers: [],
   people: { xiaoman: { id: "xiaoman", looks: "辮子", observe: {}, contact: {}, schedule: { base: {}, overrides: [] } } },
   gather: { a: { "1": ["bohe", "juhua"], "2": ["jinyinhua"] }, c: { "2": ["bohe"] } },
-  market: { b: { "1": [{ id: "gancao", price: 2 }] } },
+  market: { b: { "1": [{ id: "gancao", price: 2 }] } }, shopNames: { b: "後門" },
+  specimen: { a: { title: "櫃子", text: "只能看", vols: { "1": [{ id: "juhua", price: 3 }], "2": [{ id: "jinyinhua", price: 1 }] } } },
   formulas: [{ id: "fm_tea", name: "薄荷茶", herbs: ["bohe", "gancao"], effect: "清爽", hint: "涼涼的葉子加甜根", text: "說明" }],
   requests: [
     { id: "rq_1", title: "一", place: "a", needs: { day: 0, vol: 0, cleared: [] }, item: { kind: "herb", id: "gancao", n: 2 },
@@ -72,6 +73,22 @@ test("採藥：夜不行、沒清單不行、地點沒開不行、藥箱滿不�
   s = fresh(); s.time = 9 * 12;   // 第 10 日＝第 2 卷
   assert.deepStrictEqual(I.gatherList(s, "a"), ["jinyinhua"]);
   assert.strictEqual(I.gather(s, "c").id, "bohe");
+});
+test("標本：付錢記進藥材冊、不進藥箱、不耗時段；認得的再看不用錢；錢不夠、沒有的味、推理中不行", function () {
+  var s = fresh(); s.money = 4;
+  assert.deepStrictEqual(I.specimen(s, "a").list.map(function (x) { return x.id; }), ["juhua"], "第 2 卷的還看不到");
+  assert.strictEqual(I.specimen(s, "b"), null); assert.strictEqual(I.shopName("b"), "後門"); assert.strictEqual(I.shopName("a"), "");
+  assert.deepStrictEqual(I.look(s, "a", "juhua"), { ok: true, id: "juhua", price: 3, fresh: true });
+  assert.strictEqual(s.money, 1); assert.strictEqual(s.time, 0); assert.strictEqual(s.herbsSeen.juhua, true); assert.strictEqual(Core.satchelCount(s), 0);
+  assert.deepStrictEqual(I.look(s, "a", "juhua"), { ok: true, id: "juhua", price: 0, fresh: false });
+  assert.strictEqual(s.money, 1);
+  assert.deepStrictEqual(I.look(s, "a", "jinyinhua"), { error: "none" }); assert.deepStrictEqual(I.look(s, "b", "gancao"), { error: "none" });
+  s.time = 9 * 12; s.money = 0;   // 第 2 卷：前一卷的還在，後面接新的
+  assert.deepStrictEqual(I.specimen(s, "a").list.map(function (x) { return x.id; }), ["juhua", "jinyinhua"]);
+  assert.deepStrictEqual(I.look(s, "a", "jinyinhua"), { error: "money" });
+  s = fresh(); s.money = 9; s.unlocked = ["case0"];
+  Core.startCase(s, "case0", { world: true }); Core.activeRun(s).phase = "board";
+  assert.deepStrictEqual(I.look(s, "a", "juhua"), { error: "busy" }); assert.strictEqual(s.money, 9);
 });
 test("採藥：推理中不行", function () {
   var s = fresh(); s.unlocked = ["case0"];

@@ -85,11 +85,11 @@ def _rewards(b: dict, value: str, line: int, herbs: dict[str, str]) -> list[dict
         if m and int(m.group(2)) > 0:
             out.append({"kind": "money" if m.group(1) == "錢" else "pass", "n": int(m.group(2))})
             continue
-        m = re.fullmatch(r"藥材\s*(\S+)", part)
+        m = re.fullmatch(r"(藥材|見識)\s*(\S+)", part)
         if m:
-            out.append({"kind": "herb", "id": _herb(b, m.group(1), line, herbs)})
+            out.append({"kind": "herb" if m.group(1) == "藥材" else "learn", "id": _herb(b, m.group(2), line, herbs)})
             continue
-        raise _err(b, f"「獎勵」只能寫：信賴 N、錢 N、許可 N、藥材 名字（用「、」分隔）：{part}", line)
+        raise _err(b, f"「獎勵」只能寫：信賴 N、錢 N、許可 N、藥材 名字、見識 名字（用「、」分隔）：{part}", line)
     if not out:
         raise _err(b, "「獎勵」至少寫一項", line)
     return out

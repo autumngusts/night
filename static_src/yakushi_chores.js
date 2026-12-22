@@ -52,17 +52,7 @@
     c.day = day;
     c.done[q.id] = correct || (own(c.done, q.id) && c.done[q.id] === 1) ? 1 : 0;
     save.money = (save.money || 0) + CHORE_BASE_PAY;
-    var gives = correct ? q.gives.map(function (g) {
-      var o = { kind: g.kind };
-      if (g.kind === "herb") o.id = g.id; else if (g.kind === "trust") { o.who = g.who; o.n = g.n; } else o.n = g.n;
-      return o;
-    }) : [];
-    gives.forEach(function (g) {
-      if (g.kind === "money") save.money += g.n;
-      else if (g.kind === "pass") save.passes = (save.passes || 0) + g.n;
-      else if (g.kind === "trust") g.total = C().addTrust(save, g.who, g.n);   // M5e：日課時遇到的人
-      else if (g.kind === "herb") { var r = C().gainHerb(save, g.id); g.fresh = r.fresh; g.stored = r.stored; }   // M5：也放進藥箱
-    });
+    var gives = correct ? C().grant(save, q.gives) : [];
     return { ok: true, correct: correct, lines: correct ? q.right : q.wrong, pay: CHORE_BASE_PAY, gives: gives };
   }
 

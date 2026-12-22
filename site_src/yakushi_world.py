@@ -20,14 +20,15 @@ CONTACT_KEYS = {"初次": "first", "其他": "default", **SLOTS, **TRUST_KEYS}
 VOL_KEYS = {f"卷{i}" for i in range(1, 10)}   # M5：【採藥】【市集】依卷（季節）列出藥材
 # M5：地點的「設施」。調製＝可以調方劑；委託板＝委託出現的地方；市集＝可以買藥材
 # M6：出宮＝從這裡出去城下（只能在第一個區域）
-FACILITIES = {"調製": "brew", "委託板": "board", "市集": "market", "出宮": "gate"}
-ITEM_MAP_KINDS = {"採藥": VOL_KEYS, "市集": VOL_KEYS}   # 由 yakushi_items.py 解析；parse_map 跳過
+FACILITIES = {"調製": "brew", "委託板": "board", "市集": "market", "出宮": "gate",
+              "標本": "specimen"}   # 標本（2026-12-22）＝付幾文錢看標本，記進藥材冊，但不會拿到藥材
+ITEM_MAP_KINDS = {"採藥": VOL_KEYS, "市集": VOL_KEYS, "標本": VOL_KEYS}   # 由 yakushi_items.py 解析；parse_map 跳過
 # 2026-12-18：【全景 id】鳳京全景（出宮後選要去哪個區域）；區域的「全景位置」＝在全景圖上的框
 MAP_KINDS = {"全景": {"背景"}, "區域": {"背景", "全景位置"}, "地點": {"區域", "位置", "背景", "開放", "設施"}, "路徑": {"從", "到", "點"}, "路人": {"外觀", "路線"},
              **ITEM_MAP_KINDS}
 # M4：支線與人物頁也寫在人物檔，由 yakushi_bonds.py 解析；這裡只登記段落種類，parse_npcs 跳過它們
 BOND_KINDS = {"支線": {"條件", "地點", "提示", "完成", "獎勵"}, "支線完成": set(), "人物頁": {"解鎖"}}
-NPC_KINDS = {"人物": {"外觀", "觀察", "觀察早", "觀察午", "觀察暮", "觀察夜"}, "日程": set(SLOTS), "接觸": set(), **BOND_KINDS}
+NPC_KINDS = {"人物": {"外觀", "相識", "夜裡醒著", "觀察", "觀察早", "觀察午", "觀察暮", "觀察夜"}, "日程": set(SLOTS), "接觸": set(), **BOND_KINDS}
 _HEAD = re.compile(r"^【\s*(\S+?)((?:\s+[^】\s]+)*)\s*】\s*(.*)$")
 _FIELD = re.compile(r"^([^\s：:「（(]{1,5})\s*[：:]\s*(.*)$")
 _LIST = re.compile(r"[、,，]+")
@@ -285,6 +286,10 @@ def parse_npcs(world: dict, files: list[tuple[str, str]], cast: dict[str, str]) 
                 f = b["fields"]
                 if "外觀" not in f:
                     raise _err(b, f"【人物 {pid}】要寫「外觀」（還沒認識時，資訊卡顯示這句）")
+                if "相識" in f and f["相識"][0] != "是":
+                    raise _err(b, "「相識」只能寫「是」（卯卯進宮前就認識的人，一開始就叫得出名字）", f["相識"][1])
+                if "夜裡醒著" in f and f["夜裡醒著"][0] != "是":
+                    raise _err(b, "「夜裡醒著」只能寫「是」（夜裡第一次接觸也播「初次」、算見過；不寫＝夜裡在睡覺）", f["夜裡醒著"][1])
                 obs = {}
                 for k, (v, _) in f.items():
                     if k == "觀察":
@@ -293,6 +298,10 @@ def parse_npcs(world: dict, files: list[tuple[str, str]], cast: dict[str, str]) 
                         obs[SLOTS[k[2:]]] = v
                 people[pid] = {"id": pid, "looks": f["外觀"][0], "observe": obs, "contact": {},
                                "schedule": {"base": None, "overrides": []}, "_b": b}
+                if "相識" in f:
+                    people[pid]["acquainted"] = True
+                if "夜裡醒著" in f:
+                    people[pid]["awake"] = True
             elif b["kind"] == "日程":
                 scheds.append(b)
             else:

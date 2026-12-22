@@ -90,10 +90,31 @@
   }
   // 拿到一味藥材：記進藥材冊，放得下就放進藥箱。fresh＝第一次認得；stored＝有放進藥箱
   function gainHerb(save, id) {
+    var fresh = learnHerb(save, id);
+    return { fresh: fresh, stored: satchelAdd(save, id, 1) === 1 };
+  }
+  // 只是認得（看過標本、別人教的）：記進藥材冊，不放進藥箱。回傳是不是第一次認得
+  function learnHerb(save, id) {
     if (!save.herbsSeen || typeof save.herbsSeen !== "object") save.herbsSeen = {};
     var fresh = !(own(save.herbsSeen, id) && save.herbsSeen[id] === true);
     save.herbsSeen[id] = true;
-    return { fresh: fresh, stored: satchelAdd(save, id, 1) === 1 };
+    return fresh;
+  }
+  // 發獎勵（日課、支線、委託、餘韻共用）：錢、許可、藥材、見識、信賴。who：信賴沒寫對象時算誰的。回傳畫面要顯示的內容
+  function grant(save, gives, who) {
+    return (gives || []).map(function (g) {
+      var o = { kind: g.kind };
+      if (g.kind === "herb") { var h = gainHerb(save, g.id); o.id = g.id; o.fresh = h.fresh; o.stored = h.stored; }
+      else if (g.kind === "learn") { o.id = g.id; o.fresh = learnHerb(save, g.id); }
+      else {
+        if (g.who) o.who = g.who;
+        o.n = g.n;
+        if (g.kind === "trust") o.total = addTrust(save, g.who || who, g.n);
+        else if (g.kind === "money") save.money = (save.money || 0) + g.n;
+        else if (g.kind === "pass") save.passes = (save.passes || 0) + g.n;
+      }
+      return o;
+    });
   }
 
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
@@ -596,18 +617,43 @@
     return null;
   }
 
+  // 賞錢、餘韻各記一個「給過了」的旗標（entry.paid／entry.after），重玩不會再給
+  function payBounty(save, entry, def) {
+    if (!def.bounty || entry.paid === true) return 0;
+    entry.paid = true;
+    save.money = (save.money || 0) + def.bounty;
+    return def.bounty;
+  }
+  function queueAftermath(save, entry, def, day) {
+    if (!def.aftermath || entry.after === true) return false;
+    entry.after = true;
+    if (!Array.isArray(save.aftermath)) save.aftermath = [];
+    save.aftermath.push({ caseId: def.id, day: day,
+      gives: (def.aftermath.trust || []).map(function (x) { return { who: x.who, n: x.n, total: addTrust(save, x.who, x.n) }; }) });
+    return true;
+  }
+  // 舊存檔：賞錢、餘韻寫好之前就通關的案件補發（餘韻從今天起一天一案）。回傳 {money, stories}
+  function backfill(save) {
+    var out = { money: 0, stories: 0 }, day = clockOf(save.time).day;
+    CASE_ORDER.forEach(function (id) {
+      var def = getCase(id), entry = own(save.cases, id) ? save.cases[id] : null;
+      if (!def || !entry || typeof entry !== "object" || entry.cleared !== true) return;
+      out.money += payBounty(save, entry, def);
+      if (queueAftermath(save, entry, def, day + out.stories)) out.stories++;
+    });
+    return out;
+  }
   function finish(save, run) {
     if (run.phase !== "done") return { error: "phase" };
     var def = getCase(run.caseId), entry = save.cases[run.caseId] || (save.cases[run.caseId] = {});
     var r = rating(run), order = "SABC";
     if (!entry.best || order.indexOf(r) < order.indexOf(entry.best)) entry.best = r;
     if (save.active === run.caseId) { syncTime(save); save.active = null; }
-    // M5e：第一次結案才給【餘韻】的信賴，後日談排到隔天早上（今日畫面播）
-    var after = null;
-    if (entry.cleared !== true && def.aftermath) {
-      after = (def.aftermath.trust || []).map(function (x) { return { who: x.who, n: x.n, total: addTrust(save, x.who, x.n) }; });
-      if (!Array.isArray(save.aftermath)) save.aftermath = [];
-      save.aftermath.push({ caseId: run.caseId, day: clockOf(save.time).day + 1, gives: after });
+    // 第一次結案才有：賞錢（當場進錢袋）、【餘韻】（M5e：信賴當場給，後日談排到隔天早上在今日畫面播）
+    var bounty = 0, after = false;
+    if (entry.cleared !== true) {
+      bounty = payBounty(save, entry, def);
+      after = queueAftermath(save, entry, def, clockOf(save.time).day + 1);
     }
     entry.cleared = true;
     Object.keys(run.identified).forEach(function (e) {
@@ -621,7 +667,7 @@
     (def.cast || []).forEach(function (c) { save.castSeen[c] = true; });
     var next = CASE_ORDER[CASE_ORDER.indexOf(run.caseId) + 1];
     if (next && save.unlocked.indexOf(next) < 0) save.unlocked.push(next);
-    run.result = { rating: r, monologues: monos, aftermath: !!after };
+    run.result = { rating: r, monologues: monos, aftermath: after, bounty: bounty };
     entry.last = run.result;
     entry.run = null;
     return run.result;
@@ -636,7 +682,9 @@
     var today = clockOf(save.time).day, due = [], left = [];
     save.aftermath.forEach(function (a) {
       var def = getCase(a.caseId);
-      if (a.day <= today && def && def.aftermath) due.push({ caseId: a.caseId, title: def.title, lines: def.aftermath.lines, gives: a.gives || [] });
+      if (a.day <= today && def && def.aftermath) {
+        due.push({ caseId: a.caseId, title: def.title, lines: def.aftermath.lines, gives: a.gives || [], extras: grant(save, def.aftermath.gives) });
+      }
       else if (def && def.aftermath) left.push(a);
     });
     save.aftermath = left;
@@ -678,7 +726,7 @@
     HOURS_PER_DAY: HOURS_PER_DAY, HOURS_PER_SLOT: HOURS_PER_SLOT, SLOT_KEYS: SLOT_KEYS,
     TRUST_MAX: TRUST_MAX, trustOf: trustOf, addTrust: addTrust,
     SATCHEL_MAX: SATCHEL_MAX, satchelOf: satchelOf, satchelCount: satchelCount, satchelHas: satchelHas,
-    satchelAdd: satchelAdd, satchelTake: satchelTake, gainHerb: gainHerb,
+    satchelAdd: satchelAdd, satchelTake: satchelTake, gainHerb: gainHerb, learnHerb: learnHerb, grant: grant,
     registerCalendar: registerCalendar, calendarEntry: calendarEntry, caseDays: caseDays, clockOf: clockOf, volumeAt: volumeAt,
     activeRun: activeRun, syncTime: syncTime, passTime: passTime, restSlot: restSlot, sleep: sleep,
     deadlineOf: deadlineOf, nextStory: nextStory,
@@ -689,7 +737,7 @@
     canPress: canPress, press: press,
     evidenceTags: evidenceTags, testable: testable, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy, remedyBox: remedyBox,
     placeCard: placeCard, boardShort: boardShort, submit: submit, currentRebuttal: currentRebuttal, present: present,
-    rating: rating, deepOption: deepOption, finish: finish, takeAftermath: takeAftermath, runClock: runClock
+    rating: rating, deepOption: deepOption, finish: finish, takeAftermath: takeAftermath, backfill: backfill, runClock: runClock
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PriTestYakushiCore = api;

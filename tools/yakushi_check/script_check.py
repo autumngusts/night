@@ -481,7 +481,8 @@ def real_world():
     assert [a["id"] for a in w["areas"]] == ["inner", "city", "huajie"], w["areas"]   # M6：宮外分南市、花街（2026-12-18）
     assert w["pano"]["id"] == "fengjing" and all(a["pos"] for a in w["areas"]), w["pano"]
     assert "gate" in next(p for p in w["places"] if p["id"] == "gate")["facilities"]
-    assert sorted(w["people"]) == ["handang", "liang", "qin", "xiaoman", "xuanshi", "zhou"], sorted(w["people"])
+    assert sorted(w["people"]) == ["duheng", "feitong", "gepo", "handang", "liang", "qin", "xiaoman",
+                                   "xuanshi", "xuejuan", "yuetang", "zhou"], sorted(w["people"])   # 2026-12-22：宮外的五人
     yb.load_bonds(w, {src[:-4] for src, _ in ys.CASE_FILES})   # "case1.txt" → "case1"
     xm = w["people"]["xiaoman"]
     assert [q["id"] for q in xm["quests"]] == ["xiaoman_1", "xiaoman_2", "xiaoman_3"], xm["quests"]
@@ -491,7 +492,19 @@ def real_world():
     assert xm["quests"][2]["finish"] == {"kind": "talk"}
     assert [p["id"] for p in xm["pages"]] == ["xiaoman_p1", "xiaoman_p2", "xiaoman_p3"]
     assert "trust2" in xm["contact"]
-    assert w["people"]["xuanshi"]["quests"] == []
+    assert w["people"]["xuanshi"]["quests"] == [] and w["people"]["duheng"]["quests"] == []   # 主線人物不做支線
+    outside = {"duheng", "gepo", "yuetang", "xuejuan", "feitong"}
+    assert {k for k, p in w["people"].items() if p.get("acquainted")} == outside, "卯卯進宮前就認識的人"
+    assert {k for k, p in w["people"].items() if p.get("awake")} == {"handang", "qin"}, "夜裡醒著的人"
+    for pid, p in w["people"].items():
+        if pid not in ("xuanshi", "duheng"):
+            assert len(p["quests"]) >= 3, f"{pid} 的支線至少 3 步"
+        assert len(p["pages"]) >= 3, f"{pid} 的人物頁至少 3 頁"
+    # 宮外最早午後才到得了（出宮耗 1 時段），每個宮外地點在午或暮要有人
+    area = {p["id"]: p["area"] for p in w["places"]}
+    for pl in (x for x in area if area[x] != "inner"):
+        who = [k for k, p in w["people"].items() for s in ("noon", "dusk") if p["schedule"]["base"].get(s, {}).get("place") == pl]
+        assert who, f"{pl} 午、暮都沒有人"
 
 
 check("yakushi_story/world、npc 通過", real_world)
@@ -1104,6 +1117,87 @@ def m5e_bad():
 
 
 check("M5e 錯誤：信賴、時段、日、餘韻", m5e_bad)
+
+
+# ---- 2026-12-22：劇情中途的「場景」、賞錢、餘韻的獎勵、日曆的「場景」 ----
+def light_and_reward():
+    assert BASE.count("【開場】\n") == 1
+    src = BASE.replace("【開場】\n", "【開場】\n場景：早\n旁白：天亮了。\n旁白：忙了一天。\n場景：夜\n旁白：天黑了。\n", 1)
+    src += AFTER.replace("信賴：小滿 1、周太醫 2\n", "信賴：小滿 1、周太醫 2\n獎勵：錢 30、許可 1、藥材 甘草、見識 砒霜\n")
+    d = ys.parse(src, "base.txt")
+    assert [ln.get("light") for ln in d["story"]["intro"][:3]] == ["morning", None, "night"], d["story"]["intro"][:3]
+    assert d["aftermath"]["gives"] == [{"kind": "money", "n": 30}, {"kind": "pass", "n": 1}, {"kind": "herb", "id": "gancao"},
+                                       {"kind": "learn", "id": "pishuang"}], d["aftermath"]
+    assert d["bounty"] == 0
+    head = next(ln for ln in BASE.splitlines() if ln.startswith("【案件"))
+    assert ys.parse(BASE.replace(head, head + "\n賞錢：200"), "base.txt")["bounty"] == 200
+    bad = [
+        (src.replace("場景：早\n", "場景：半夜\n"), "「場景」只能寫"),
+        (src + "\n【獨語】\n場景：夜\n", "後面要接台詞"),
+        (src.replace("旁白：過了幾天。\n", "場景：早\n旁白：過了幾天。\n"), "只能寫在【開場】"),
+        (src.replace("見識 砒霜", "見識 仙丹"), "仙丹"),
+        (src.replace("錢 30", "賞金 30"), "「獎勵」只能寫"),
+        (BASE.replace(head, head + "\n賞錢：很多"), "「賞錢」要寫數字"),
+    ]
+    for i, (text, needle) in enumerate(bad):
+        try:
+            ys.parse(text, "bad.txt")
+        except ys.ScriptError as e:
+            assert needle in str(e), f"{i}：{e}"
+            continue
+        raise AssertionError(f"沒有被擋下：{i} {needle}")
+
+
+check("劇情中途的「場景」、賞錢、餘韻的獎勵", light_and_reward)
+
+
+def real_calendar_light():
+    cast = ys.load_cast()
+    defs = {}
+    for src, _ in ys.CASE_FILES:
+        d = ys.parse((ys.STORY_DIR / src).read_text(encoding="utf-8"), src, cast)
+        defs[d["id"]] = d
+    cal = ys.load_calendar(defs)
+    light = {e["caseId"]: e.get("light") for e in cal["entries"]}
+    assert light == {"case0": "night", "case1": None, "case2": None, "case3": None, "case4": "night", "case5": "night"}, light
+    assert [v["title"] for v in cal["volumes"]] == ["入宮", "柳巷", "雙節", "冬至"], cal["volumes"]
+    for cid in ("case0", "case4", "case5"):   # 結尾都是隔天早上，不能還是夜景
+        assert defs[cid]["story"]["outro"][0].get("light") == "morning", cid
+    for cid, d in defs.items():
+        assert d["aftermath"] and d["aftermath"]["trust"] and d["aftermath"]["gives"], f"{cid} 要有餘韻"
+    assert defs["case0"]["bounty"] == 200 and defs["case2"]["bounty"] == 120, "劇情說的賞錢要進錢袋"
+
+
+check("日曆：深夜的案件固定夜景、卷名；六案都有餘韻、賞錢", real_calendar_light)
+
+
+SPEC_MAP = ITEM_MAP.replace("設施：市集", "設施：市集、標本", 1) + "\n【標本 b】老櫃子\n卷1：砒霜 3\n卷2：朱砂 2\n只能看。\n"
+
+
+def specimen_ok():
+    herbs = ys.load_herb_names()
+    w = yw.finalize(yw.parse_map(SPEC_MAP, "map.txt"))
+    yi.parse_map_items(w, SPEC_MAP.replace("【市集 b】", "【市集 b】後門的攤子"), "map.txt", herbs)
+    assert w["specimen"] == {"b": {"title": "老櫃子", "text": "只能看。", "vols": {"1": [{"id": "pishuang", "price": 3}], "2": [{"id": "zhusha", "price": 2}]}}}, w["specimen"]
+    assert w["shopNames"] == {"b": "後門的攤子"}
+    bad = [
+        (SPEC_MAP.replace("設施：市集、標本", "設施：市集", 1), "設施：標本"),
+        (SPEC_MAP.replace("朱砂 2", "砒霜 2"), "重複"),
+        (SPEC_MAP.replace("【標本 b】老櫃子", "【標本 b】"), "名稱"),
+        (SPEC_MAP.replace("砒霜 3", "砒霜"), "藥材 價錢"),
+        (SPEC_MAP[: SPEC_MAP.index("\n【標本")], "沒有【標本 b】"),
+    ]
+    for text, needle in bad:
+        w = yw.finalize(yw.parse_map(text, "map.txt"))
+        try:
+            yi.parse_map_items(w, text, "map.txt", herbs)
+        except ys.ScriptError as e:
+            assert needle in str(e), f"{needle}：{e}"
+            continue
+        raise AssertionError("沒有被擋下：" + needle)
+
+
+check("標本：付錢看、跨卷累加、錯誤寫法", specimen_ok)
 
 
 def m5e_trust_only():
