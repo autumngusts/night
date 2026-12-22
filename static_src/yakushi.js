@@ -1035,11 +1035,17 @@
     return '<button type="button" class="ys-btn ys-slot' + (id ? " ys-filled" : "") + '" data-ys-slot="' + slot + '"><span class="ys-slot-label">' + esc(label) + "</span>" +
       '<b class="ys-slot-card">' + esc(id ? cardName(def, id) : "＋") + "</b></button>";
   }
+  // 推理板、指認共用。缺關鍵的卡時怎麼填都過不了：時辰用完就直接提示重新調查；時辰還有剩，提交錯過一次才提示回去調查（不先爆雷）
+  function boardShortHtml(run) {
+    if (run.phase === "board" && run.hours > 0 && !run.submits) return "";
+    if (!Core.boardShort(run)) return "";
+    return '<p id="ys-board-short" class="ys-note ys-board-short">' + esc(t(!(run.hours > 0) ? "ys_board_short_out" : run.phase === "accuse" ? "ys_accuse_short_back" : "ys_board_short_back")) + "</p>";
+  }
   function screenBoard() {
     var run = curRun(), def = curDef();
     if (!run || !def || run.phase === "done") { ui.screen = "title"; return screenTitle(); }
     if (run.phase === "accuse") return screenAccuse(run, def);
-    var h = '<div id="ys-board" class="ys-panel">' + (ui.boardFeedback ? '<p id="ys-board-feedback" class="ys-spot-text">' + esc(ui.boardFeedback) + "</p>" : "") + '<div class="ys-slots">';
+    var h = '<div id="ys-board" class="ys-panel">' + (ui.boardFeedback ? '<p id="ys-board-feedback" class="ys-spot-text">' + esc(ui.boardFeedback) + "</p>" : "") + boardShortHtml(run) + '<div class="ys-slots">';
     SLOT_KEYS.forEach(function (k) { h += slotHtml(def, run, k, t("ys_slot_" + k)); });
     if (def.deep) h += slotHtml(def, run, "deep", def.deep.label + " " + t("ys_deep_hint"));
     h += '</div><h3 class="ys-sub">' + esc(t("ys_cards")) + '</h3><div class="ys-tabs">';
@@ -1054,7 +1060,7 @@
   }
   function screenAccuse(run, def) {
     var r = Core.currentRebuttal(run), who = r ? whoName(def, r.who) : "";
-    var h = '<div id="ys-accuse" class="ys-panel"><h2 class="ys-sub">' + esc(t("ys_accuse")) + '</h2><p id="ys-accuse-claim" class="ys-spot-text">' +
+    var h = '<div id="ys-accuse" class="ys-panel"><h2 class="ys-sub">' + esc(t("ys_accuse")) + '</h2>' + boardShortHtml(run) + '<p id="ys-accuse-claim" class="ys-spot-text">' +
       (who ? "<b>" + esc(who) + "</b>　" : "") + esc(r ? r.claim : "") + '</p><p id="ys-trust" class="ys-note">' + esc(t("ys_trust", { n: run.trust })) +
       '</p><p id="ys-accuse-reply" class="ys-note">' + esc(ui.accuseReply) + '</p><h3 class="ys-sub">' + esc(t("ys_present")) + '</h3><div class="ys-tabs">';
     run.cards.forEach(function (c) {
@@ -1072,7 +1078,8 @@
     // 正在反駁的人站在台上（who 可能是人物卡，就從卡名認人）
     var face = r ? portraitOf(personName(r.who, def) ? r.who : personIn(who, def), def) : "";
     return workHtml({ kind: "accuse", run: run, hud: hoursBar(run), face: face || maomaoFace(["sharp"]), over: h + "</div>",
-      side: smallBtn("ys-restart", "ys_restart", false, true) + smallBtn("ys-back-title", "ys_back_title", false, true) });
+      side: (run.hours > 0 && Core.boardShort(run) ? smallBtn("ys-board-back", "ys_board_back") : "") +   // 缺反駁的卡：不讓玩家卡在指認
+        smallBtn("ys-restart", "ys_restart", false, true) + smallBtn("ys-back-title", "ys_back_title", false, true) });
   }
   function boardClick(d, run, def) {
     if (!run || !def) return false;
@@ -1413,7 +1420,7 @@
     }
     beginCase(id);
   }
-  // 已通關的案件是回顧（照舊用劇本時辰、不動日曆）；其他走日曆模式（M3a）
+  // 已通關的案件是回顧（不動日曆）；其他走日曆模式（M3a）
   function beginCase(id) {
     var cleared = !!(state.cases[id] && state.cases[id].cleared);
     var run = Core.startCase(state, id, cleared ? null : { world: true });
@@ -1616,7 +1623,7 @@
       case "ys-places-btn": ui.placesOpen = !ui.placesOpen; render(); break;
       case "ys-board-back":
         if (run && Core.backToInvestigate(run).ok) {
-          ui.screen = "investigate"; ui.selCard = null; ui.boardFeedback = ""; ui.hoursOutShown = false; done();
+          ui.screen = "investigate"; ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.hoursOutShown = false; done();
         }
         break;
       case "ys-restart": restartCase(ui.caseId); break;

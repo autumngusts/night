@@ -206,20 +206,18 @@
   }
 
   // startCase(save, caseId, opts) → run|{error}
-  //   opts.world：日曆模式（M3a）。時間跳到劇情日早上（已過就從現在），期限＝今天早上起算 caseDays 天；save.active 設為這一案。
-  //   沒有 opts：回顧模式，照舊用劇本的「時辰」，不動日曆。
+  //   opts.world：日曆模式（M3a）。時間跳到劇情日早上（已過就從現在），期限＝從現在起算 caseDays 天（2026-12-22：原本從今天早上起算，午後才開始或當天重新調查會少掉已過的時辰）；save.active 設為這一案。
+  //   沒有 opts：回顧模式，不動日曆；時辰和日曆模式一樣是期限天數（2026-12-22：只給劇本的時辰時，回顧比第一次玩還難湊齊證據）。
   function startCase(save, caseId, opts) {
     var def = getCase(caseId);
     if (!def) return { error: "case" };
     if (save.unlocked.indexOf(caseId) < 0) return { error: "locked" };
-    var world = !!(opts && opts.world), hours = def.hours;
+    var world = !!(opts && opts.world), hours = Math.max(def.hours, caseDays(caseId) * HOURS_PER_DAY);
     if (world) {
       if (save.active && save.active !== caseId) return { error: "busy" };
       syncTime(save);   // 重新調查時，舊 run 用掉還沒記上的時辰先記到日曆
       var e = calendarEntry(caseId);
       if (e && save.time < storyStart(e)) save.time = storyStart(e);
-      hours = Math.floor(save.time / HOURS_PER_DAY) * HOURS_PER_DAY + caseDays(caseId) * HOURS_PER_DAY - save.time;
-      hours = Math.max(hours, def.hours);   // 午後才開始／重新調查時，至少給劇本需要的時辰（qa 2026-12-16）
     }
     var run = {
       caseId: caseId, hours: hours, stamina: START_STAMINA, trust: START_TRUST, place: def.startPlace,
@@ -394,10 +392,13 @@
     return { ok: true };
   }
   // backToInvestigate(run) → {ok:true}|{error:"phase"|"hours"}
-  //   自願進推理板（phase "board"）且時辰還沒用完（hours>0）才能回去調查；時辰用完、指認中、結案都不行。
+  //   指認中只有一種情況能回去：時辰還有剩、但手上缺了可反駁的卡（boardShort），不然會卡在指認。那次提交不算次數（2026-12-22）
+  //   自願進推理板（phase "board"）且時辰還沒用完（hours>0）才能回去調查；時辰用完、結案都不行，指認中只有上面那種例外。
   function backToInvestigate(run) {
-    if (run.phase !== "board") return { error: "phase" };
+    var stuck = run.phase === "accuse" && boardShort(run);
+    if (run.phase !== "board" && !stuck) return { error: "phase" };
     if (!(run.hours > 0)) return { error: "hours" };
+    if (stuck) { run.submits = Math.max(0, run.submits - 1); run.accuseStep = 0; run.trust = START_TRUST; }
     run.phase = "investigate";
     return { ok: true };
   }
@@ -416,6 +417,10 @@
   }
   function candidates(tags) { return H().filter(tags); }
 
+  // 推理板上不留手上已經沒有的卡（重新鑑定會換掉藥材卡；qa 2026-12-22）
+  function dropLostBoard(run) {
+    SLOTS.concat(["deep"]).forEach(function (k) { if (run.board[k] && !has(run, run.board[k])) run.board[k] = null; });
+  }
   function identify(run, evidenceId, herbId) {
     if (run.phase !== "investigate") return { error: "phase" };
     var c = cardDef(getCase(run.caseId), evidenceId);
@@ -426,7 +431,10 @@
     run.identified[evidenceId] = herbId;
     if (prev && prev !== herbId) {
       var still = Object.keys(run.identified).some(function (e) { return run.identified[e] === prev; });
-      if (!still) run.cards = run.cards.filter(function (x) { return x !== "herb:" + prev; });
+      if (!still) {
+        run.cards = run.cards.filter(function (x) { return x !== "herb:" + prev; });
+        dropLostBoard(run);
+      }
     }
     addCard(run, "herb:" + herbId);
     if (herbId !== c.herb && prev !== herbId) spend(run, 1);     // §5.1：錯誤不公開，只多扣 1 時辰（重選同一味不再扣）
@@ -498,6 +506,20 @@
     if (cardId !== null && !has(run, cardId)) return { error: "card" };
     run.board[slot] = cardId;
     return { ok: true };
+  }
+  // 手上的卡（加上還能想通的疑點）夠不夠指認：正解 4 張、每段辯解至少 1 張可反駁的卡。
+  // 不夠就怎麼填都過不了，畫面要提示回去調查或重新調查（2026-12-22）
+  function boardShort(run) {
+    var def = getCase(run.caseId), got = run.cards.slice(), again = true;
+    function ok(c) { return got.indexOf(c) >= 0; }
+    while (again) {
+      again = false;
+      (def.puzzles || []).forEach(function (q) {
+        if (run.solved[q.id] || !(q.requires || []).every(ok) || !q.answer.every(ok)) return;
+        q.gives.forEach(function (c) { if (!ok(c)) { got.push(c); again = true; } });
+      });
+    }
+    return !SLOTS.every(function (s) { return ok(def.solution[s]); }) || !(def.rebuttals || []).every(function (r) { return r.accepts.some(ok); });
   }
   function submit(run) {
     if (run.phase !== "board") return { error: "phase" };
@@ -647,6 +669,7 @@
     }
     if (!run.board || typeof run.board !== "object" || Array.isArray(run.board)) run.board = {};
     SLOTS.concat(["deep"]).forEach(function (k) { if (!own(run.board, k) || run.board[k] === undefined) run.board[k] = null; });
+    if (Array.isArray(run.cards) && run.phase !== "done") dropLostBoard(run);
     return run;
   }
 
@@ -665,7 +688,7 @@
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
     canPress: canPress, press: press,
     evidenceTags: evidenceTags, testable: testable, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy, remedyBox: remedyBox,
-    placeCard: placeCard, submit: submit, currentRebuttal: currentRebuttal, present: present,
+    placeCard: placeCard, boardShort: boardShort, submit: submit, currentRebuttal: currentRebuttal, present: present,
     rating: rating, deepOption: deepOption, finish: finish, takeAftermath: takeAftermath, runClock: runClock
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -32,11 +32,11 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
     var C = window.PriTestYakushiCore, d = C.getCase("case0");
     return JSON.parse(JSON.stringify({ hours: C.caseDays("case0") * C.HOURS_PER_DAY, skits: d.skits || [] }));
   });
-  // 日曆模式（重新）開始時的時辰：從今天早上起算期限天數
+  // 日曆模式（重新）開始時的時辰：從現在起算期限天數（2026-12-22 改；舊規格從今天早上起算，午後開始會變少）
   async function worldHours(id) {
     return page.evaluate(function (id) {
-      var C = window.PriTestYakushiCore, s = window.PriTestYakushi._debugState();
-      return (Math.floor(s.time / C.HOURS_PER_DAY) + C.caseDays(id)) * C.HOURS_PER_DAY - s.time;
+      var C = window.PriTestYakushiCore;
+      return C.caseDays(id) * C.HOURS_PER_DAY;
     }, id);
   }
   function skitTitle(type, ref, def) {
@@ -197,6 +197,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-story-next");
   assert.ok(await expectSkit("board", null, "「推理前」"), "序章要有「推理前」的小劇場");
   assert.strictEqual(await page.locator("#ys-board").count(), 1);
+  assert.strictEqual(await page.locator("#ys-board-short").count(), 0, "手上的卡夠用時不提示湊不齊");
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0, "時辰用完不能回去調查");
 
   // M3a：日曆上的案件「回標題」先回到今日畫面；推理中不能休息
@@ -338,10 +339,11 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-story-next");
   r = await run(); assert.strictEqual(r.phase, "board"); assert.strictEqual(r.hours, 0);
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0);
+  assert.ok((await page.textContent("#ys-board-short")).indexOf("重新調查此案") >= 0, "時辰用完又缺關鍵的卡，要告訴玩家可以重新調查");
   await tap("#ys-restart"); await tap("#ys-ask-yes");
   await enterCase1();
   r = await run();
-  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, await worldHours("case1"), "重新調查：期限從今天早上重新算");
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, await worldHours("case1"), "重新調查：期限從現在重新算");
   assert.deepStrictEqual(r.cards, []);
   assert.strictEqual(await page.locator("#ys-to-board").count(), 1);
 
@@ -664,8 +666,20 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
     var r = document.getElementById("ys-board-feedback").getBoundingClientRect(), o = document.querySelector(".ys-over").getBoundingClientRect();
     return r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
   }), "提交後的結果要在畫面內");
+  // 正解 4 張都有、第 2 段辯解的卡都沒拿到：指認不能變死路，要提示並能回去調查（qa 2026-12-22）
+  await p2.evaluate(function () {
+    var r = window.PriTestYakushi._debugRun(), C = window.PriTestYakushiCore, d = C.getCase("case1");
+    r.cards = r.cards.concat(C.SLOTS.map(function (k) { return d.solution[k]; })).filter(function (c, i, a) { return a.indexOf(c) === i && d.rebuttals[1].accepts.indexOf(c) < 0; });
+    C.SLOTS.forEach(function (k) { r.board[k] = d.solution[k]; });
+    d.puzzles.forEach(function (q) { r.solved[q.id] = true; });
+  });
+  await p2.dispatchEvent("#ys-submit", "click");
+  assert.strictEqual(await p2.locator("#ys-accuse").count(), 1);
+  assert.ok((await p2.textContent("#ys-board-short")).indexOf("回去調查") >= 0);
+  await p2.dispatchEvent("#ys-board-back", "click");
+  assert.strictEqual(await p2.evaluate(function () { return window.PriTestYakushi._debugRun().phase; }), "investigate");
   await p2.dispatchEvent("#ys-full", "click");
-  await p2.dispatchEvent("[data-ys-board-card]", "click");
+  await p2.dispatchEvent("#ys-cards-btn", "click");
   assert.strictEqual(await full2(), false, "按 ✕ 退出後，重繪不能又自動鋪滿");
   await ctx2.close();
 

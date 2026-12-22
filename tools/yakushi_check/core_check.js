@@ -105,7 +105,7 @@ test("startCase（日曆模式）：別的案件進行中就不能開始；重�
   Core.visit(run, "s_sick");
   var again = Core.startCase(s, "case0", { world: true });
   assert.strictEqual(s.time, 13);
-  assert.strictEqual(again.hours, 23, "期限從今天早上重新算");
+  assert.strictEqual(again.hours, 24, "期限從現在重新算 2 天（2026-12-22 改；舊規格從今天早上算＝23）");
 });
 test("syncTime：案件內用掉的時辰記到日曆上", function () {
   var s = Core.newSave(), run = Core.startCase(s, "case0", { world: true });
@@ -131,25 +131,27 @@ test("passTime：期限中途用完，時間仍完整前進 n", function () {
   assert.ok(Core.passTime(s, 5).ok);
   assert.strictEqual(s.time, 17); assert.strictEqual(run.hours, 0); assert.strictEqual(run.phase, "board");
 });
-test("startCase（日曆模式）：晚開始也至少給劇本時辰", function () {
-  var s = Core.newSave(); s.time = 12 + 11;        // 第 2 日夜裡最後一個時辰，期限只剩 1 天多
-  var run = Core.startCase(s, "case0", { world: true });
-  assert.strictEqual(run.hours, 13);               // 今天早上起算 2 天＝24-11＝13 ≥ 8
-  var t = Core.newSave(); t.time = 35;             // 第 3 日夜裡最後一個時辰：今天早上起算只剩 13，但劇本要 8 → 13
-  assert.strictEqual(Core.startCase(t, "case0", { world: true }).hours, 13);
-  var u = Core.newSave(); u.time = 12 + 11;
+// 2026-12-22：期限從開始的那一刻算。舊規格從今天早上算，夜裡開始序章只剩 1 時辰、只能靠「至少劇本時辰」補
+test("startCase（日曆模式）：晚開始也給滿期限天數，且至少劇本時辰", function () {
+  [12, 12 + 6, 12 + 11, 35].forEach(function (t) {
+    var s = Core.newSave(); s.time = t;
+    assert.strictEqual(Core.startCase(s, "case0", { world: true }).hours, 24, "第 " + t + " 時辰開始");
+  });
+  var def = Core.getCase("case0"), old = def.hours, u = Core.newSave();
   Core.registerCalendar({ volumes: TCAL.volumes, entries: [{ caseId: "case0", volume: 1, day: 2, days: 1 }] });
+  def.hours = 15;
   try {
-    assert.strictEqual(Core.startCase(u, "case0", { world: true }).hours, 8, "期限 1 天、夜裡開始 → 至少劇本的 8 時辰");
-  } finally { Core.registerCalendar(TCAL); }   // 失敗時也換回，避免後面的測試連鎖失敗
+    assert.strictEqual(Core.startCase(u, "case0", { world: true }).hours, 15, "期限 1 天，劇本要 15 時辰 → 15");
+  } finally { def.hours = old; Core.registerCalendar(TCAL); }   // 失敗時也換回，避免後面的測試連鎖失敗
 });
 test("normalizeSave：未來版本（v>2）不會被當成 v1 重算時間", function () {
   var s = Core.normalizeSave({ v: 3, time: 50 });
   assert.strictEqual(s.time, 50);
 });
-test("回顧（非日曆模式）：照舊用劇本時辰、不動日曆", function () {
+// 2026-12-22：回顧原本只給劇本的時辰（舊期望值 8），比第一次玩的日曆模式還緊、幾乎湊不齊證據；改成和期限一樣長
+test("回顧（非日曆模式）：時辰和日曆模式一樣長、不動日曆", function () {
   var s = Core.newSave(), run = Core.startCase(s, "case0");
-  assert.strictEqual(run.world, false); assert.strictEqual(run.hours, 8); assert.strictEqual(s.active, null);
+  assert.strictEqual(run.world, false); assert.strictEqual(run.hours, Math.max(Core.getCase("case0").hours, Core.caseDays("case0") * Core.HOURS_PER_DAY)); assert.strictEqual(s.active, null);
   Core.visit(run, "s_sick"); Core.syncTime(s);
   assert.strictEqual(s.time, 0);
 });
@@ -193,17 +195,23 @@ test("finish：日曆上的案件結案後清掉 active，時間保留", functio
   Core.finish(s, run);
   assert.strictEqual(s.active, null); assert.strictEqual(s.time, 13);
 });
+// 以下測「行動扣幾個時辰」，固定從劇本的時辰（8）開始算（回顧模式實際給的時辰見上面的「回顧」測試）
+function start8(save, id) {
+  var r = Core.startCase(save, id);
+  if (!r.error) r.hours = Core.getCase(id).hours;
+  return r;
+}
 test("startCase：鎖住的案件不能開始", function () {
   var s = Core.newSave();
   assert.deepStrictEqual(Core.startCase(s, "case1"), { error: "locked" });
   assert.deepStrictEqual(Core.startCase(s, "nope"), { error: "case" });
-  var r = Core.startCase(s, "case0");
+  var r = start8(s, "case0");
   assert.strictEqual(r.hours, 8); assert.strictEqual(r.place, "p1"); assert.strictEqual(r.phase, "investigate");
   assert.strictEqual(s.cases.case0.run, r);
   assert.deepStrictEqual(r.patients.pt, { level: 0, cured: false, lost: false });
 });
 test("visit：同場所才能查、扣時辰、不能重複、requires 未滿足會鎖", function () {
-  var r = Core.startCase(Core.newSave(), "case0");
+  var r = start8(Core.newSave(), "case0");
   assert.deepStrictEqual(Core.visit(r, "s_pot"), { error: "place" });
   assert.deepStrictEqual(Core.visit(r, "s_talk"), { error: "locked" });
   var v = Core.visit(r, "s_sick");
@@ -211,7 +219,7 @@ test("visit：同場所才能查、扣時辰、不能重複、requires 未滿足
   assert.deepStrictEqual(Core.visit(r, "s_sick"), { error: "done" });
 });
 test("move：換場所扣 1，同場所 0；cost 欄位生效", function () {
-  var r = Core.startCase(Core.newSave(), "case0");
+  var r = start8(Core.newSave(), "case0");
   assert.deepStrictEqual(Core.move(r, "p1"), { ok: true, cost: 0 });
   assert.deepStrictEqual(Core.move(r, "p2"), { ok: true, cost: 1 });
   Core.visit(r, "s_led");
@@ -219,7 +227,7 @@ test("move：換場所扣 1，同場所 0；cost 欄位生效", function () {
   assert.deepStrictEqual(Core.move(r, "zz"), { error: "place" });
 });
 test("時辰用完強制進入推理板，之後不能調查", function () {
-  var r = Core.startCase(Core.newSave(), "case0");
+  var r = start8(Core.newSave(), "case0");
   r.hours = 1;
   Core.visit(r, "s_sick");
   assert.strictEqual(r.hours, 0); assert.strictEqual(r.phase, "board");
@@ -233,7 +241,7 @@ test("cardInfo：一般卡與 herb: 卡", function () {
 });
 
 function ready() {   // 拿到芋頭與病人症狀的 run
-  var r = Core.startCase(Core.newSave(), "case0");
+  var r = start8(Core.newSave(), "case0");
   Core.visit(r, "s_sick"); Core.move(r, "p2"); Core.visit(r, "s_pot");
   return r;
 }
@@ -248,7 +256,7 @@ test("candidates：真藥材一定在候選裡", function () {
   assert.ok(ids.indexOf("banxia") >= 0 && ids.indexOf("tiannanxing") >= 0);
 });
 test("identify：對的不扣時辰、錯的扣 1，都不公開對錯；重鑑定會換卡", function () {
-  var r0 = Core.startCase(Core.newSave(), "case0");
+  var r0 = start8(Core.newSave(), "case0");
   assert.deepStrictEqual(Core.identify(r0, "ev_tu", "banxia"), { error: "missing" });
   assert.deepStrictEqual(Core.identify(r0, "ev_led", "banxia"), { error: "evidence" });
   var r = ready(), h0 = r.hours;
@@ -366,7 +374,7 @@ test("deepOption：放對應卡選該項，沒放選 none", function () {
 });
 test("finish：記評價、解鎖下一案、記圖鑑與獨語與人物", function () {
   var s = Core.newSave();
-  var r = Core.startCase(s, "case0");
+  var r = start8(s, "case0");
   Core.visit(r, "s_sick"); Core.move(r, "p2"); Core.visit(r, "s_pot"); Core.visit(r, "s_led");
   Core.move(r, "p1"); Core.visit(r, "s_talk");
   // 病人證言 tes_pt 也拿來放深層臆測
@@ -390,7 +398,7 @@ test("finish：記評價、解鎖下一案、記圖鑑與獨語與人物", funct
 
 // ===== 最終審查修正（2026-11-24）=====
 test("backToInvestigate：自願進推理板、時辰有剩才能返回調查", function () {
-  var r = Core.startCase(Core.newSave(), "case0");
+  var r = start8(Core.newSave(), "case0");
   assert.deepStrictEqual(Core.backToInvestigate(r), { error: "phase" });   // 還在調查
   Core.toBoard(r);
   assert.deepStrictEqual(Core.backToInvestigate(r), { ok: true });
@@ -404,7 +412,7 @@ test("backToInvestigate：自願進推理板、時辰有剩才能返回調查", 
 });
 test("normalizeRun：案件不符丟棄、補齊病人與推理板欄位", function () {
   assert.strictEqual(Core.normalizeRun(TCASE, null), null);
-  var r = Core.startCase(Core.newSave(), "case0");
+  var r = start8(Core.newSave(), "case0");
   assert.strictEqual(Core.normalizeRun(TCASE, Object.assign({}, r, { caseId: "case1" })), null);
   delete r.patients.pt; delete r.board.deep; delete r.board.why;
   var n = Core.normalizeRun(TCASE, r);
@@ -680,4 +688,42 @@ test("M5e：調查點的時段／日／信賴條件、小劇場「日 N 時段�
   assert.deepStrictEqual(kept.aftermath[0].gives, [{ who: "zhou", n: 1, total: 1 }]);
 });
 
+test("boardShort：缺正解的卡、或某段辯解沒有卡可反駁，就提示湊不齊；能用疑點補上的不算缺", function () {
+  var s = Core.newSave(), r = start8(s, "case0"), d = Core.getCase("case0");
+  assert.strictEqual(Core.boardShort(r), true, "什麼都沒查");
+  Core.SLOTS.forEach(function (k) { Core.addCard(r, d.solution[k]); });
+  d.rebuttals.forEach(function (b) { Core.addCard(r, b.accepts[0]); });
+  assert.strictEqual(Core.boardShort(r), false);
+  r.cards = r.cards.filter(function (c) { return c !== d.solution.why; });
+  assert.strictEqual(Core.boardShort(r), true, "少一張正解");
+  // 少的那張能從疑點推出來（連鎖兩段）就不算缺，而且不會真的改到 run
+  var old = d.puzzles, before = JSON.stringify(r);
+  d.puzzles = [{ id: "t2", question: "", requires: ["t_mid"], answer: ["t_mid"], gives: [d.solution.why] },
+    { id: "t1", question: "", requires: [], answer: [d.solution.who], gives: ["t_mid"] }];
+  try { assert.strictEqual(Core.boardShort(r), false, "兩段疑點可以補上"); } finally { d.puzzles = old; }
+  assert.strictEqual(JSON.stringify(r), before);
+});
+test("重新鑑定換掉藥材卡時，推理板上的舊卡一起清掉；讀檔時也清", function () {
+  var d = Core.getCase("case0"), r = start8(Core.newSave(), "case0"), ev = Object.keys(d.cards).filter(function (k) { return d.cards[k].herb === "banxia"; })[0];
+  Core.addCard(r, ev); Core.identify(r, ev, "banxia"); r.phase = "board";
+  assert.ok(Core.placeCard(r, "what", "herb:banxia").ok);
+  r.phase = "investigate"; Core.identify(r, ev, "tiannanxing");
+  assert.strictEqual(r.board.what, null, "手上沒有生半夏了");
+  r.board.who = "p_none"; Core.normalizeRun(d, r);
+  assert.strictEqual(r.board.who, null);
+});
+test("指認中缺反駁的卡：時辰還有剩就能回去調查、不多算提交；不缺或時辰用完就不行", function () {
+  var d = Core.getCase("case0"), r = start8(Core.newSave(), "case0"), last = d.rebuttals[d.rebuttals.length - 1];
+  Core.SLOTS.forEach(function (k) { Core.addCard(r, d.solution[k]); });
+  d.rebuttals.forEach(function (b) { Core.addCard(r, b.accepts[0]); });
+  r.phase = "accuse"; r.submits = 1;
+  assert.deepStrictEqual(Core.backToInvestigate(r), { error: "phase" }, "卡夠用時不能中途離開指認");
+  var old = last.accepts;
+  last.accepts = ["t_none"];
+  try {
+    r.hours = 0; assert.deepStrictEqual(Core.backToInvestigate(r), { error: "hours" });
+    r.hours = 5; r.trust = 1; assert.ok(Core.backToInvestigate(r).ok);
+    assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.submits, 0); assert.strictEqual(r.trust, 3);
+  } finally { last.accepts = old; }
+});
 console.log("\n" + passed + " passed");
