@@ -369,6 +369,9 @@
 .ts-m2-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
 .ts-wrap .ts-m2-preset { min-height: 3rem; font-weight: bold; padding: 0.4rem; }
 .ts-wrap .ts-m2-preset[aria-pressed="true"] { color: var(--ts-paper-2); background: var(--ts-ink); }
+.ts-m2-scales { grid-template-columns: repeat(2, 1fr); margin-bottom: 0.6rem; }
+.ts-m2-scales span { display: block; font-size: 1.2rem; }
+.ts-m2-scales small { display: block; font-weight: normal; }
 .ts-m2-exts { display: grid; gap: 0.5rem; margin: 0.6rem 0; }
 .ts-m2-ext { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.55rem 0.7rem; border: 1px solid var(--ts-line); background: var(--ts-paper); cursor: pointer; }
 .ts-m2-ext input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0.2rem 0 0; }
@@ -404,10 +407,23 @@
 .ts-wrap .ts-m2-lv3 { border-bottom-color: var(--ts-up); }
 .ts-wrap .ts-m2-rate[aria-pressed="true"] { color: var(--ts-paper-2); background: var(--ts-ink); }
 
-.ts-m2-guess { display: flex; gap: 0.35rem; align-items: stretch; margin: 0.4rem 0 0.8rem; }
-.ts-wrap .ts-m2-guess-input { flex: 1 1 4rem; min-width: 0; width: 4rem; font-size: 1.6rem; text-align: center; }
-.ts-wrap .ts-m2-nudge { flex: none; min-width: 2.9rem; min-height: 2.9rem; padding: 0.2rem; }
+/* 數字自己一行、加減鍵在下面：同一行時手機的輸入框會被擠到看不見 */
+.ts-m2-guess { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0 0.8rem; }
+.ts-wrap .ts-m2-guess-input { flex: 1 1 100%; min-width: 0; text-align: center; }
+.ts-wrap .ts-m2-nudge { flex: 1 1 0; min-width: 2.9rem; min-height: 2.9rem; padding: 0.2rem; }
 
+/* 100 分制的選分：直接輸入、加減、滑桿 */
+.ts-m2-picker { margin: 0.8rem 0; accent-color: var(--ts-muted); }
+.ts-m2-picker.ts-m2-lv1 { accent-color: var(--ts-down); }
+.ts-m2-picker.ts-m2-lv2 { accent-color: var(--ts-gold); }
+.ts-m2-picker.ts-m2-lv3 { accent-color: var(--ts-up); }
+/* 用 id＋!important：style.css 對觸控裝置的輸入框強制 16px，優先順序很高 */
+#ts-bet-predict.ts-m2-guess-input { font-size: 1.6rem !important; }
+#ts-m2-num.ts-m2-guess-input { font-size: 2.4rem !important; }
+.ts-wrap .ts-m2-picker .ts-m2-guess-input { font-family: Georgia, "Noto Serif TC", serif; line-height: 1.2; }
+.ts-m2-feel { margin: 0; text-align: center; font-size: 1.1rem; font-weight: bold; }
+.ts-m2-picker input[type="range"] { display: block; width: 100%; height: 2.75rem; margin: 0; touch-action: pan-y; }
+.ts-m2-ends { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--ts-muted); }
 .ts-m2-score { text-align: center; padding: 0.5rem; border-bottom: 1px solid var(--ts-line); }
 .ts-m2-score strong { display: block; font-family: Georgia, "Noto Serif TC", serif; font-size: 3.4rem; line-height: 1.1; }
 .ts-m2-score em { font-style: normal; font-weight: bold; }
@@ -426,7 +442,7 @@
 .ts-m2-goal-line { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: #ffc83d; box-shadow: 0 0 0 1px #6b4e00; }
 .ts-m2-formula { overflow-wrap: anywhere; }
 
-.ts-m2-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.5rem; }
+.ts-m2-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: 0.5rem; }
 .ts-m2-card { padding: 0.5rem 0.7rem; border: 1px solid var(--ts-line); background: var(--ts-paper); }
 .ts-m2-card p { margin: 0.15rem 0; font-size: 0.9rem; }
 .ts-m2-card-head { display: flex; justify-content: space-between; gap: 0.6rem; }

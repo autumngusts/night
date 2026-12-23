@@ -359,12 +359,39 @@ check("scale 100: thresholds scale with the unit", function () {
   s = rateAll(s, [20, 40, 51]); // 37.0
   assert.strictEqual(M.achievement(s, 370, 300), 86);
   assert.deepStrictEqual([50, 51, 100, 200, 201].map(function (d) { return M.pointsFor(s, d); }), [3, 2, 2, 1, 0]);
+  assert.strictEqual(mk({}, 3).config.scale, 10); assert.strictEqual(mk({}, 3, { scale: 37 }).config.scale, 10, "only 10 or 100");
+});
+
+check("scale 100: goals cover 1-99, rating limits, zones and swans follow the unit", function () {
+  var seen = {}, lo = 99, hi = 1;
+  for (var seed = 1; seed <= 1500; seed++) {
+    var g = act(mk({}, 3, { scale: 100, seed: seed * 7919 }), { type: "startBetting" }).current.goal;
+    seen[g] = 1; lo = Math.min(lo, g); hi = Math.max(hi, g);
+  }
+  assert.ok(lo === 1 && hi === 99 && Object.keys(seen).length === 99, [lo, hi, Object.keys(seen).length].join());
+  function at(ext, fix) { return toRate(mk(ext, 4, { scale: 100 }), fix); }
+  var s = at({ wind: true }, {}), id = M.pendingRaters(s)[0];
+  s.current.windHolder = id; s.current.windCard = "up";
+  var up = M.allowedRatings(s, id); assert.deepStrictEqual([up[0], up[up.length - 1], up.length], [60, 99, 40]);
+  s.current.windCard = "down";
+  var dn = M.allowedRatings(s, id); assert.deepStrictEqual([dn[0], dn[dn.length - 1], dn.length], [1, 40, 40]);
+  [0, 100, 5.5, 41].forEach(function (v) { assert.strictEqual(M.rateError(s, id, v), "ts_err_mf_rating"); });
+  [[1, 1, 33], [33, 1, 33], [34, 34, 66], [66, 34, 66], [67, 67, 99], [99, 67, 99]].forEach(function (z) {
+    var q = rateAll(at({ guess: true }, { goal: z[0], event: "trial" }), [50, 50, 50]);
+    assert.deepStrictEqual(M.goalZone(q), { from: z[1], to: z[2] });
+  });
+  function avg(event, vals) { return rateAll(at({}, { event: event, goal: 50 }), vals).lastSettlement.avg10; }
+  assert.strictEqual(avg(null, [47, 48, 50]), 483);
+  assert.strictEqual(avg("fomo", [69, 70, 95]), 827);   // 69、80、99（上限）
+  assert.strictEqual(avg("lull", [1, 50, 98]), 498);    // 25.5、50、74
+  function cancelled(vals) { return betAll(rateAll(at({ guess: true }, { event: "cancel", goal: 50 }), vals), function () { return [0, 500]; }).lastSettlement.cancelled; }
+  assert.deepStrictEqual([cancelled([45, 45, 45]), cancelled([55, 55, 55]), cancelled([44, 45, 45]), cancelled([55, 55, 56])], [true, true, false, false]);
 });
 
 check("full games with every extension: chips conserved, summary and standings consistent", function () {
   for (var seed = 1; seed <= 60; seed++) {
     var n = 3 + seed % 6;
-    var s = mk(ALL, n, { seed: seed * 7907 });
+    var s = mk(ALL, n, { seed: seed * 7907, scale: seed % 2 ? 10 : 100 });
     var bank = 0, x = seed;
     var rnd = function (k) { x = (x * 48271) % 2147483647; return x % k; };
     while (s.phase !== "final") {

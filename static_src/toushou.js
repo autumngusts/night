@@ -264,6 +264,7 @@
       mfCategories: D.MANFEN_CATEGORIES.map(function (c) { return c.id; }),
       mfClassicCategories: [],
       ext: M2.normalizeExt({}), // 滿分男 規則 2 的擴張（預設全關＝基礎版）
+      scale: 10, // 滿分男 規則 2 的分數範圍：10＝1～9、100＝1～99
       questionsOpen: false,
       targets: [],
       missionsEnabled: true,
@@ -344,6 +345,7 @@
         mode: classic ? "classic" : draft.mode,
         rules: draft.mode === "manfen" ? 2 : undefined,
         ext: draft.mode === "manfen" ? draft.ext : undefined,
+        scale: draft.mode === "manfen" ? draft.scale : undefined,
         players: draft.players.map(function (p, i) { return { name: String(p.name).trim(), chips: chips[i] }; }),
         targets: draft.targets.map(function (tg) {
           return { category: tg.category, name: tg.name, summary: tg.summary || null, tags: tg.tags,

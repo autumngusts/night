@@ -1,6 +1,7 @@
 // 東正小遊戲（toushou）滿分男 規則 2 的黑天鵝卡。只放資料，規則在 toushou_core_manfen2.js。
 // 規則依據：docs/superpowers/specs/2026-12-23-toushou-manfen-v2-design.md §4.4
 // group：avg（改平均）／info（改情報）／settle（改結算）／calm。needs：需要開啟的擴張（null＝都能用）
+// 文字裡的 {max} {mid} {big} {step} {c1} {c2} 由 toushou_ui_manfen2.js 的 nums() 依分制代入
 (function () {
   "use strict";
   var D = window.PriTestToushouData;
@@ -16,9 +17,9 @@
     W("panic", "avg", null, "パニック売り", "恐慌拋售", "Panic selling",
       "一番低い数字を選んだ人は2票分", "選最低數字的人算 2 票", "Whoever picked the lowest number counts as 2 votes"),
     W("fomo", "avg", null, "個人投資家の熱狂", "散戶狂熱", "FOMO",
-      "7以上の数字はそれぞれ＋1（最大9）", "選 7 以上的數字各加 1（最高 9）", "Every number of 7 or more gains 1 (max 9)"),
+      "{big}以上の数字はそれぞれ＋{step}（最大{max}）", "選 {big} 以上的數字各加 {step}（最高 {max}）", "Every number of {big} or more gains {step} (max {max})"),
     W("lull", "avg", null, "閑散相場", "量縮盤整", "Quiet market",
-      "すべての数字が5に半分近づく", "每個數字往 5 靠近一半", "Every number moves halfway toward 5"),
+      "すべての数字が{mid}に半分近づく", "每個數字往 {mid} 靠近一半", "Every number moves halfway toward {mid}"),
     W("exhausted", "avg", null, "材料出尽くし", "利多出盡", "Priced in",
       "平均の代わりに中央値を使う", "用中位數取代平均", "Use the median instead of the average"),
     W("rumor", "avg", null, "デマ発覚", "謠言破滅", "Rumour busted",
@@ -35,8 +36,8 @@
     W("reverse", "info", "mind", "逆順発言", "逆序發言", "Reverse order",
       "チップが一番少ない評価者は無料で強制公開", "籌碼最少的評分者免費強制亮牌", "The rater with the fewest chips must reveal for free"),
     W("cancel", "settle", "guess", "取引取消", "交易取消", "Trade cancelled",
-      "平均が4.5〜5.5なら得点なし。チップは全額返却", "平均在 4.5～5.5 時本題不計分，籌碼全數退回",
-      "If the average is 4.5–5.5, nobody scores and all chips are returned"),
+      "平均が{c1}〜{c2}なら得点なし。チップは全額返却", "平均在 {c1}～{c2} 時本題不計分，籌碼全數退回",
+      "If the average is {c1}–{c2}, nobody scores and all chips are returned"),
     W("upset", "settle", "guess", "大番狂わせ", "爆冷門", "Upset",
       "一番外した人が一番正確だったことになる", "猜得最不準的人算最準", "The worst guess counts as the best"),
     W("bailout", "settle", "guess", "救済資金", "紓困加碼", "Bailout",

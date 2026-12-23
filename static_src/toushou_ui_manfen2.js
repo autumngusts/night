@@ -34,6 +34,17 @@
     return /^\d+(\.\d?)?$|^\.\d$/.test(s) ? Math.round(Number(s) * 10) : NaN;
   }
 
+  // 說明文字裡的數字依分制（10／100）代入
+  function nums(scale) {
+    var u = scale / 10;
+    return { full: scale, max: scale - 1, lo: 4 * u, mid: 5 * u, hi: 6 * u, big: 7 * u, step: u, p3: u / 2, p2: u, p1: 2 * u,
+      c1: 4.5 * u, c2: 5.5 * u, pct: 20 / u, ex: scale === 100 ? "47.3" : "4.7" };
+  }
+  function tn(K, key, scale) { return K.t(key, nums(scale)); }
+  // 數字屬於九種感覺的哪一種（1＝直接出局 … 9＝幾乎沒差），以及紅／金／綠三段
+  function feelOf(v, max) { return Math.ceil(v * 9 / max); }
+  function levelOf(v, max) { var f = feelOf(v, max); return f <= 3 ? 1 : (f <= 6 ? 2 : 3); }
+
   // ---------------- 設定 ----------------
 
   function presetOf(ext) {
@@ -56,26 +67,42 @@
 
   function setupExt(K, draft) {
     var cur = presetOf(draft.ext);
+    // 整個重繪後把焦點還給剛按的那一顆（鍵盤操作不用從頭 Tab）
+    function redraw(sel) {
+      draft.error = "";
+      K.render();
+      var b = document.querySelector(sel);
+      if (b) b.focus({ preventScroll: true }); // 上方欄位收起時不要把頁面捲走
+    }
     var presets = K.el("div", { class: "ts-m2-presets", role: "group", "aria-label": K.t("ts_m2_play") });
     Object.keys(PRESETS).forEach(function (k) {
       presets.appendChild(K.el("button", { type: "button", class: "ts-m2-preset", "data-preset": k,
         "aria-pressed": cur === k ? "true" : "false", text: K.t("ts_m2_preset_" + k),
-        onclick: function () { draft.ext = M.normalizeExt(PRESETS[k]); draft.error = ""; K.render(); } }));
+        onclick: function () { draft.ext = M.normalizeExt(PRESETS[k]); redraw('[data-preset="' + k + '"]'); } }));
+    });
+    var scales = K.el("div", { class: "ts-m2-presets ts-m2-scales", role: "group", "aria-label": K.t("ts_m2_scale") });
+    [10, 100].forEach(function (n) {
+      scales.appendChild(K.el("button", { type: "button", class: "ts-m2-preset", "data-scale": String(n),
+        "aria-pressed": draft.scale === n ? "true" : "false",
+        onclick: function () { draft.scale = n; redraw('[data-scale="' + n + '"]'); } },
+      [K.el("span", { text: tn(K, "ts_m2_scale_range", n) }), K.el("small", { text: K.t("ts_m2_scale_" + n) })]));
     });
     var list = K.el("div", { class: "ts-m2-exts" });
     EXTS.forEach(function (e) {
       list.appendChild(K.el("label", { class: "ts-m2-ext" }, [
         K.el("input", { id: "ts-m2-ext-" + e, type: "checkbox", checked: !!draft.ext[e],
-          onchange: function (ev) { draft.ext = toggleExt(draft.ext, e, ev.target.checked); draft.error = ""; K.render(); } }),
+          onchange: function (ev) { draft.ext = toggleExt(draft.ext, e, ev.target.checked); redraw("#ts-m2-ext-" + e); } }),
         K.el("span", {}, [K.el("strong", { text: K.t("ts_m2_ext_" + e) }), K.el("small", { text: K.t("ts_m2_ext_" + e + "_d") })])
       ]));
     });
     return K.el("div", { class: "ts-m2-setup" }, [
       K.el("h3", { text: K.t("ts_m2_play") }),
       presets,
-      K.el("p", { id: "ts-m2-preset-note", class: "ts-hooks", text: K.t("ts_m2_preset_" + cur + "_note") }),
+      K.el("p", { id: "ts-m2-preset-note", class: "ts-hooks", text: tn(K, "ts_m2_preset_" + cur + "_note", draft.scale) }),
+      K.el("h3", { text: K.t("ts_m2_scale") }),
+      scales,
       fold(K, "setup-ext", K.t("ts_m2_ext"), [list], cur === "custom"),
-      help(K, draft.ext)
+      help(K, draft.ext, draft.scale)
     ]);
   }
 
@@ -90,11 +117,11 @@
     return d;
   }
 
-  function help(K, ext) {
-    function p(key) { return K.el("p", { text: K.t(key) }); }
+  function help(K, ext, scale) {
+    function p(key) { return K.el("p", { text: tn(K, key, scale) }); }
     function ol(prefix, n) {
       var o = K.el("ol", {});
-      for (var i = 1; i <= n; i++) o.appendChild(K.el("li", { text: K.t(prefix + i) }));
+      for (var i = 1; i <= n; i++) o.appendChild(K.el("li", { text: tn(K, prefix + i, scale) }));
       return o;
     }
     function extBlock(e, extra) {
@@ -106,14 +133,14 @@
       var ul = K.el("ul", { class: "ts-m2-swans" });
       D.MANFEN2_SWAN_CARDS.filter(function (c) { return c.group === g; }).forEach(function (c) {
         ul.appendChild(K.el("li", { class: ext.swan && M.swanUsable(c, ext) ? "" : "ts-m2-off" }, [
-          K.el("strong", { text: swanText(K, c.name) }), K.P("　") + swanText(K, c.text)]));
+          K.el("strong", { text: swanText(K, c.name, scale) }), K.P("　") + swanText(K, c.text, scale)]));
       });
       swans.push(K.el("h4", { text: K.t("ts_m2_g_" + g) }), ul);
     });
     return fold(K, "help", K.t("ts_m2_help"), [
       fold(K, "help-base", K.t("ts_m2_h_base"), [
         ol("ts_m2_h_base_", 5),
-        K.el("p", { class: "ts-m2-example" }, [K.el("strong", { text: K.t("ts_m2_h_example") + K.P("：") }), K.t("ts_m2_h_example_t")])
+        K.el("p", { class: "ts-m2-example" }, [K.el("strong", { text: K.t("ts_m2_h_example") + K.P("：") }), K.t(scale === 100 ? "ts_m2_h_example_t_100" : "ts_m2_h_example_t")])
       ], true),
       fold(K, "help-score", K.t("ts_m2_h_score"), [
         p("ts_m2_h_score_base"), p("ts_m2_h_score_guess"), p("ts_m2_h_score_chips"),
@@ -129,13 +156,17 @@
   }
 
   // 黑天鵝卡有三語；D.text 對英文會退回日文，所以這裡自己選
-  function swanText(K, obj) { return obj[window.I18N.getLang()] || K.lt(obj); }
+  function swanText(K, obj, scale) {
+    var n = nums(scale);
+    return (obj[window.I18N.getLang()] || K.lt(obj)).replace(/\{(\w+)\}/g, function (m, k) { return n[k] === undefined ? m : n[k]; });
+  }
 
   function swanBadge(K, id) {
     var card = M.swanById(id);
     if (!card) return null;
+    var scale = K.state().config.scale;
     return K.el("p", { id: "ts-swan-badge", class: "ts-swan-badge" }, [
-      K.el("strong", { text: K.t("ts_swan_heading") + K.P("：") + swanText(K, card.name) }), K.P("　") + swanText(K, card.text)]);
+      K.el("strong", { text: K.t("ts_swan_heading") + K.P("：") + swanText(K, card.name, scale) }), K.P("　") + swanText(K, card.text, scale)]);
   }
 
   // ---------------- 步驟列、對象卡 ----------------
@@ -152,7 +183,7 @@
       ol.appendChild(K.el("li", { class: i === at ? "ts-m2-now" : (i < at ? "ts-m2-done" : ""),
         "aria-current": i === at ? "step" : null, text: K.t("ts_m2_step_" + k) }));
     });
-    return K.el("div", { class: "ts-m2-guide" }, [ol, K.el("p", { id: "ts-m2-do", text: K.t("ts_m2_do_" + s.phase) })]);
+    return K.el("div", { class: "ts-m2-guide" }, [ol, K.el("p", { id: "ts-m2-do", text: tn(K, "ts_m2_do_" + s.phase, s.config.scale) })]);
   }
 
   function revealedList(K, c) {
@@ -210,7 +241,8 @@
         K.el("section", { id: "ts-m2-goal", class: "ts-panel ts-m2-goal" }, [
           K.el("p", { text: K.t("ts_m2_goal_secret") }),
           K.el("strong", { class: "ts-m2-goal-n", text: String(c.goal) }),
-          K.el("p", { class: "ts-hooks", text: K.t("ts_m2_goal_hint", { n: c.goal, max: K.state().config.scale - 1 }) })
+          K.el("p", { class: "ts-hooks", text: K.t("ts_m2_goal_hint", { n: c.goal, max: K.state().config.scale - 1 }) }),
+          K.el("p", { id: "ts-m2-goal-feel", class: "ts-hooks", text: K.t("ts_m2_goal_feel", { n: c.goal, feel: K.t("ts_m2_feel_" + feelOf(c.goal, K.state().config.scale - 1)) }) })
         ]),
         S.composer(K, pid, "ts_m2_btn_expose")
       ]);
@@ -218,6 +250,77 @@
   }
 
   // ---------------- 選數字 ----------------
+
+  // 100 分制：99 個按鈕太多，改用滑桿＋加減＋直接輸入。還沒動過之前不能確定，避免把中間值誤送出去
+  function picker(K, allowed, picked, choose) {
+    var max = K.state().config.scale - 1;
+    var min = allowed[0];
+    var top = allowed[allowed.length - 1];
+    var mid = Math.round((min + top) / 2);
+    var cur = picked;
+    var range = K.t("ts_m2_range", { min: min, max: top });
+    var num = K.el("input", { id: "ts-m2-num", type: "text", inputmode: "numeric", autocomplete: "off", class: "ts-m2-guess-input",
+      placeholder: "?", "aria-label": range, value: cur === null ? "" : String(cur) });
+    var slider = K.el("input", { id: "ts-m2-slider", type: "range", min: String(min), max: String(top), step: "1", "aria-label": range,
+      value: String(cur === null ? mid : cur) });
+    var feel = K.el("p", { id: "ts-m2-feel", class: "ts-m2-feel", "aria-live": "polite" });
+    var box = K.el("div", {});
+    function show() {
+      box.className = "ts-m2-picker" + (cur === null ? "" : " ts-m2-lv" + levelOf(cur, max));
+      feel.textContent = cur === null ? range : K.t("ts_m2_feel_" + feelOf(cur, max));
+      slider.setAttribute("aria-valuetext", cur === null ? range : cur + K.P("　") + feel.textContent);
+      num.setAttribute("aria-invalid", cur === null && num.value.trim() ? "true" : "false");
+    }
+    function set(v, typing) {
+      cur = allowed.indexOf(v) < 0 ? null : v;
+      if (cur !== null) slider.value = String(cur);
+      if (!typing) num.value = cur === null ? "" : String(cur);
+      show();
+      choose(cur);
+    }
+    function nudge(d) {
+      return K.el("button", { type: "button", class: "ts-m2-nudge", "data-nudge": String(d), text: signed(d),
+        onclick: function () {
+          // 打了超出範圍的數字：先夾到上下限再加減
+          var typed = parse10(num.value) / 10;
+          var from = cur !== null ? cur : (isNaN(typed) ? Number(slider.value) : Math.max(min, Math.min(top, Math.round(typed))));
+          set(Math.max(min, Math.min(top, from + d)));
+        } });
+    }
+    num.addEventListener("input", function () { set(parse10(num.value) / 10, true); });
+    // 點在原本的中間位置時不會觸發 input，也要算有選；觸控連 click 都沒有，只有 pointerup
+    ["input", "click", "pointerup"].forEach(function (ev) { slider.addEventListener(ev, function () { set(Number(slider.value)); }); });
+    // 手指從滑桿上開始捲動頁面：瀏覽器會先送出 input 再取消觸控，所以還原成碰之前的選擇
+    var held = null;
+    slider.addEventListener("pointerdown", function () { held = { cur: cur, at: slider.value }; });
+    slider.addEventListener("pointercancel", function () {
+      if (!held) return;
+      set(held.cur);
+      slider.value = held.at;
+    });
+    [K.el("div", { class: "ts-m2-guess" }, [num, nudge(-10), nudge(-1), nudge(1), nudge(10)]), feel, slider,
+      K.el("div", { class: "ts-m2-ends", "aria-hidden": "true" }, [min, top].map(function (v) {
+        return K.el("span", { text: v + K.P("　") + K.t("ts_m2_feel_" + feelOf(v, max)) });
+      }))].forEach(function (n) { box.appendChild(n); });
+    show();
+    return box;
+  }
+
+  function buttonGrid(K, allowed, picked, choose) {
+    var max = K.state().config.scale - 1;
+    var grid = K.el("div", { class: "ts-m2-grid", role: "group" });
+    M.ratings(K.state()).forEach(function (v) {
+      grid.appendChild(K.el("button", { class: "ts-mf-rate ts-m2-rate ts-m2-lv" + levelOf(v, max), type: "button",
+        "data-value": String(v), "aria-pressed": picked === v ? "true" : "false", disabled: allowed.indexOf(v) < 0,
+        onclick: function () {
+          Array.prototype.forEach.call(grid.children, function (b) {
+            b.setAttribute("aria-pressed", b.getAttribute("data-value") === String(v) ? "true" : "false");
+          });
+          choose(v);
+        } }, [K.el("strong", { text: String(v) }), K.el("small", { text: K.t("ts_m2_feel_" + feelOf(v, max)) })]));
+    });
+    return grid;
+  }
 
   function renderRate(K) {
     var s = K.state();
@@ -237,25 +340,18 @@
         onclick: function () {
           K.dispatch({ type: "mfRate", playerId: pid, value: K.ui.m2Pick.v });
         } });
-      var grid = K.el("div", { class: "ts-m2-grid", role: "group" });
-      M.ratings(s).forEach(function (v) {
-        grid.appendChild(K.el("button", { class: "ts-mf-rate ts-m2-rate ts-m2-lv" + (v <= 3 ? 1 : (v <= 6 ? 2 : 3)), type: "button",
-          "data-value": String(v), "aria-pressed": picked === v ? "true" : "false", disabled: allowed.indexOf(v) < 0,
-          // 只更新選取狀態，不整個重繪（3D 舞台不必重掛）
-          onclick: function () {
-            K.ui.m2Pick = { key: key, v: v };
-            Array.prototype.forEach.call(grid.children, function (b) {
-              b.setAttribute("aria-pressed", b.getAttribute("data-value") === String(v) ? "true" : "false");
-            });
-            confirm.disabled = false;
-            confirm.textContent = K.t("ts_m2_btn_rate", { n: v });
-          } }, [K.el("strong", { text: String(v) }), K.el("small", { text: K.t("ts_m2_feel_" + v) })]));
-      });
+      // 只更新選取狀態，不整個重繪（3D 舞台不必重掛）
+      function choose(v) {
+        K.ui.m2Pick = v === null ? null : { key: key, v: v };
+        confirm.disabled = v === null;
+        confirm.textContent = v === null ? K.t("ts_m2_btn_rate_none") : K.t("ts_m2_btn_rate", { n: v });
+      }
+      var pad = (s.config.scale === 100 ? picker : buttonGrid)(K, allowed, picked, choose);
       return K.el("section", { class: "ts-panel" }, [
         K.el("h2", { text: K.t("ts_m2_rate_heading", { name: K.playerName(pid) }) }),
         s.config.windEnabled ? K.el("p", { id: "ts-mf-wind-status", class: holder ? "ts-mf-wind ts-mf-wind-holder" : "ts-mf-wind",
-          text: K.t(holder ? "ts_m2_wind_" + c.windCard : "ts_mf_wind_you_none") }) : null,
-        grid, K.errorLine(), confirm,
+          text: tn(K, holder ? "ts_m2_wind_" + c.windCard : "ts_mf_wind_you_none", s.config.scale) }) : null,
+        pad, K.errorLine(), confirm,
         K.el("p", { class: "ts-hooks", text: progress })
       ]);
     });
@@ -274,12 +370,13 @@
       var me = K.playerOf(pid);
       var isBlamer = pid === c.blamerId;
       var range = M.guessRange(s);
-      var input = K.el("input", { id: "ts-bet-predict", type: "text", inputmode: "decimal", autocomplete: "off", value: "5.0", class: "ts-m2-guess-input" });
+      var u = s.config.scale / 10; // 加減鍵與預設值跟著分制放大
+      var input = K.el("input", { id: "ts-bet-predict", type: "text", inputmode: "decimal", autocomplete: "off", value: fmt(50 * u), class: "ts-m2-guess-input" });
       function nudge(d) {
         return K.el("button", { type: "button", class: "ts-m2-nudge", "aria-label": signed(d / 10), text: signed(d / 10),
           onclick: function () {
             var v = parse10(input.value);
-            input.value = fmt(Math.max(range.min, Math.min(range.max, (isNaN(v) ? 50 : v) + d)));
+            input.value = fmt(Math.max(range.min, Math.min(range.max, (isNaN(v) ? 50 * u : v) + d)));
           } });
       }
       var min = Math.min(s.config.minBet, me.chips);
@@ -290,7 +387,7 @@
           : K.el("div", {}, [
             K.el("p", { class: "ts-hooks", text: K.t("ts_m2_guess_mine", { n: c.ratings[pid] }) }),
             K.el("label", { for: "ts-bet-predict", text: K.t("ts_m2_guess_label", { min: fmt(range.min), max: fmt(range.max) }) }),
-            K.el("div", { class: "ts-m2-guess" }, [nudge(-10), nudge(-1), input, nudge(1), nudge(10)])
+            K.el("div", { class: "ts-m2-guess" }, [input, nudge(-10 * u), nudge(-u), nudge(u), nudge(10 * u)])
           ]),
         chips ? K.el("p", { text: K.t("ts_bet_chips_left", { n: me.chips, min: min }) }) : null,
         chips ? K.el("label", { class: "ts-field" }, [K.t("ts_bet_amount"), amount]) : null,
@@ -356,7 +453,7 @@
     if (s.config.windEnabled) {
       out.push(h.windHolder ? K.t("ts_mf_wind_reveal_" + h.windCard, { name: K.playerName(h.windHolder) }) : K.t("ts_mf_wind_reveal_none"));
     }
-    if (h.cancelled) out.push(K.t("ts_m2_cancel_note"));
+    if (h.cancelled) out.push(tn(K, "ts_m2_cancel_note", s.config.scale));
     if (h.refunded) out.push(K.t("ts_m2_refund_note"));
     if (h.event === "upset") out.push(K.t("ts_m2_upset_note"));
     if (h.event === "bailout" && !chips) out.push(K.t("ts_m2_double_note"));
@@ -473,7 +570,7 @@
     return K.el("div", { class: "ts-m2" }, [
       stepBar(K), scoreStrip(K),
       subjectCard(K, K.currentTarget(), settled ? s.lastSettlement : s.current, settled),
-      body, help(K, s.config.ext)
+      body, help(K, s.config.ext, s.config.scale)
     ]);
   }
 

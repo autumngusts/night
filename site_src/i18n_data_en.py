@@ -2187,7 +2187,7 @@ STRINGS_EN: dict[str, str] = {
     "ts_game_mode_insider_desc": "Each target has a true value (0-99) that only the insider knows. The insider hints at it with news, the others read the hints and predict it. The pot goes to the best guesses; the insider wins or pays depending on how accurate everyone was.",
     "ts_insider_uneven": "The number of targets is not a multiple of the player count, so insider turns will be uneven",
     "ts_game_mode_manfen": "Perfect Partner",
-    "ts_game_mode_manfen_desc": "The exposer gets a secret number from 1 to 9 and adds one flaw to a perfect subject. Everyone else secretly picks how many points are left, and you see how close the average lands. Add guessing, chips, mind games, an influencer and black swans if you like.",
+    "ts_game_mode_manfen_desc": "The exposer gets a secret number from 1 to 9 (or 1 to 99) and adds one flaw to a perfect subject. Everyone else secretly picks how many points are left, and you see how close the average lands. Add guessing, chips, mind games, an influencer and black swans if you like.",
     "ts_mf_categories": "Perfect subjects",
     "ts_mf_classic_categories": "Also add existing target categories",
     "ts_mf_uneven": "The number of subjects is not a multiple of the player count, so exposer turns will be uneven",

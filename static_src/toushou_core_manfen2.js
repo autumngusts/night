@@ -1,7 +1,7 @@
 // 東正小遊戲（toushou）滿分男 規則 2 引擎。純邏輯，不碰 DOM。
 // toushou_core_manfen.js 在 config.rules === 2 時轉交到這裡；沒有 rules 的舊存檔仍走規則 1。
 // 規則依據：docs/superpowers/specs/2026-12-23-toushou-manfen-v2-design.md
-// 平均、預測、目標比較一律用 ×10 整數；門檻以 unit＝scale / 10 換算（之後的 100 分模式把 scale 設為 100）。
+// 平均、預測、目標比較一律用 ×10 整數；門檻以 unit＝scale / 10 換算（10 分制 scale＝10，選 1～9；100 分制 scale＝100，選 1～99）。
 (function () {
   "use strict";
 
@@ -54,7 +54,7 @@
     var s = M1._internal.newGame({ players: config.players, targets: config.targets, seed: config.seed,
       minBet: config.minBet || 1, windEnabled: ext.wind, blackSwanEnabled: false });
     s.config.rules = 2;
-    s.config.scale = config.scale || 10;
+    s.config.scale = config.scale === 100 ? 100 : 10;
     s.config.ext = ext;
     s.config.blackSwanEnabled = ext.swan;
     s.players.forEach(function (p) { p.points = 0; });
