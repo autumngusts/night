@@ -207,14 +207,18 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await page.locator("#ys-rest").isDisabled(), true, "推理中不能休息");
   await tap("#ys-day-close");
 
-  // 圖鑑：未見過顯示剪影
+  // 圖鑑：2026-12-23 起基礎知識一開始就查得到（舊規格：沒見過的顯示剪影），親手驗過才有試藥紀錄
   await tap("#ys-open-book");
   await tap('[data-ys-cat="poison"]');
   var sil = await page.textContent('[data-ys-book-herb="gouwen"]');
-  assert.ok(sil.indexOf("？？？") >= 0);
-  assert.ok(!/[a-z_]{3,}/.test(sil), "剪影不可外露群組 id：" + sil);
+  assert.ok(sil.indexOf("鉤吻") >= 0);
+  await tap('[data-ys-book-herb="gouwen"]');
+  var page0 = await page.textContent("#ys-book-detail");
+  assert.ok(page0.indexOf("漏斗狀花冠") >= 0 && page0.indexOf("用途") >= 0, "沒見過也有特徵與用途");
+  assert.strictEqual(await page.locator("#ys-book-tests").count(), 0, "還沒親手驗過");
+  assert.ok(!/[a-z_]{3,}/.test(page0), "不可外露 id：" + page0);
   assert.ok((await page.textContent("#ys-app")).indexOf("非醫療建議") >= 0, "圖鑑要顯示免責聲明");
-  await tap("#ys-book-close");
+  await tap("#ys-sheet-close");
   await tap('[data-ys-case="case0"]');
 
   // 推理板：故意錯一次（2 格對）→ 改對 → 指認（錯一次）→ 結案（時辰已用完，直接回到推理板）

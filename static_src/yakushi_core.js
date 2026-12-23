@@ -119,7 +119,7 @@
 
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
       world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {},
-      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "" }; }
+      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [] }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -189,6 +189,7 @@
         if (Array.isArray(a.gives)) o.gives = a.gives.filter(function (g) { return g && typeof g.who === "string" && typeof g.n === "number"; });
         return o;
       });
+    if (Array.isArray(raw.dayLog)) s.dayLog = raw.dayLog;   // 文本回顧（內容由畫面用 yakushi_log.js 整理）
     var od = Math.floor(Number(raw.outing));
     if (isFinite(od) && od > 0) s.outing = od;
     if (typeof raw.outArea === "string" && /^[a-z0-9_]{1,40}$/.test(raw.outArea)) s.outArea = raw.outArea;   // 在哪個宮外區域（2026-12-18）
@@ -421,6 +422,7 @@
     if (!(run.hours > 0)) return { error: "hours" };
     if (stuck) { run.submits = Math.max(0, run.submits - 1); run.accuseStep = 0; run.trust = START_TRUST; }
     run.phase = "investigate";
+    run.returned = true;   // 進過推理板：提示維持開放
     return { ok: true };
   }
 
@@ -669,6 +671,8 @@
     if (next && save.unlocked.indexOf(next) < 0) save.unlocked.push(next);
     run.result = { rating: r, monologues: monos, aftermath: after, bounty: bounty };
     entry.last = run.result;
+    // 文本回顧：結案後留著讀過的文字；重玩讀得比較少時，保留原本那份
+    if (Array.isArray(run.log) && !(Array.isArray(entry.log) && entry.log.length > run.log.length)) entry.log = run.log;
     entry.run = null;
     return run.result;
   }

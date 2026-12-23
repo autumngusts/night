@@ -1,8 +1,8 @@
 """少女藥師的獨語（yakushi）的頁面。規則依據 docs/yakushi_game_design.md。
 
 架空中華後宮的推理冒險：調查 → 鑑定 → 試藥／調藥 → 推理板 → 指認。
-載入順序：yakushi_herbs.js（registry）→ yakushi_herbs_*.js（6 類藥材）→ yakushi_cast.js（人物）
-→ yakushi_core.js（規則）→ yakushi_map.js（地圖規則）→ yakushi_chores.js（日課規則）→ yakushi_bonds.js（支線規則）→ yakushi_items.js（採藥、調製、委託）→ yakushi_case_*.js（案件，由劇本檔產生）
+載入順序：yakushi_herbs.js（registry）→ yakushi_herbs_*.js（6 類藥材、藥性與用途 basics）→ yakushi_cast.js（人物）
+→ yakushi_core.js（規則）→ yakushi_map.js（地圖規則）→ yakushi_chores.js（日課規則）→ yakushi_bonds.js（支線規則）→ yakushi_items.js（採藥、調製、委託）→ yakushi_hint.js（提示）→ yakushi_log.js（文本回顧）→ yakushi_case_*.js（案件，由劇本檔產生）
 → yakushi_calendar.js（日曆）→ yakushi_world.js（地圖、人物）→ yakushi_daily.js（日課題）→ yakushi_art.js（插圖清單）→ yakushi.js（畫面、存檔）。
 2026-11-24 依使用者需求新增；放在首頁「付款」分頁（page_shell(paid=True)）。
 """
@@ -22,12 +22,15 @@ YAKUSHI_SCRIPTS: tuple[str, ...] = (
     "yakushi_herbs_tonic.js",
     "yakushi_herbs_clear.js",
     "yakushi_herbs_boudoir.js",
+    "yakushi_herbs_basics.js",
     "yakushi_cast.js",
     "yakushi_core.js",
     "yakushi_map.js",
     "yakushi_chores.js",
     "yakushi_bonds.js",
     "yakushi_items.js",
+    "yakushi_hint.js",
+    "yakushi_log.js",
     "yakushi_cutout.js",
     "yakushi.js",
 )

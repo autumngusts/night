@@ -11,6 +11,10 @@
   var Bonds = window.PriTestYakushiBonds;   // 支線規則（M4）
   var Items = window.PriTestYakushiItems;   // 採藥、市集、調製、委託、風物（M5～M6）
 
+  var Basics = window.PriTestYakushiBasics;   // 藥性、用途
+  var Hint = window.PriTestYakushiHint;   // 提示：推算下一步
+  var Log = window.PriTestYakushiLog;   // 文本回顧
+
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
@@ -30,6 +34,13 @@
       });
       if (s.active && !(s.cases[s.active] && s.cases[s.active].run)) s.active = null;   // 壞 run 被丟掉時，進行中的案件也一起清
     } catch (e) { return Core.newSave(); }
+    s.dayLog = Log.clean(s.dayLog);
+    Object.keys(s.cases).forEach(function (id) {
+      var c = s.cases[id];
+      c.log = Log.clean(c.log);
+      if (!c.log.length) delete c.log;   // 沒有或壞掉：之後從劇本、進度補
+      if (c.run) { c.run.log = Log.clean(c.run.log, c.run.phase === "done"); if (!c.run.log.length) delete c.run.log; }
+    });
     return s;
   }
   // 壞檔／手改檔的 run 一律丟棄，避免畫面整個壞掉
@@ -51,11 +62,11 @@
   // screen: title | story | investigate | board | lab | book | day（今日，M3a）
   var ui = { screen: "title", caseId: null, story: null, spotText: "", spotId: null, spotGain: "", cardsOpen: false, placesOpen: false, hoursOutShown: false,
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
-    bookCat: "poison", bookQ: "", bookHerb: null, bookFrom: "title",
+    bookCat: "poison", bookQ: "", bookHerb: null,
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
     notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", bootNote: "", mplace: null, look: null, npc: null, npcNote: "", chore: null,
     pano: false, gate: null, parea: null, panoTime: -1,
-    brewPlace: null, brewPick: [], brewNote: "", codexTab: "herb" };
+    brewPlace: null, brewPick: [], brewNote: "", codexTab: "herb", sheet: null, logTab: "" };
   var appEl = null;
 
   function curRun() { return ui.caseId && state.cases[ui.caseId] ? state.cases[ui.caseId].run || null : null; }
@@ -124,10 +135,16 @@
   // daily：日常劇情（日課、委託、人物對話、支線），不套節日化妝（見 storyFaces）
   // caseBg：背景用案件場景（見 storyBg）。日常劇情、或從地圖畫面（day）開始的劇情用地圖區域；
   // 離開案件回地圖後 ui.caseId 還留著，不能只看 curRun()（qa 2026-12-21）
-  function playLines(lines, doneCb, title, daily, caseBg) {
+  // head：文本回顧的段落標題（不寫就用 title）；false＝不記進回顧
+  function playLines(lines, doneCb, title, daily, caseBg, head) {
     if (!lines || !lines.length) { doneCb(); return; }
     ui.story = { lines: lines, i: 0, done: doneCb, title: title || "", daily: !!daily,
       caseBg: caseBg === undefined ? !daily && ui.screen !== "day" && ui.screen !== "title" : !!caseBg };
+    if (head !== false) {
+      // 整段先記下來（略過、中途關掉都還讀得到）；正在播的這一段，回顧只顯示到目前這一句
+      var o = logOpen(ui.story.caseBg ? curRun() : null, head || title || "", lines);
+      if (o && (o.fresh || o.blk.r)) { ui.story.block = o.blk; ui.story.off = o.off; markRead(); save(); }
+    }
     ui.screen = "story";
     render();
   }
@@ -140,9 +157,58 @@
   function storyAdvance() {
     var s = ui.story; if (!s) return;
     s.i++;
-    if (s.i >= s.lines.length) storyFinish(); else render();
+    if (s.i >= s.lines.length) storyFinish(); else { markRead(); render(); }
   }
-  function storyFinish() { var s = ui.story; ui.story = null; if (s) s.done(); }
+  // ===== 文本回顧（2026-12-23）=====
+  // run：記進這一案；null：記進地圖上的日常。lines：[{who, name, text}]
+  function logAdd(run, head, lines) { var o = logOpen(run, head, lines); return o && o.fresh ? o.blk : null; }
+  function logOpen(run, head, lines) {
+    var def = run && Core.getCase(run.caseId);
+    var ls = lines.map(function (ln) { return { w: ln.name || personName(ln.who, def || undefined), t: ln.text }; });
+    if (!run) return Log.open(state.dayLog, head, ls, Log.DAY_MAX);
+    return Log.open(runLog(run), head, ls);
+  }
+  function markRead() { var s = ui.story; if (s && s.block) s.block.r = Math.max(s.block.r || 0, s.off + s.i + 1); }
+  function logText(run, head, text) { if (text) logAdd(run, head, [{ who: null, text: text }]); }
+  function spotOf(def, id) {
+    var out = null;
+    def.places.forEach(function (p) { p.spots.forEach(function (s) { if (s.id === id) out = { place: p, spot: s }; }); });
+    return out;
+  }
+  function spotHead(def, id) { var f = spotOf(def, id); return f ? f.place.name + "・" + f.spot.label : ""; }
+  // 加上這個功能以前的存檔沒有紀錄：從進度補出讀過的內容（順序照劇本，不是當時的順序）
+  function runLog(run) {
+    if (Array.isArray(run.log)) return run.log;
+    run.log = [];
+    var def = Core.getCase(run.caseId);
+    logAdd(run, t("ys_log_intro"), (def.story && def.story.intro) || []);
+    def.places.forEach(function (p) { p.spots.forEach(function (s) { if (run.done[s.id]) logText(run, spotHead(def, s.id), s.text); }); });
+    (def.presses || []).forEach(function (p) { if (p.card && run.pressed[p.spot + "|" + p.card]) logAdd(run, pressHead(def, p.spot, p.card), p.lines || []); });
+    (def.puzzles || []).forEach(function (q) { if (run.solved[q.id]) logAdd(run, t("ys_log_puzzle", { q: q.question }), q.lines || []); });
+    (def.skits || []).forEach(function (s) { if (run.skits[s.id]) logAdd(run, t("ys_skit", { title: s.title }), s.lines); });
+    Object.keys(run.tested).forEach(function (k) { var x = k.split("|"); if (run.tested[k]) logText(run, testHead(def, x[0], x[1]), run.tested[k]); });
+    return run.log;
+  }
+  // 這一章讀過的內容。now：這次（重玩）的進度；不寫：通關時留下的整章，沒通關過才用進度
+  function caseLog(id, now) {
+    var c = state.cases[id], def = Core.getCase(id);
+    if (!c || !def) return [];
+    if (now || (c.run && c.cleared !== true)) return c.run ? runLog(c.run) : [];
+    if (!c.log && c.cleared === true) {   // 以前就通關的案件：至少讀得到主線劇情
+      var st = def.story || {}, fake = { caseId: id, log: [] };
+      logAdd(fake, t("ys_log_intro"), st.intro || []);
+      logAdd(fake, t("ys_log_ending"), (st.truth || []).concat(st.outro || [], def.monologue || []));
+      return fake.log;
+    }
+    return c.log || [];
+  }
+  function pressHead(def, spot, card) { var f = spotOf(def, spot); return t("ys_log_press", { name: f ? f.spot.label : "", card: cardName(def, card) }); }
+  function testHead(def, ev, m) { return t("ys_log_test", { name: cardName(def, ev), method: t("ys_m_" + m) }); }
+  function storyFinish() {
+    var s = ui.story; ui.story = null;
+    if (s && s.block) { delete s.block.r; save(); }   // 播完或略過：整段都能回顧
+    if (s) s.done();
+  }
 
   // ===== 畫面 =====
   function bestOf(id) { var c = state.cases[id]; return c && c.best ? c.best : null; }
@@ -559,16 +625,15 @@
     }
     return h + '</div><div class="ys-row"><button type="button" class="ys-btn" id="ys-codex-close">' + esc(t("ys_close")) + "</button></div>";
   }
-  // 毒物冊：毒草依易混群組排；群組的成員全部認得時，顯示分辨口訣（藥材資料的 distinguish）
+  // 毒物冊：毒草依易混群組排；名稱與分辨口訣一開始就有（2026-12-23），親手驗過的另外標出（藥材資料的 distinguish）
   function poisonBookHtml() {
     var Hs = window.PriTestYakushiHerbs, seen = state.herbsSeen || {}, groups = [], h = "";
     Hs.byCat("poison").forEach(function (x) { var g = x.group || x.id; if (groups.indexOf(g) < 0) groups.push(g); });
     groups.forEach(function (g) {
       var members = Hs.list().filter(function (x) { return (x.group || x.id) === g; }), poisons = members.filter(function (x) { return x.cat === "poison"; });
-      var all = members.every(function (x) { return seen[x.id] === true; });
       h += '<div class="ys-cast-item" data-ys-poison-group="' + esc(g) + '">';
-      poisons.forEach(function (x) { h += "<b>" + esc(seen[x.id] === true ? x.name : t("ys_codex_locked")) + "</b> "; });
-      if (all && members.length > 1) {
+      poisons.forEach(function (x) { h += "<b>" + esc(x.name) + "</b>" + (seen[x.id] === true ? ' <small class="ys-small ys-seen">' + esc(t("ys_book_seen")) + "</small>" : "") + "　"; });
+      if (members.length > 1) {
         var d = members.filter(function (x) { return x.distinguish; })[0];
         if (d) h += '<p class="ys-note ys-mnemonic">' + esc(t("ys_poison_mnemonic", { text: d.distinguish })) + "</p>";
       }
@@ -738,7 +803,12 @@
   function fullBtn() {
     if (EDIT) return "";
     var on = fullOn();
-    return '<button type="button" class="ys-full-btn" id="ys-full" data-ys-full="icon" aria-pressed="' + on + '" aria-label="' + esc(t("ys_full_on")) + '" title="' + esc(t(on ? "ys_full_off" : "ys_full_on")) + '">' + (on ? "✕" : "⛶") + "</button>";
+    var run = ctxRun();
+    return '<span class="ys-corner">' + cornerBtn("log", "") + cornerBtn("book", "") + (run ? cornerBtn("hint", Hint.available(state, run) ? " ys-ready" : "") : "") +
+      '<button type="button" class="ys-full-btn" id="ys-full" data-ys-full="icon" aria-pressed="' + on + '" aria-label="' + esc(t("ys_full_on")) + '" title="' + esc(t(on ? "ys_full_off" : "ys_full_on")) + '">' + (on ? "✕" : "⛶") + "</button></span>";
+  }
+  function cornerBtn(kind, cls) {
+    return '<button type="button" class="ys-full-btn ys-corner-btn' + cls + '" id="ys-corner-' + kind + '" data-ys-sheet="' + kind + '" aria-haspopup="dialog">' + esc(t("ys_corner_" + kind)) + "</button>";
   }
   function syncFullBtn() {
     var on = fullOn(), b = document.getElementById("ys-full");
@@ -792,6 +862,149 @@
     if (box) box.parentNode.removeChild(box);
     if (a && a.back && a.back.focus && appEl.contains(a.back)) a.back.focus();
   }
+  // ===== 隨時能打開的一頁：文本回顧、藥材圖鑑、提示（2026-12-23）=====
+  // 和確認框一樣直接疊在 #ys-app 上，不重繪底下的畫面（render 有副作用），關掉就回到原處
+  var SHEETS = { log: sheetLog, book: sheetBook, hint: sheetHint }, sheetBack = null;
+  // 目前在辦哪一案：劇情與辦案的畫面看 ui.caseId，地圖上看日曆進行中的案件；標題、圖鑑大全等沒有
+  function ctxRun() {
+    var s = ui.screen, run = null;
+    if (s === "day" || s === "satchel" || s === "brew" || s === "chore" || (s === "story" && ui.story && !ui.story.caseBg)) run = Core.activeRun(state);
+    else if (s === "story" || s === "investigate" || s === "board" || s === "lab" || s === "notes") run = curRun();
+    return run && run.phase !== "done" ? run : null;
+  }
+  function openSheet(kind) {
+    closeSheet(); closeAsk();
+    ui.sheet = kind; sheetBack = document.activeElement && document.activeElement.id;
+    if (kind === "log") ui.logTab = "";
+    var box = document.createElement("div");
+    box.id = "ys-sheet"; box.className = "ys-ask ys-sheet";
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "ys-sheet-title");
+    box.innerHTML = '<div class="ys-panel ys-sheet-box"><div class="ys-sheet-head"><h2 id="ys-sheet-title" class="ys-sub">' + esc(t("ys_sheet_" + kind)) +
+      '</h2><button type="button" class="ys-btn" id="ys-sheet-close">' + esc(t("ys_close")) + '</button></div><div id="ys-sheet-body" class="ys-sheet-body" tabindex="-1"></div></div>';
+    appEl.appendChild(box);
+    drawSheet();
+    document.getElementById("ys-sheet-close").focus();
+  }
+  function drawSheet() {
+    var b = document.getElementById("ys-sheet-body");
+    if (!b || !SHEETS[ui.sheet]) return;
+    // 重畫後焦點留在剛按的那一顆（鍵盤操作不用從頭 Tab）
+    var a = b.contains(document.activeElement) ? document.activeElement : null, key = a && ["data-ys-cat", "data-ys-log", "data-ys-book-herb"].filter(function (k) { return a.hasAttribute(k); })[0], val = key && a.getAttribute(key);
+    b.innerHTML = SHEETS[ui.sheet]();
+    if (a) { var same = key && b.querySelector("[" + key + '="' + val + '"]'); (same || b).focus({ preventScroll: true }); }
+    b.scrollTop = ui.sheet === "log" && ui.logTab !== "cards" ? b.scrollHeight : 0;   // 回顧從最新的一段看起
+  }
+  function closeSheet() {
+    var box = document.getElementById("ys-sheet"), back = sheetBack && document.getElementById(sheetBack);
+    ui.sheet = null; sheetBack = null;
+    if (!box) return;
+    box.parentNode.removeChild(box);
+    if (back && back.focus) back.focus();
+  }
+  function sheetClick(e, el) {
+    if (!el) { if (e.target && e.target.id === "ys-sheet") closeSheet(); return; }
+    var d = el.dataset;
+    if (el.id === "ys-sheet-close") closeSheet();
+    else if (d.ysLog) { ui.logTab = d.ysLog; drawSheet(); }
+    else if (d.ysHintMore) {
+      var run = ctxRun(); if (!run) return;
+      if (!isObj(run.hints)) run.hints = {};
+      run.hints[d.ysHintMore] = Math.min(3, (Number(run.hints[d.ysHintMore]) || 1) + 1);
+      save(); drawSheet();
+      var more = appEl.querySelector("[data-ys-hint-more]") || document.getElementById("ys-sheet-close"); if (more) more.focus();
+    }
+    else if (d.ysCat) { ui.bookCat = d.ysCat; ui.bookQ = ""; ui.bookHerb = null; drawSheet(); }
+    else if (d.ysBookHerb) { pickBook(d.ysBookHerb); drawSheet(); showResult("ys-book-detail"); }
+  }
+  function pickBook(id) {
+    var x = Herbs.get(id); if (!x) return;
+    ui.bookHerb = id;
+    if (!ui.bookQ || !Herbs.search(ui.bookQ.trim()).some(function (h) { return h.id === id; })) { ui.bookQ = ""; ui.bookCat = x.cat; }
+  }
+
+  function sheetLog() {
+    var run = ctxRun(), def = run && Core.getCase(run.caseId), tabs = [], h = "";
+    if (run) { tabs.push([run.caseId, t("ys_log_now")]); tabs.push(["cards", t("ys_cards_n", { n: run.cards.length })]); }
+    Core.CASE_ORDER.forEach(function (id) {
+      if (run && id === run.caseId) { if ((state.cases[id] || {}).cleared === true) tabs.push([id + ":old", t("ys_log_old")]); }   // 重玩中：上次通關的整章
+      else if (caseLog(id).length) tabs.push([id, Core.getCase(id).title]);
+    });
+    if (state.dayLog.length) tabs.push(["day", t("ys_log_day")]);
+    if (!tabs.length) return '<p class="ys-note">' + esc(t("ys_log_empty")) + "</p>";
+    // 預設：辦案中看這一章；地圖上看日常；標題看最近的一章
+    if (!tabs.some(function (x) { return x[0] === ui.logTab; })) {
+      var daily = ui.screen === "day" || (ui.story && !ui.story.caseBg), done = tabs.filter(function (x) { return x[0].indexOf("case") === 0; });
+      ui.logTab = daily && state.dayLog.length ? "day" : run ? run.caseId : done.length ? done[done.length - 1][0] : tabs[0][0];
+    }
+    h += '<div class="ys-tabs" id="ys-log-tabs">';
+    tabs.forEach(function (x) { h += '<button type="button" class="ys-tab' + (x[0] === ui.logTab ? " ys-on" : "") + '" aria-pressed="' + (x[0] === ui.logTab) + '" data-ys-log="' + esc(x[0]) + '">' + esc(x[1]) + "</button>"; });
+    h += "</div>";
+    if (ui.logTab === "cards") {
+      h += '<ul id="ys-log-cards" class="ys-cards">';
+      run.cards.forEach(function (c) { h += cardHtml(def, c); });
+      return h + "</ul>";
+    }
+    var list = ui.logTab === "day" ? state.dayLog : caseLog(ui.logTab.replace(":old", ""), !!run && ui.logTab === run.caseId);
+    h += '<div id="ys-log">';
+    if (!list.length) h += '<p class="ys-note">' + esc(t("ys_log_empty")) + "</p>";
+    list.forEach(function (b) {
+      h += '<details class="ys-log-blk" open><summary>' + esc(b.h || t("ys_log_story")) + "</summary>";
+      (b.r ? b.l.slice(0, b.r) : b.l).forEach(function (ln) {
+        h += ln.t.split("\n").map(function (x, i) { return '<p class="ys-line">' + (ln.w && !i ? '<span class="ys-who">' + esc(ln.w) + "</span>　" : "") + esc(x) + "</p>"; }).join("");
+      });
+      h += "</details>";
+    });
+    return h + "</div>";
+  }
+
+  // ===== 提示 =====
+  // 三段文字：方向 → 具體 → 答案。只有一段的（可以整理推理、重新調查…）就回一段
+  function hintTexts(run, def, st) {
+    function names(list) { return list.map(function (c) { return inner(def, c); }).join("」「"); }
+    // 卡名本身有「」時，放進句子裡改用『』
+    function inner(d, c) { return cardName(d, c).replace(/「/g, "『").replace(/」/g, "』"); }
+    var f = st.spot ? spotOf(def, st.spot) : null, place = f ? f.place.name : "", label = f ? f.spot.label : "";
+    var pre = (st.back ? t("ys_hint_back") : "") + (st.goal === "slot" ? t("ys_hint_goal_slot", { slot: t("ys_slot_" + st.slot) }) : st.goal ? t("ys_hint_goal_" + st.goal) : "");
+    switch (st.type) {
+      case "spot": return [pre, t(f.spot.kind === "talk" ? "ys_hint_ask" : "ys_hint_look", { place: place }), t("ys_hint_spot2", { place: place, label: label }), t("ys_hint_spot3", { cards: names(st.gives) })];
+      case "press": return [pre, t("ys_hint_press", { place: place }), t("ys_hint_press2", { label: label }), t("ys_hint_press3", { label: label, card: inner(def, st.card) })];
+      case "puzzle": {
+        var q = def.puzzles.filter(function (x) { return x.id === st.puzzle; })[0];
+        return [pre, t("ys_hint_puzzle"), t("ys_hint_puzzle2", { q: q.question, hint: q.hint || "" }), t("ys_hint_puzzle3", { cards: names(st.answer) })];
+      }
+      case "test": return [pre, t("ys_hint_test"), t("ys_hint_test2", { name: inner(def, st.evidence) }), t("ys_hint_test3", { name: inner(def, st.evidence), method: t("ys_m_" + st.method) })];
+      case "identify": {
+        var hb = Herbs.get(st.herb);
+        return [pre, t(st.wrong ? "ys_hint_identify_wrong" : "ys_hint_identify"),
+          t("ys_hint_identify2", { name: inner(def, st.evidence), tags: Core.evidenceTags(run, st.evidence).map(tagText).join("、") }),
+          t("ys_hint_identify3", { name: inner(def, st.evidence), herb: hb.name }) + (hb.distinguish || "")];
+      }
+      case "patient": {
+        var p = def.patients.filter(function (x) { return x.id === st.patient; })[0];
+        return [pre, t("ys_hint_patient", { name: p.name }), patientText(p).before.join(""), t("ys_hint_patient3", { herbs: st.remedy.map(herbName).join("」「") })];
+      }
+      case "slot": case "present": {
+        var info = Core.cardInfo(def, st.card), kind = info ? t("ys_kind_" + info.kind) : "";
+        return ["", st.type === "slot" ? t("ys_hint_slot", { slot: t("ys_slot_" + st.slot) }) : t("ys_hint_present"), t("ys_hint_kind", { kind: kind }), t("ys_hint_card", { card: inner(def, st.card) })];
+      }
+      case "wait": return [pre, t("ys_hint_wait", { place: place })];
+      case "restart": return ["", t("ys_board_short_out")];
+      default: return ["", t("ys_hint_" + st.type)];   // board、submit
+    }
+  }
+  function sheetHint() {
+    var run = ctxRun(), def = run && Core.getCase(run.caseId);
+    if (!run) return '<p class="ys-note">' + esc(t("ys_hint_none")) + "</p>";
+    if (!Hint.available(state, run)) return '<p id="ys-hint-locked" class="ys-line">' + esc(t("ys_hint_locked")) + "</p>";
+    var st = Hint.next(state, run);
+    if (!st) return '<p class="ys-note">' + esc(t("ys_hint_none")) + "</p>";
+    var tx = hintTexts(run, def, st), max = tx.length - 1, lv = Math.min(max, Math.max(1, Math.floor(Number(isObj(run.hints) && run.hints[st.key]) || 1)));
+    var h = '<div id="ys-hint" data-ys-hint-key="' + esc(st.type) + '">' + (tx[0] ? '<p class="ys-note">' + esc(tx[0]) + "</p>" : "");
+    for (var i = 1; i <= lv; i++) h += '<p class="ys-line ys-hint-line"><span class="ys-card-kind">' + esc(t("ys_hint_lv" + i)) + "</span>" + esc(tx[i]) + "</p>";
+    if (st.tight) h += '<p id="ys-hint-tight" class="ys-note">' + esc(t("ys_hint_tight_" + st.tight)) + "</p>";
+    if (lv < max) h += '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" data-ys-hint-more="' + esc(st.key) + '">' + esc(t(lv === 1 ? "ys_hint_more" : "ys_hint_answer")) + "</button></div>";
+    return h + '</div><p class="ys-note">' + esc(t("ys_hint_free")) + "</p>";
+  }
   // 確認框開著時 Tab 只在兩顆按鈕之間，Esc＝取消；其他時候 Esc 退出全畫面（只靠 CSS 鋪滿的 iPhone 等也能退出）
   function onKey(e) {
     var isEsc = e.key === "Escape" || e.keyCode === 27;
@@ -800,6 +1013,14 @@
       else if (e.key === "Tab") {
         e.preventDefault();
         document.getElementById(document.activeElement && document.activeElement.id === "ys-ask-no" ? "ys-ask-yes" : "ys-ask-no").focus();
+      }
+      return;
+    }
+    if (ui.sheet) {
+      if (isEsc) { e.preventDefault(); closeSheet(); }
+      else if (e.key === "Tab") {
+        var fs = document.getElementById("ys-sheet").querySelectorAll("button:not([disabled]), input, summary"), a = document.activeElement, end = fs[fs.length - 1];
+        if (e.shiftKey ? a === fs[0] || !e.target.closest("#ys-sheet") : a === end || !e.target.closest("#ys-sheet")) { e.preventDefault(); (e.shiftKey ? end : fs[0]).focus(); }
       }
       return;
     }
@@ -922,7 +1143,12 @@
   }
 
   function hoursBar(run) {
-    return (run.world ? clockBar() : "") + '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
+    var goal = "";
+    if (run.caseId === Hint.FREE_CASE && !(state.cases[run.caseId] || {}).cleared) {   // 序章兼教學：常駐顯示下一步的方向
+      var st = Hint.next(state, run);
+      if (st) goal = '<p id="ys-goal" class="ys-goal">' + esc(t("ys_goal", { text: hintTexts(run, Core.getCase(run.caseId), st)[1] })) + "</p>";
+    }
+    return (run.world ? clockBar() : "") + goal + '<div class="ys-bar"><span id="ys-hours">' + esc(t("ys_hours", { n: run.hours })) + '</span><span id="ys-stamina">' + esc(t("ys_stamina", { n: run.stamina })) + "</span></div>";
   }
   function screenInvestigate() {
     var run = curRun(), def = curDef();
@@ -1032,6 +1258,7 @@
     return false;
   }
   function submitPuzzle(run, def) {
+    var cardlessQ = def.puzzles.filter(function (q) { return q.id === ui.q; }).map(function (q) { return q.question; })[0] || "";
     var r = Core.answerPuzzle(run, ui.q, ui.qPick.slice());
     if (!r.ok) { render(); return; }
     ui.qPick = [];
@@ -1041,7 +1268,7 @@
         var info = Core.cardInfo(def, c);
         return { who: null, text: t(info && info.kind === "inference" ? "ys_q_gain" : "ys_q_gain_card", { name: cardName(def, c) }) };
       });
-      playLines((r.lines || []).concat(gain), function () { ui.screen = "notes"; render(); });
+      playLines((r.lines || []).concat(gain), function () { ui.screen = "notes"; render(); }, "", false, true, t("ys_log_puzzle", { q: cardlessQ }));
       return;
     }
     ui.qFeedback = r.miss || { who: null, text: t("ys_q_miss") };
@@ -1120,6 +1347,11 @@
     if (d.ysPresent) {
       var r = Core.currentRebuttal(run), res = Core.present(run, d.ysPresent);
       if (!res.ok) return true;
+      if (res.hit && r) {
+        var rw = { who: personName(r.who, def) ? r.who : null, name: whoName(def, r.who) };
+        logAdd(run, t("ys_log_accuse"), [{ who: rw.who, name: rw.name, text: r.claim }, { who: "maomao", text: t("ys_log_shown", { card: cardName(def, d.ysPresent) }) }]
+          .concat(res.reply ? [{ who: rw.who, name: rw.name, text: res.reply }] : []));
+      }
       if (res.hit) {
         ui.accuseReply = res.reply || "";
         if (res.done) {
@@ -1139,7 +1371,7 @@
     var st = def.story || {}, opt = Core.deepOption(def, run);
     var lines = (prefix || []).concat(st.truth || [], opt ? opt.monologue || [] : [], st.outro || [], def.monologue || []);
     ui.ending = { rating: null };
-    playLines(lines, finishEnding, "", false, true);   // caseBg：從標題、今日畫面接著播時也要用案件場景（qa 2026-12-22）
+    playLines(lines, finishEnding, "", false, true, t("ys_log_ending"));   // caseBg：從標題、今日畫面接著播時也要用案件場景（qa 2026-12-22）
   }
   function finishEnding() {
     var run = curRun();
@@ -1256,7 +1488,10 @@
     cands.forEach(function (x) {
       h += '<button type="button" class="ys-tab' + (ui.pickHerb === x.id ? " ys-on" : "") + '" data-ys-herb="' + esc(x.id) + '">' + esc(x.name) + "</button>";
     });
-    h += '</div><div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-identify-confirm"' + (ui.pickHerb && cands.some(function (x) { return x.id === ui.pickHerb; }) ? "" : " disabled") + ">" + esc(t("ys_identify")) + "</button></div>";
+    h += "</div>";
+    var pick = cands.filter(function (x) { return x.id === ui.pickHerb; })[0];
+    h += '<div class="ys-row">' + (pick ? '<button type="button" class="ys-btn" id="ys-pick-book" data-ys-sheet="book" data-ys-herb-page="' + esc(pick.id) + '">' + esc(t("ys_pick_book", { name: pick.name })) + "</button>" : "") +
+      '<button type="button" class="ys-btn ys-btn-main" id="ys-identify-confirm"' + (ui.pickHerb && cands.some(function (x) { return x.id === ui.pickHerb; }) ? "" : " disabled") + ">" + esc(t("ys_identify")) + "</button></div>";
     return h;
   }
   function labTest() {
@@ -1274,7 +1509,13 @@
     }
     return h + "</div>";
   }
+  // 病人的說明：最後一段是好轉後的樣子，前面是症狀與配藥的線索（2026-12-23 起才顯示出來）
+  function patientText(p) {
+    var ps = String(p.text || "").split("\n").filter(function (x) { return x.trim(); });
+    return { before: ps.length > 1 ? ps.slice(0, -1) : ps, after: ps.length > 1 ? ps[ps.length - 1] : "" };
+  }
   function labRemedy() {
+    if (!ui.patient && (curDef().patients || []).length === 1) ui.patient = curDef().patients[0].id;   // 只有一位就不用選
     var run = curRun(), def = curDef(), h = '<h3 class="ys-sub">' + esc(t("ys_patients")) + '</h3><div class="ys-tabs">';
     (def.patients || []).forEach(function (p) {
       var st = run.patients[p.id] || { level: 0 };
@@ -1282,7 +1523,13 @@
       h += '<button type="button" class="ys-tab' + (ui.patient === p.id ? " ys-on" : "") + '" data-ys-patient="' + esc(p.id) + '">' + esc(p.name) +
         ' <small class="ys-small">' + esc(note) + "</small></button>";
     });
-    h += '</div><h3 class="ys-sub">' + esc(t("ys_medbox")) + '</h3><div class="ys-tags">';
+    h += "</div>";
+    (def.patients || []).forEach(function (p) {
+      if (p.id !== ui.patient) return;
+      var tx = patientText(p), st = run.patients[p.id] || {};
+      h += '<div id="ys-patient-text" class="ys-spot-text">' + (st.cured && tx.after ? [tx.after] : tx.before).map(function (x) { return "<p>" + esc(x) + "</p>"; }).join("") + "</div>";
+    });
+    h += '<h3 class="ys-sub">' + esc(t("ys_medbox")) + '</h3><div class="ys-tags">';
     Core.remedyBox(state, run).forEach(function (id) {   // M5：日曆模式也能用自己藥箱裡的藥材
       var c = ui.meds.indexOf(id) >= 0;
       h += '<button type="button" class="ys-chip' + (c ? " ys-on" : "") + '" aria-pressed="' + c + '" data-ys-med="' + esc(id) + '">' + esc(herbName(id)) + "</button>";
@@ -1308,7 +1555,7 @@
       if (id) face = portraitOf(id, curDef(), ps.cured ? [] : ["sick"]);
     });
     return workHtml({ kind: "lab", run: run, hud: hoursBar(run), face: face || maomaoFace(["think"]), over: h,
-      side: smallBtn("ys-open-book-lab", "ys_book") + smallBtn("ys-lab-close", "ys_close"), keep: "lab:" + ui.lab });
+      side: smallBtn("ys-lab-close", "ys_close"), keep: "lab:" + ui.lab });
   }
 
   // ===== 藥材圖鑑 =====
@@ -1317,41 +1564,51 @@
     var k = "ys_group_" + g, v = t(k);
     return v && v !== k ? v : "";   // 沒有名稱就不顯示，絕不外露群組 id
   }
+  // 2026-12-23：基礎知識（特徵、症狀、辨別、藥性、用途）一開始就查得到——卯卯本來就知道。
+  // 親手驗過、看過標本的（state.herbsSeen）才多出試藥的紀錄
+  function tagText(x) { return x.indexOf("onset:") === 0 ? t("ys_onset", { t: t("ys_onset_" + x.slice(6)) }) : x; }
   function bookList() {
-    var q = (ui.bookQ || "").trim(), herbs = q ? Herbs.search(q).filter(function (x) { return state.herbsSeen[x.id]; }) : Herbs.byCat(ui.bookCat), h = "";
+    var q = (ui.bookQ || "").trim(), herbs = q ? Herbs.search(q) : Herbs.byCat(ui.bookCat), h = "";
+    if (!herbs.length) return '<p class="ys-note">' + esc(t("ys_book_nohit")) + "</p>";
     herbs.forEach(function (x) {
-      var seen = !!state.herbsSeen[x.id];
-      h += '<button type="button" class="ys-btn ys-book-item' + (ui.bookHerb === x.id ? " ys-on" : "") + '" data-ys-book-herb="' + esc(x.id) + '">' +
-        (seen ? esc(x.name) : '<span class="ys-silhouette">' + esc(t("ys_unknown")) + "</span>" + (groupName(x.group) ? ' <small class="ys-small">' + esc(groupName(x.group)) + "</small>" : "")) + "</button>";
+      h += '<button type="button" class="ys-btn ys-book-item' + (ui.bookHerb === x.id ? " ys-on" : "") + '" aria-pressed="' + (ui.bookHerb === x.id) + '" data-ys-book-herb="' + esc(x.id) + '">' + esc(x.name) + (state.herbsSeen[x.id] === true ? ' <small class="ys-small ys-seen">' + esc(t("ys_book_seen")) + "</small>" : "") + "</button>";
     });
     return h;
   }
   function bookDetail() {
-    var x = ui.bookHerb && Herbs.get(ui.bookHerb);
+    var x = ui.bookHerb && Herbs.get(ui.bookHerb), b = x && Basics.basics(x.id);
     if (!x) return "";
-    if (!state.herbsSeen[x.id]) return '<p class="ys-note">' + esc(t("ys_book_unseen")) + (groupName(x.group) ? " " + esc(groupName(x.group)) : "") + "</p>";
-    var h = '<h3 class="ys-sub">' + esc(x.name) + "</h3>";
+    function row(k, v) { return v ? '<dt>' + esc(t(k)) + "</dt><dd>" + esc(v) + "</dd>" : ""; }
+    var tr = x.traits || {}, like = x.group ? Herbs.byGroup(x.group).filter(function (m) { return m.id !== x.id; }) : [];
+    var h = '<h3 class="ys-sub">' + esc(x.name) + ' <small class="ys-small ys-danger-' + x.danger + '">' + esc(t("ys_danger_" + x.danger)) + "</small></h3>";
     if (x.alias && x.alias.length) h += '<p class="ys-note">' + esc(t("ys_book_alias")) + "：" + esc(x.alias.join("、")) + "</p>";
+    h += '<dl class="ys-herb-facts">' + row("ys_trait_form", (tr.form || []).join("、")) + row("ys_trait_smell", (tr.smell || []).join("、")) + row("ys_trait_taste", (tr.taste || []).join("、")) +
+      row("ys_trait_symptom", (tr.symptom || []).join("、")) + row("ys_trait_onset", tr.onset ? t("ys_onset_" + tr.onset) : "") +
+      row("ys_book_nature", b && b.nature) + row("ys_book_use", b && b.use) + row("ys_book_distinguish", x.distinguish) + "</dl>";
+    if (like.length) {
+      h += '<p class="ys-note">' + esc(t("ys_book_like", { group: groupName(x.group) })) + '</p><div class="ys-tabs">';
+      like.forEach(function (m) { h += '<button type="button" class="ys-tab" data-ys-book-herb="' + esc(m.id) + '">' + esc(m.name) + "</button>"; });
+      h += "</div>";
+    }
     if (x.lore) h += '<p class="ys-line">' + esc(x.lore) + "</p>";
-    if (x.distinguish) h += '<p class="ys-note">' + esc(t("ys_book_distinguish")) + "：" + esc(x.distinguish) + "</p>";
-    h += '<ul class="ys-cards">';
+    if (state.herbsSeen[x.id] !== true) return h + '<p class="ys-note">' + esc(t("ys_book_unseen")) + "</p>";
+    h += '<h3 class="ys-sub">' + esc(t("ys_book_tests")) + '</h3><ul id="ys-book-tests" class="ys-cards">';
     Herbs.METHODS.forEach(function (m) {
       if (x.tests && x.tests[m]) h += '<li class="ys-card"><span class="ys-card-kind">' + esc(t("ys_m_" + m)) + '</span><span class="ys-card-text">' + esc(x.tests[m]) + "</span></li>";
     });
     return h + "</ul>";
   }
-  function screenBook() {
-    var h = '<h2 class="ys-sub">' + esc(t("ys_book")) + '</h2><div class="ys-tabs">';
+  function sheetBook() {
+    var h = '<div class="ys-tabs">';
     Herbs.CATS.forEach(function (c) {
       h += '<button type="button" class="ys-tab' + (ui.bookCat === c && !ui.bookQ ? " ys-on" : "") + '" data-ys-cat="' + c + '">' + esc(t("ys_cat_" + c)) + "</button>";
     });
-    h += '</div><input type="search" id="ys-book-search" class="ys-input" placeholder="' + esc(t("ys_search")) + '" value="' + esc(ui.bookQ) + '">' +
+    return h + '</div><input type="search" id="ys-book-search" class="ys-input" aria-label="' + esc(t("ys_search")) + '" placeholder="' + esc(t("ys_search")) + '" value="' + esc(ui.bookQ) + '">' +
       '<div id="ys-book-list" class="ys-book-list">' + bookList() + '</div><div id="ys-book-detail">' + bookDetail() + "</div>" +
-      '<p class="ys-disclaimer">' + esc(t("ys_disclaimer")) + '</p><div class="ys-row"><button type="button" class="ys-btn" id="ys-book-close">' + esc(t("ys_close")) + "</button></div>";
-    return h;
+      '<p class="ys-disclaimer">' + esc(t("ys_disclaimer")) + "</p>";
   }
 
-  var SCREENS = { title: screenTitle, story: screenStory, investigate: screenInvestigate, board: screenBoard, lab: screenLab, book: screenBook,
+  var SCREENS = { title: screenTitle, story: screenStory, investigate: screenInvestigate, board: screenBoard, lab: screenLab,
     ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay, chore: screenChore,
     satchel: screenSatchel, brew: screenBrew, codex: screenCodex };
 
@@ -1360,14 +1617,14 @@
   function framed(html) { return /^<div[^>]* class="(ys-play|ys-scene ys-stage)/.test(html) ? html : readHtml(html); }
   function render() {
     if (!appEl) return;
-    closeAsk();
+    closeAsk(); closeSheet();
     Core.syncTime(state);   // 日期顯示不落後（M3a）
     var run = curRun();
     // 調查中時辰用完 → 先顯示一句再切推理板
     if ((ui.screen === "investigate" || ui.screen === "lab") && run && run.phase === "board") {
       if (run.hours === 0 && !ui.hoursOutShown) {
         ui.hoursOutShown = true;
-        playLines([{ who: null, text: t("ys_hours_out") }], function () { ui.screen = "board"; render(); });
+        playLines([{ who: null, text: t("ys_hours_out") }], function () { ui.screen = "board"; render(); }, "", false, true, false);
         return;
       }
       ui.screen = "board";
@@ -1459,9 +1716,10 @@
     var cleared = !!(state.cases[id] && state.cases[id].cleared);
     var run = Core.startCase(state, id, cleared ? null : { world: true });
     if (run.error) return;
+    run.log = [];   // 新的進度從頭記；沒有這個欄位的才是舊存檔（runLog 會補）
     save();
     var def = Core.getCase(id);
-    playLines((def.story && def.story.intro) || [], function () { ui.screen = "investigate"; done(); }, "", false, true);
+    playLines((def.story && def.story.intro) || [], function () { ui.screen = "investigate"; done(); }, "", false, true, t("ys_log_intro"));
   }
   // 重新調查此案：清掉這一案的 run，從頭開始（推理板／指認卡住時的出口）
   function restartCase(id) {
@@ -1480,7 +1738,7 @@
     if (!run || run.phase !== "board" || run.hours !== 0) return false;
     save();
     var lines = (Array.isArray(text) ? text : [text]).map(function (x) { return { who: null, text: x }; });
-    playLines(lines, function () { ui.screen = "lab"; render(); });
+    playLines(lines, function () { ui.screen = "lab"; render(); }, "", false, true, false);   // 內容已由呼叫端記進回顧
     return true;
   }
 
@@ -1504,6 +1762,7 @@
     if (d.ysHerb) { ui.pickHerb = d.ysHerb; render(); return true; }
     if (d.ysTest && ui.evidence) {
       var r = Core.runTest(run, ui.evidence, d.ysTest);
+      if (r.ok && !r.repeat) logText(run, testHead(curDef(), ui.evidence, d.ysTest), r.text == null ? t("ys_no_reaction") : r.text);
       ui.testResult = r.ok ? { ev: ui.evidence, text: r.text, collapsed: r.collapsed } : null;
       if (r.ok && !r.repeat && labLastHour(run, [r.text == null ? t("ys_no_reaction") : r.text].concat(r.collapsed ? [t("ys_collapse")] : []))) return true;
       done(); return true;
@@ -1516,12 +1775,6 @@
     }
     return false;
   }
-  function bookClick(d) {
-    if (d.ysCat) { ui.bookCat = d.ysCat; ui.bookQ = ""; ui.bookHerb = null; render(); return true; }
-    if (d.ysBookHerb) { ui.bookHerb = d.ysBookHerb; render(); return true; }
-    return false;
-  }
-
   function closePanels() {
     if (ui.screen === "day" && (ui.mplace || ui.npc)) { ui.mplace = null; ui.npc = null; ui.npcNote = ""; }
     else if (ui.screen === "investigate" && (ui.cardsOpen || ui.placesOpen || ui.spotText || ui.pressSpot)) { ui.cardsOpen = false; clearSpot(); }
@@ -1537,6 +1790,8 @@
       else if ((el && el.id === "ys-ask-no") || (e.target && e.target.id === "ys-ask")) closeAsk();
       return;
     }
+    if (ui.sheet) { sheetClick(e, e.target && e.target.closest ? e.target.closest("#ys-sheet button") : null); return; }
+    if (el && el.dataset.ysSheet && !el.disabled) { if (el.dataset.ysHerbPage) { ui.bookQ = ""; pickBook(el.dataset.ysHerbPage); } openSheet(el.dataset.ysSheet); if (el.dataset.ysHerbPage) showResult("ys-book-detail"); return; }
     // 點場景的空白處：收起疊在圖上的面板
     if (!el && !EDIT && e.target.closest && e.target.closest(".ys-area") && closePanels()) return;
     // 劇情演出：點畫面（台詞框以外）＝下一句；台詞框裡的字可以選取，不會誤觸
@@ -1603,11 +1858,13 @@
       if (r.ok && (r.skits.length || outNow)) {   // 「查看 X 前」的小劇場 → 描述；用完時辰時先看完描述再顯示時辰到了
         save();
         playSkits(r.skits, function () {
-          if (outNow) playLines([{ who: null, text: r.text }], function () { ui.screen = "investigate"; render(); });
-          else { ui.screen = "investigate"; render(); }
+          logText(run, spotHead(curDef(), d.ysSpot), r.text);
+          if (outNow) playLines([{ who: null, text: r.text }], function () { ui.screen = "investigate"; render(); }, "", false, true, false);
+          else { ui.screen = "investigate"; done(); }
         });
         return;
       }
+      if (r.ok || r.error === "done") logText(run, spotHead(curDef(), d.ysSpot), ui.spotText);   // 查過的也記：小劇場途中離開時還沒記到
       done(); return;
     }
     if (d.ysPress && run && ui.pressSpot) {
@@ -1616,12 +1873,11 @@
       save();
       var lines = (pr.lines && pr.lines.length ? pr.lines : [{ who: null, text: t("ys_press_miss") }]).concat(
         pr.gives.map(function (c) { return { who: null, text: t("ys_q_gain_card", { name: cardName(curDef(), c) }) }; }));
-      playLines(lines, function () { ui.screen = "investigate"; render(); });
+      playLines(lines, function () { ui.screen = "investigate"; render(); }, "", false, true, pressHead(curDef(), ui.pressSpot, d.ysPress));
       return;
     }
     if (ui.screen === "notes" && notesClick(d, run, curDef())) return;
     if (ui.screen === "lab" && labClick(d, run)) return;
-    if (ui.screen === "book" && bookClick(d)) return;
     if (ui.screen === "board" && boardClick(d, run, curDef())) return;
     if (d.ysAct && ACTIONS[d.ysAct]) { ACTIONS[d.ysAct](el); return; }
     switch (el.id) {
@@ -1629,24 +1885,25 @@
       case "ys-story-skip": storyFinish(); break;
       case "ys-open-lab": ui.screen = "lab"; ui.remedyResult = ""; render(); break;
       case "ys-lab-close": ui.screen = "investigate"; render(); break;
-      case "ys-open-book": case "ys-open-book-lab":
-        ui.bookFrom = ui.screen === "lab" ? "lab" : "title"; ui.screen = "book"; render(); break;
-      case "ys-book-close": ui.screen = ui.bookFrom === "lab" && curRun() ? "lab" : "title"; render(); break;
+      case "ys-open-book": openSheet("book"); break;
       case "ys-identify-confirm":
         if (run && ui.evidence && ui.pickHerb) {
           var picked = ui.pickHerb;
           if (Core.identify(run, ui.evidence, picked).ok) {
             ui.pickHerb = null;
+            logText(run, t("ys_log_identify", { name: cardName(curDef(), ui.evidence) }), t("ys_identified", { name: herbName(picked) }));
             if (labLastHour(run, t("ys_identified", { name: herbName(picked) }))) break;
           }
         }
         done(); break;
       case "ys-remedy-give":
         if (run && ui.patient) {
+          var pdef = curDef().patients.filter(function (x) { return x.id === ui.patient; })[0], given = ui.meds.map(herbName).join("、");
           var rr = Core.giveRemedy(run, ui.patient, ui.meds.slice(), Core.remedyBox(state, run));
           if (rr.ok) {
             ui.remedyResult = t(rr.cured ? "ys_cured" : rr.lost ? "ys_lost" : "ys_worse"); ui.meds = [];
-            if (labLastHour(run, ui.remedyResult)) break;
+            logAdd(run, t("ys_log_remedy", { name: pdef.name, herbs: given }), [ui.remedyResult].concat(rr.cured && patientText(pdef).after ? [patientText(pdef).after] : []).map(function (x) { return { who: null, text: x }; }));
+            if (labLastHour(run, rr.cured && patientText(pdef).after ? [ui.remedyResult, patientText(pdef).after] : ui.remedyResult)) break;
           }
         }
         done(); break;
@@ -1699,7 +1956,7 @@
           if (!ct.ok) { ui.npcNote = t(ct.error === "absent" ? "ys_npc_absent" : "ys_npc_busy"); render(); break; }
           ui.npc = null; save();
           playLines(ct.lines.length ? ct.lines : [{ who: who, text: t("ys_npc_contact_default") }],
-            function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_contacted"); render(); }, "", true);
+            function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_contacted"); render(); }, "", true, undefined, personName(who));
         }
         break;
       case "ys-npc-ask": case "ys-npc-deliver":
@@ -1800,6 +2057,7 @@
       if (l) l.innerHTML = bookList();
       if (dt) dt.innerHTML = "";
     });
+    Object.keys(state.cases).forEach(function (id) { var r = state.cases[id].run; if (r && r.phase !== "done") runLog(r); });   // 舊進度：先補好回顧再開始
     render();
     if (LAND) {
       if (LAND.addEventListener) LAND.addEventListener("change", syncLand); else if (LAND.addListener) LAND.addListener(syncLand);

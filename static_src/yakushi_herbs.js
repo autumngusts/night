@@ -29,7 +29,8 @@
   function search(q) {
     q = String(q || "");
     return list().filter(function (h) {
-      return h.name.indexOf(q) >= 0 || (h.alias || []).some(function (a) { return a.indexOf(q) >= 0; });
+      return h.name.indexOf(q) >= 0 || (h.alias || []).some(function (a) { return a.indexOf(q) >= 0; }) ||
+        tagsOf(h).some(function (x) { return x.indexOf("onset:") !== 0 && x.indexOf(q) >= 0; });   // 特徵、症狀也能搜尋
     });
   }
   function _reset() { byId = Object.create(null); order = []; }
