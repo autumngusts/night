@@ -80,7 +80,8 @@
 
   // ---------------- 爆料 ----------------
 
-  function composer(K, pid) {
+  // releaseKey：送出按鈕的文字（規則 2 用自己的說法）
+  function composer(K, pid, releaseKey) {
     var ui = K.ui;
     var me = K.playerOf(pid);
     var textArea = K.el("textarea", { id: "ts-news-text", class: "ts-news-text", "aria-label": K.t("ts_mf_flaw_custom") });
@@ -113,7 +114,7 @@
       hand,
       K.el("label", {}, [K.t("ts_mf_flaw_custom"), textArea]),
       K.errorLine(),
-      K.el("button", { id: "ts-btn-release", type: "button", class: "ts-primary", text: K.t("ts_btn_release"),
+      K.el("button", { id: "ts-btn-release", type: "button", class: "ts-primary", text: K.t(releaseKey || "ts_btn_release"),
         onclick: function () {
           var text = textArea.value;
           var cardId = ui.selectedCard === null ? null : me.hand[ui.selectedCard];
@@ -186,9 +187,10 @@
     var c = s.current;
     var min = M.requestMin(s);
     var used = c.requests.map(function (r) { return r.from; });
-    // 要求對象＝尚未亮牌、且不是要求者本人
+    // 要求對象＝尚未亮牌、且不是要求者本人（規則 2 的爆料者沒有選數字，也排除）
+    var noRating = s.config.rules === 2 ? c.blamerId : null;
     function targetsFor(fromId) {
-      return s.players.filter(function (p) { return !c.revealed[p.id] && p.id !== fromId; });
+      return s.players.filter(function (p) { return !c.revealed[p.id] && p.id !== fromId && p.id !== noRating; });
     }
     var froms = s.players.filter(function (p) {
       return K.owns(p.id) && used.indexOf(p.id) < 0 && p.chips >= min && targetsFor(p.id).length > 0;
@@ -258,14 +260,15 @@
     ]);
   }
 
-  function renderMind(K) {
+  // potKey：累積金額的說法（規則 1＝彩池；規則 2＝獎池）
+  function renderMind(K, potKey) {
     var c = K.state().current;
     var r = c.pendingRequest;
     return K.el("section", { class: "ts-panel ts-mf-mind" }, [
       K.el("h2", { text: K.t("ts_mf_mind_heading") }),
       K.el("p", { class: "ts-hooks", text: K.t("ts_mf_mind_hint") }),
       c.event === "gag" ? K.el("p", { id: "ts-mf-gag", class: "ts-error", text: K.t("ts_mf_gag_hint") }) : null,
-      K.el("p", { id: "ts-mf-mind-pot", text: K.t("ts_mf_mind_pot", { n: c.mindPot }) }),
+      K.el("p", { id: "ts-mf-mind-pot", text: K.t(potKey || "ts_mf_mind_pot", { n: c.mindPot }) }),
       r ? pendingBox(K, r) : requestForm(K),
       requestLog(K, c.requests, true),
       K.errorLine(),
@@ -392,6 +395,7 @@
 
   function render(K) {
     var s = K.state();
+    if (s.config.rules === 2) return window.PriTestToushouManfen2UI.render(K);
     var phase = s.phase;
     var settled = phase === "settle";
     var wrap = K.el("div", {});
@@ -405,5 +409,10 @@
     return wrap;
   }
 
-  window.PriTestToushouManfenUI = { render: render, review: review };
+  window.PriTestToushouManfenUI = {
+    render: render,
+    review: review,
+    // 規則 2 的畫面（toushou_ui_manfen2.js）共用的元件
+    _shared: { sentence: sentence, composer: composer, renderMind: renderMind, requestLog: requestLog }
+  };
 })();

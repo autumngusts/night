@@ -1,6 +1,6 @@
 // ============================================================================
-// toushou 滿分男模式 Playwright 整局檢查（單機傳遞）：3 人 × 3 題，啟用帶風向＋黑天鵝，375px 寬。
-// 驗證：設定畫面隱藏經典限定選項、爆料者輪替、評分遮蔽與帶風向限制、封口費競價、
+// toushou 滿分男 規則 1（舊存檔）Playwright 整局檢查（單機傳遞）：3 人 × 3 題，啟用帶風向＋黑天鵝，375px 寬。
+// 驗證：舊存檔走規則 1、爆料者輪替、評分遮蔽與帶風向限制、封口費競價、
 // 下注預測小數一位、結算平均與彩池守恆、重新整理還原、整局回顧。
 // 前置：py -3 generate.py；py -3 -m http.server 8941 --directory dist
 // 執行：node tools/toushou_check/manfen_ui_check.js
@@ -67,23 +67,20 @@ async function assertNoWindLeak(page, s, label, allowDirectionWords) {
   await page.reload();
   await page.waitForSelector("#ts-game-mode");
 
-  // ---- 設定 ----
-  await page.selectOption("#ts-game-mode", "manfen");
-  for (var id of ["#ts-missions", "#ts-sector", "#ts-delta-mode"]) {
-    assert.strictEqual(await page.locator(id).count(), 0, id + " hidden in manfen mode");
-  }
-  assert.strictEqual(await page.locator(".ts-mf-cat").count(), 6);
-  await page.fill("#ts-player-count", "3");
-  await page.dispatchEvent("#ts-player-count", "change");
-  if (!(await page.isChecked("#ts-wind"))) await click(page, "#ts-wind");
-  if (!(await page.isChecked("#ts-swan"))) await click(page, "#ts-swan");
-  if (await page.locator("#ts-target-count").count()) await page.fill("#ts-target-count", "3");
-  await click(page, "#ts-btn-randomize");
-  await noHScroll(page, "setup");
-  await click(page, "#ts-btn-start");
+  // ---- 規則 1 的舊存檔（2026-12-23 起新局一律是規則 2，這裡確認進行中的舊局仍能打完） ----
+  await page.evaluate(function () {
+    var Mf = window.PriTestToushouManfen;
+    var st = Mf.newGame({ mode: "manfen", windEnabled: true, blackSwanEnabled: true, minBet: 100, seed: Date.now() % 1e9,
+      players: ["玩家1", "玩家2", "玩家3"].map(function (n) { return { name: n, chips: 1000 }; }),
+      targets: Mf.pickTargets(["mf_man", "mf_job"], [], 3, Date.now() % 1e9) });
+    localStorage.setItem("pritest-toushou-state", JSON.stringify(st));
+  });
+  await page.reload();
+  await page.waitForSelector("#ts-btn-start-betting");
 
   var s = await debugState(page);
   assert.strictEqual(s.config.mode, "manfen");
+  assert.strictEqual(s.config.rules, undefined, "legacy save has no rules field");
   assert.strictEqual(s.targets.length, 3);
   assert.ok(s.config.windEnabled && s.config.blackSwanEnabled);
   // 固定風向牌（pop 從尾端取）：第 1 題 up、第 2 題 down、第 3 題 neutral，

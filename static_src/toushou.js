@@ -16,6 +16,8 @@
   var Storage = window.PriTestGameStorage;
   var M = window.PriTestToushouManfen;
   var MUI = window.PriTestToushouManfenUI;
+  var M2 = window.PriTestToushouManfen2;
+  var MUI2 = window.PriTestToushouManfen2UI;
   var STORAGE_KEY = "pritest-toushou-state";
   var ROOM_KEY = "pritest-toushou-room";
   var CLIENT_KEY = "pritest-toushou-client";
@@ -104,6 +106,7 @@
     ui.revealedFor = null;
     ui.editing = null;
     ui.selectedCard = null;
+    ui.m2Pick = null; // 滿分男 規則 2：選了還沒確定的數字
     ui.error = "";
   }
 
@@ -260,6 +263,8 @@
       categories: D.CATEGORIES.map(function (c) { return c.id; }),
       mfCategories: D.MANFEN_CATEGORIES.map(function (c) { return c.id; }),
       mfClassicCategories: [],
+      ext: M2.normalizeExt({}), // 滿分男 規則 2 的擴張（預設全關＝基礎版）
+      questionsOpen: false,
       targets: [],
       missionsEnabled: true,
       windEnabled: false,
@@ -317,10 +322,17 @@
     var chips = draft.players.map(function (p) {
       return draft.chipsMode === "same" ? intOf(draft.chipsSame) : intOf(p.chips);
     });
-    if (chips.some(function (c) { return !(c >= 1); })) return { error: "ts_err_setup_chips" };
+    // 滿分男沒有開籌碼押注時，籌碼欄位不顯示也不檢查
+    var noChips = draft.mode === "manfen" && !draft.ext.chips;
     var minBet = intOf(draft.minBet);
+    if (noChips) { chips = draft.players.map(function () { return 1000; }); minBet = 1; }
+    if (chips.some(function (c) { return !(c >= 1); })) return { error: "ts_err_setup_chips" };
     if (!(minBet >= 1)) return { error: "ts_err_setup_chips" };
     var classic = draft.mode !== "insider" && draft.mode !== "manfen";
+    if (draft.mode === "manfen") {
+      var extErr = M2.setupError(draft.ext, draft.players.length);
+      if (extErr) return { error: extErr };
+    }
     var voteCap = intOf(draft.voteCap);
     if (classic && draft.deltaMode === "vote" && !(voteCap >= 10 && voteCap <= 200)) return { error: "ts_err_setup_vote_cap" };
     if (!draft.targets.length) randomizeTargets();
@@ -330,6 +342,8 @@
     return {
       config: {
         mode: classic ? "classic" : draft.mode,
+        rules: draft.mode === "manfen" ? 2 : undefined,
+        ext: draft.mode === "manfen" ? draft.ext : undefined,
         players: draft.players.map(function (p, i) { return { name: String(p.name).trim(), chips: chips[i] }; }),
         targets: draft.targets.map(function (tg) {
           return { category: tg.category, name: tg.name, summary: tg.summary || null, tags: tg.tags,
@@ -373,6 +387,7 @@
     var box = el("section", { class: "ts-panel" }, [el("h2", { text: t("ts_setup_heading") })]);
     var insider = draft.mode === "insider";
     var manfen = draft.mode === "manfen";
+    var useChips = !manfen || draft.ext.chips;
 
     var gameModeSel = el("select", { id: "ts-game-mode", "aria-label": t("ts_game_mode"),
       onchange: function (e) { draft.mode = e.target.value; draft.targets = []; draft.error = ""; render(); } });
@@ -390,7 +405,7 @@
       })
     ]));
 
-    box.appendChild(el("div", { class: "ts-field" }, [
+    if (useChips) box.appendChild(el("div", { class: "ts-field" }, [
       t("ts_chips_mode"),
       el("label", {}, [el("input", {
         type: "radio", name: "ts-chips-mode", value: "same", checked: draft.chipsMode === "same",
@@ -416,12 +431,22 @@
       list.appendChild(el("li", {}, [
         el("input", { class: "ts-player-name", type: "text", value: p.name, "aria-label": t("ts_player_name"),
           oninput: function (e) { p.name = e.target.value; } }),
-        draft.chipsMode === "each" ? el("input", { class: "ts-player-chips", type: "number", min: "1",
+        useChips && draft.chipsMode === "each" ? el("input", { class: "ts-player-chips", type: "number", min: "1",
           value: String(p.chips), "aria-label": t("ts_chips"),
           oninput: function (e) { p.chips = e.target.value; } }) : null
       ]));
     });
     box.appendChild(list);
+
+    // 滿分男：玩法與擴張放前面，題庫與題數收合起來（預設就能直接開始）
+    var qbox = box;
+    if (manfen) {
+      box.appendChild(MUI2.setupExt({ el: el, t: t, lt: lt, P: P, render: render }, draft));
+      qbox = el("details", { id: "ts-m2-questions", class: "ts-m2-fold", open: draft.questionsOpen },
+        [el("summary", { text: t("ts_m2_questions") })]);
+      qbox.addEventListener("toggle", function () { draft.questionsOpen = qbox.open; });
+      box.appendChild(qbox);
+    }
 
     // 類別勾選：一組 checkbox（classic／insider＝draft.categories；manfen 的現有類別＝draft.mfClassicCategories）
     function catBoxes(label, list, cls, getSel, setSel) {
@@ -438,16 +463,16 @@
       return wrap;
     }
     if (manfen) {
-      box.appendChild(catBoxes(t("ts_mf_categories"), D.MANFEN_CATEGORIES, "ts-mf-cat",
+      qbox.appendChild(catBoxes(t("ts_mf_categories"), D.MANFEN_CATEGORIES, "ts-mf-cat",
         function () { return draft.mfCategories; }, function (v) { draft.mfCategories = v; }));
-      box.appendChild(catBoxes(t("ts_mf_classic_categories"), D.CATEGORIES, "ts-cat",
+      qbox.appendChild(catBoxes(t("ts_mf_classic_categories"), D.CATEGORIES, "ts-cat",
         function () { return draft.mfClassicCategories; }, function (v) { draft.mfClassicCategories = v; }));
     } else {
       box.appendChild(catBoxes(t("ts_categories"), D.CATEGORIES, "ts-cat",
         function () { return draft.categories; }, function (v) { draft.categories = v; }));
     }
 
-    box.appendChild(el("div", { class: "ts-field" }, [
+    qbox.appendChild(el("div", { class: "ts-field" }, [
       t("ts_target_count"),
       el("label", {}, [el("input", {
         type: "checkbox", checked: draft.targetCountMode === "players",
@@ -488,7 +513,7 @@
           onclick: function () { draft.targets.splice(idx, 1); render(); } })
       ]));
     });
-    box.appendChild(el("div", {}, [el("p", { text: t("ts_targets") }), tlist]));
+    qbox.appendChild(el("div", {}, [el("p", { text: t("ts_targets") }), tlist]));
 
     var tCount = draft.targets.length ||
       (draft.targetCountMode === "players" ? draft.players.length : draft.targetCount);
@@ -499,14 +524,6 @@
     } else if (manfen) {
       // 爆料者同樣依座位輪替；任務卡、板塊連動、加減分方式不適用（manfen spec §2）
       if (uneven) box.appendChild(el("p", { id: "ts-mf-uneven", class: "ts-error", text: t("ts_mf_uneven") }));
-      box.appendChild(el("label", { class: "ts-field" }, [el("input", {
-        id: "ts-wind", type: "checkbox", checked: draft.windEnabled,
-        onchange: function (e) { draft.windEnabled = e.target.checked; }
-      }), t("ts_mf_wind_enabled")]));
-      box.appendChild(el("label", { class: "ts-field" }, [el("input", {
-        id: "ts-swan", type: "checkbox", checked: draft.blackSwanEnabled,
-        onchange: function (e) { draft.blackSwanEnabled = e.target.checked; }
-      }), t("ts_mf_swan_enabled")]));
     } else {
       box.appendChild(el("label", { class: "ts-field" }, [el("input", {
         id: "ts-missions", type: "checkbox", checked: draft.missionsEnabled,
@@ -525,7 +542,7 @@
         onchange: function (e) { draft.sectorLinkEnabled = e.target.checked; }
       }), t("ts_sector_enabled")]));
     }
-    box.appendChild(el("label", { class: "ts-field" }, [t("ts_min_bet"), el("input", {
+    if (useChips) box.appendChild(el("label", { class: "ts-field" }, [t("ts_min_bet"), el("input", {
       id: "ts-min-bet", type: "number", min: "1", value: String(draft.minBet),
       oninput: function (e) { draft.minBet = e.target.value; draft.minBetEdited = true; }
     })]));
@@ -1078,6 +1095,7 @@
   }
 
   function renderFinal() {
+    if (state.config.rules === 2) return MUI2.final(kit(), finalActions());
     var standings = Core.finalStandings(state);
     var missions = {};
     Core.evaluateMissions(state).forEach(function (r) { missions[r.playerId] = r; });
@@ -1116,19 +1134,23 @@
       el("div", { id: "ts-final-table", class: "ts-table-wrap" }, [table]),
       missionList,
       review,
-      el("div", { class: "ts-actions" }, [
-        !room && lastConfig ? el("button", { id: "ts-btn-replay", type: "button", class: "ts-primary", text: t("ts_btn_replay"),
-          onclick: function () {
-            var cfg = JSON.parse(JSON.stringify(lastConfig));
-            cfg.seed = newSeed();
-            startLocalGame(cfg);
-          } }) : null,
-        el("button", { id: "ts-btn-back-setup", type: "button", text: t("ts_btn_back_setup"),
-          onclick: function () {
-            if (room) { leaveRoom(); return; }
-            state = null; resetUi(); saveLocal(); render();
-          } })
-      ])
+      finalActions()
+    ]);
+  }
+
+  function finalActions() {
+    return el("div", { class: "ts-actions" }, [
+      !room && lastConfig ? el("button", { id: "ts-btn-replay", type: "button", class: "ts-primary", text: t("ts_btn_replay"),
+        onclick: function () {
+          var cfg = JSON.parse(JSON.stringify(lastConfig));
+          cfg.seed = newSeed();
+          startLocalGame(cfg);
+        } }) : null,
+      el("button", { id: "ts-btn-back-setup", type: "button", text: t("ts_btn_back_setup"),
+        onclick: function () {
+          if (room) { leaveRoom(); return; }
+          state = null; resetUi(); saveLocal(); render();
+        } })
     ]);
   }
 

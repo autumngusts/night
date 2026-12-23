@@ -363,3 +363,79 @@
 .ts-tts-btn { min-height: 2.25rem; }
 .ts-tts-voice { min-height: 2.25rem; max-width: 12rem; }
 .ts-tts-note { font-size: 0.85em; opacity: 0.7; }
+
+/* ===== 滿分男 規則 2（toushou_ui_manfen2.js） ===== */
+.ts-m2-setup { margin: 1rem 0; }
+.ts-m2-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.ts-wrap .ts-m2-preset { min-height: 3rem; font-weight: bold; padding: 0.4rem; }
+.ts-wrap .ts-m2-preset[aria-pressed="true"] { color: var(--ts-paper-2); background: var(--ts-ink); }
+.ts-m2-exts { display: grid; gap: 0.5rem; margin: 0.6rem 0; }
+.ts-m2-ext { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.55rem 0.7rem; border: 1px solid var(--ts-line); background: var(--ts-paper); cursor: pointer; }
+.ts-m2-ext input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0.2rem 0 0; }
+.ts-m2-ext small { display: block; color: var(--ts-muted); }
+.ts-m2-fold { margin: 0.6rem 0; border: 1px solid var(--ts-line); background: var(--ts-paper-2); padding: 0 0.8rem; }
+.ts-m2-fold > summary { cursor: pointer; padding: 0.6rem 0; font-weight: bold; }
+.ts-m2-fold[open] { padding-bottom: 0.7rem; }
+.ts-m2-fold h4 { margin: 0.8rem 0 0.2rem; }
+.ts-m2-fold p { margin: 0.35rem 0; }
+.ts-m2-fold ol, .ts-m2-fold ul { padding-left: 1.4rem; margin: 0.35rem 0; }
+.ts-m2-example { padding: 0.5rem 0.7rem; border-left: 4px solid var(--ts-gold); background: var(--ts-paper); }
+.ts-m2-off { opacity: 0.55; }
+
+.ts-m2-guide { margin-bottom: 0.8rem; }
+.ts-m2-steps { display: flex; gap: 0.25rem; list-style: none; padding: 0; margin: 0 0 0.4rem; }
+.ts-m2-steps li { flex: 1; text-align: center; font-size: 0.85rem; padding: 0.3rem 0.1rem; border-bottom: 3px solid var(--ts-line); color: var(--ts-muted); }
+.ts-m2-steps .ts-m2-done { border-color: var(--ts-gold); }
+.ts-m2-steps .ts-m2-now { border-color: var(--ts-ink); color: var(--ts-ink); font-weight: bold; }
+.ts-m2-guide p { margin: 0; }
+.ts-m2-strip { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; list-style: none; padding: 0; margin: 0 0 0.7rem; font-size: 0.9rem; }
+
+.ts-m2-goal { text-align: center; }
+.ts-m2-goal p { margin: 0.2rem 0; }
+.ts-m2-goal-n { display: block; font-family: Georgia, "Noto Serif TC", serif; font-size: 4rem; line-height: 1.1; color: var(--ts-gold); }
+.ts-m2-zone { font-weight: bold; color: var(--ts-gold); }
+
+.ts-m2-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin: 0.8rem 0; }
+.ts-wrap .ts-m2-rate { min-width: 0; min-height: 4.2rem; padding: 0.35rem 0.2rem; background: var(--ts-paper); border-bottom-width: 5px; }
+.ts-m2-rate strong { display: block; font-family: Georgia, "Noto Serif TC", serif; font-size: 1.6rem; line-height: 1.2; }
+.ts-m2-rate small { display: block; font-size: 0.8rem; font-weight: normal; }
+.ts-wrap .ts-m2-lv1 { border-bottom-color: var(--ts-down); }
+.ts-wrap .ts-m2-lv2 { border-bottom-color: var(--ts-gold); }
+.ts-wrap .ts-m2-lv3 { border-bottom-color: var(--ts-up); }
+.ts-wrap .ts-m2-rate[aria-pressed="true"] { color: var(--ts-paper-2); background: var(--ts-ink); }
+
+.ts-m2-guess { display: flex; gap: 0.35rem; align-items: stretch; margin: 0.4rem 0 0.8rem; }
+.ts-wrap .ts-m2-guess-input { flex: 1 1 4rem; min-width: 0; width: 4rem; font-size: 1.6rem; text-align: center; }
+.ts-wrap .ts-m2-nudge { flex: none; min-width: 2.9rem; min-height: 2.9rem; padding: 0.2rem; }
+
+.ts-m2-score { text-align: center; padding: 0.5rem; border-bottom: 1px solid var(--ts-line); }
+.ts-m2-score strong { display: block; font-family: Georgia, "Noto Serif TC", serif; font-size: 3.4rem; line-height: 1.1; }
+.ts-m2-score em { font-style: normal; font-weight: bold; }
+.ts-m2-tier100 strong, .ts-m2-tier80 strong { color: var(--ts-up); }
+.ts-m2-tier50 strong { color: var(--ts-gold); }
+.ts-m2-tier0 strong { color: var(--ts-down); }
+.ts-m2-figs { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin: 0.6rem 0; }
+.ts-m2-figs span { display: block; font-size: 0.85rem; color: var(--ts-muted); }
+.ts-m2-figs strong { font-size: 1.4rem; }
+
+.ts-m2-bar { display: grid; grid-template-columns: 6.5rem 1fr auto; gap: 0.1rem 0.6rem; align-items: center; margin: 0.45rem 0; }
+.ts-m2-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-m2-bar small { grid-column: 2 / -1; color: var(--ts-muted); }
+.ts-m2-track { position: relative; height: 1.1rem; background: var(--ts-paper); border: 1px solid var(--ts-line); }
+.ts-m2-fill { display: block; height: 100%; }
+.ts-m2-goal-line { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: #ffc83d; box-shadow: 0 0 0 1px #6b4e00; }
+.ts-m2-formula { overflow-wrap: anywhere; }
+
+.ts-m2-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.5rem; }
+.ts-m2-card { padding: 0.5rem 0.7rem; border: 1px solid var(--ts-line); background: var(--ts-paper); }
+.ts-m2-card p { margin: 0.15rem 0; font-size: 0.9rem; }
+.ts-m2-card-head { display: flex; justify-content: space-between; gap: 0.6rem; }
+.ts-m2-facts, .ts-m2-parts { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
+.ts-m2-parts { color: var(--ts-muted); }
+.ts-m2-plus { color: var(--ts-up); }
+.ts-m2-minus { color: var(--ts-down); }
+
+.ts-m2-standings, .ts-m2-titles { list-style: none; padding: 0; margin: 0.4rem 0; }
+.ts-m2-standings li, .ts-m2-titles li { display: flex; gap: 0.8rem; padding: 0.4rem 0.2rem; border-bottom: 1px solid var(--ts-line); }
+.ts-m2-standings strong, .ts-m2-titles strong { margin-left: auto; text-align: right; }
+.ts-m2-standings li[data-rank="1"] { font-weight: bold; color: var(--ts-gold); }

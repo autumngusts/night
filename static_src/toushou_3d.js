@@ -1280,6 +1280,9 @@
     var turn = new T.Group(); scene.add(turn);
     R = { renderer: renderer, scene: scene, camera: camera, turn: turn, model: null, key: null, holder: null, raf: 0, last: 0, angle: 0, drag: null };
     var cv = renderer.domElement;
+    // 顯示卡資源不足時瀏覽器會收回 WebGL context，畫布會變成破圖圖示：先藏起來，恢復後再顯示（three.js 會自己重建資源）
+    cv.addEventListener("webglcontextlost", function () { cv.style.visibility = "hidden"; });
+    cv.addEventListener("webglcontextrestored", function () { cv.style.visibility = ""; });
     // 拖曳可以手動轉（放開後繼續自動旋轉）
     cv.addEventListener("pointerdown", function (e) { R.drag = { x: e.clientX, a: R.angle }; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 忽略 */ } });
     cv.addEventListener("pointermove", function (e) { if (R.drag) R.angle = R.drag.a + (e.clientX - R.drag.x) * 0.012; });
@@ -1296,6 +1299,8 @@
     R.camera.lookAt(0, 0.85, 0);
     R.camera.updateProjectionMatrix();
   }
+  // 演出掛鉤：{ show(R, T, holder), frame(R, T, ts, dt) }（滿分男的公開演出 toushou_3d_manfen.js 用）
+  var HOOK = null;
   function loop(ts) {
     R.raf = 0;
     if (!R.holder || !document.body.contains(R.holder)) return;
@@ -1304,6 +1309,7 @@
     if (!R.drag) R.angle += dt * 0.6;
     R.turn.rotation.y = R.angle;
     if (R.model) R.model.position.y = 0.04 + Math.sin(ts / 900) * 0.03;
+    if (HOOK) HOOK.frame(R, T, ts, dt);
     if (R.holder.clientWidth && (R.holder.clientWidth !== R.w || R.holder.clientHeight !== R.h)) { R.w = R.holder.clientWidth; R.h = R.holder.clientHeight; resize(); }
     R.renderer.render(R.scene, R.camera);
     if (!document.hidden) R.raf = requestAnimationFrame(loop);
@@ -1337,6 +1343,7 @@
       R.angle = 0.6;
     }
     R.holder = holder;
+    if (HOOK) HOOK.show(R, T, holder);
     holder.appendChild(R.renderer.domElement);
     holder.setAttribute("data-tpl", R.model.userData.tpl);
     holder.classList.add("ts-stage-on");
@@ -1361,6 +1368,7 @@
 
   window.PriTestToushou3D = {
     mount: mount,
+    setHook: function (h) { HOOK = h; },
     choose: choose,
     _templates: function () { return Object.keys(TPL); },
     _state: function () { return R ? { key: R.key, tpl: R.model && R.model.userData.tpl } : null; }

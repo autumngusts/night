@@ -66,7 +66,14 @@
 
   // ---------------- 開局 ----------------
 
+  // 規則 2（2026-12-23）在 toushou_core_manfen2.js；沒有 rules 的舊存檔維持規則 1
+  function rules2() { return window.PriTestToushouManfen2; }
+
   function newGame(config) {
+    return config.rules === 2 ? rules2().newGame(config) : newGame1(config);
+  }
+
+  function newGame1(config) {
     var s = {
       version: 1,
       phase: "reveal_target",
@@ -177,7 +184,8 @@
     return null;
   }
 
-  function expose(s, a) {
+  // 打出缺點（規則 1、2 共用）：檢查、棄牌補牌、記錄爆料內容
+  function playFlaw(s, a) {
     var cardId = a.cardId === undefined ? null : a.cardId;
     var err = exposeError(s, a.playerId, cardId, a.text, !!a.edited);
     if (err) throw new Error(err);
@@ -188,8 +196,12 @@
       var drawn = drawCard(s);
       if (drawn) p.hand.push(drawn);
     }
+    s.current.flaw = { cardId: cardId, edited: cardId !== null && !!a.edited, text: a.text.trim() };
+  }
+
+  function expose(s, a) {
+    playFlaw(s, a);
     var c = s.current;
-    c.flaw = { cardId: cardId, edited: cardId !== null && !!a.edited, text: a.text.trim() };
     if (s.config.blackSwanEnabled) {
       if (!s.mfSwanDeck || !s.mfSwanDeck.length) s.mfSwanDeck = buildSwanDeck(s);
       c.event = s.mfSwanDeck.pop();
@@ -490,6 +502,7 @@
   function need(s, phase) { if (s.phase !== phase) throw new Error("ts_err_phase"); }
 
   function apply(s, action) {
+    if (s.config.rules === 2) { rules2().apply(s, action); return; }
     switch (action.type) {
       case "startBetting": need(s, "reveal_target"); startExpose(s); break;
       case "mfExpose": need(s, "mf_expose"); expose(s, action); break;
@@ -525,6 +538,8 @@
     swanById: swanById,
     blamerFor: blamerFor,
     flawPlayable: flawPlayable,
-    exposeError: exposeError
+    exposeError: exposeError,
+    // 給 toushou_core_manfen2.js 用（不是公開 API）
+    _internal: { newGame: newGame1, playFlaw: playFlaw, request: request, respond: respond, raise: raise, drop: drop }
   };
 })();

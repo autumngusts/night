@@ -28,13 +28,19 @@ TOUSHOU_SCRIPTS: tuple[str, ...] = (
     "toushou_data_ext.js",
     # 滿分男模式的題庫（只登錄到 MANFEN_*，不影響經典／內線）
     "toushou_data_manfen.js",
+    # 滿分男 規則 2（2026-12-23）：黑天鵝卡、引擎、畫面。規則 1 的檔案留給舊存檔與共用元件
+    "toushou_data_manfen2.js",
     "toushou_core.js",
     "toushou_core_manfen.js",
+    "toushou_core_manfen2.js",
     "toushou_ui_manfen.js",
+    "toushou_ui_manfen2.js",
     # 標的卡的朗讀按鈕與語音選單（speechSynthesis）
     "toushou_tts.js",
     # 標的卡的 3D 拍賣展示台（three.js 在第一次顯示標的卡時才載入 vendor/three.min.js）
     "toushou_3d.js",
+    # 滿分男的公開演出（數字柱、目標線、角色反應）
+    "toushou_3d_manfen.js",
     "toushou.js",
 )
 
