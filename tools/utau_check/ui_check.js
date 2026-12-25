@@ -161,6 +161,31 @@ function makeTestPack() {
   // 進階模式沒有出題者：3 人的計分表是 4 列（0〜3 人答對），沒有 AI 加分欄
   assert.strictEqual(await page.locator(".ut-score-input").count(), 4, "advanced table has players + 1 rows");
   assert.strictEqual(await page.locator("#ut-ai-bonus").count(), 0, "no AI bonus in advanced mode");
+  // 篩到 0 首時不能開始；重新調整篩選或換難度後，舊的錯誤訊息要消失
+  var errText = function () { return page.locator("p.ut-error:not([id])").allTextContents().then(function (a) { return a.join(""); }); };
+  for (var fix of ["#ut-region-ja", "#ut-level-easy"]) {
+    await page.uncheck("#ut-region-ja");
+    await page.click("#ut-btn-start");
+    assert.ok((await errText()).indexOf("難度") >= 0, "empty pool is explained");
+    await page.click(fix);
+    assert.strictEqual(await errText(), "", "stale error is cleared by " + fix);
+  }
+  await page.check("#ut-region-ja");
+  await page.click("#ut-level-custom");
+  for (var vid of await page.evaluate(function () { return window.PriTestUtauSongs.variants.map(function (v) { return v.id; }); })) await page.check("#ut-variant-" + vid);
+  // 難度分級：預設全部版本＝自訂；選初級只套用初級版本、收起勾選框；再選自訂時保留目前的勾選
+  assert.strictEqual(await page.getAttribute("#ut-level-custom", "aria-pressed"), "true");
+  for (var lv of ["easy", "normal", "hard"]) {
+    await page.click("#ut-level-" + lv);
+    assert.strictEqual(await page.getAttribute("#ut-level-" + lv, "aria-pressed"), "true");
+    assert.strictEqual(await page.locator("[id^='ut-variant-']").count(), 0, "checkboxes are only for custom");
+  }
+  assert.ok((await page.textContent("#ut-level-desc")).indexOf("整段倒放") >= 0);
+  await page.click("#ut-level-easy");
+  await page.click("#ut-level-custom");
+  assert.strictEqual(await page.locator("[id^='ut-variant-']:checked").count(), 3, "custom starts from the level just chosen");
+  var allIds = await page.evaluate(function () { return window.PriTestUtauSongs.variants.map(function (v) { return v.id; }); });
+  for (var id of allIds) await page.check("#ut-variant-" + id);
   // 留純樂器、純人聲、極端變快、鼓＋貝斯（4 種，用來驗證最多挑 3 種）；只留動漫
   for (var v of ["other", "chip", "vocal_rev", "reverse", "zh_sing", "ja_sing", "acap_full", "acap_bass", "acap_bbox"]) await page.uncheck("#ut-variant-" + v);
   assert.strictEqual(await page.$("#ut-variant-zh_read"), null);  // 中文朗讀已拿掉（2026-10-17）

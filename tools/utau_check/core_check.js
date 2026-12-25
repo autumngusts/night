@@ -48,6 +48,18 @@ assert.ok(countRegion("en") <= 25 && countRegion("ko") <= 20, "en/ko condensed")
 Songs.categories.forEach(function (c) {
   assert.ok(Songs.songs.some(function (s) { return s.r === "ja" && s.c === c.id; }), "ja has category " + c.id);
 });
+assert.strictEqual(Songs.byId("ja:The Story of Us").c, "pop", "category as chosen by the user");
+// 難度分級：每個版本都屬於初級／中級／高級其中一級；剛好等於某級才算該級，其他是自訂（null）
+var levelTotal = 0;
+Songs.levels.forEach(function (lv) {
+  var ids = Songs.levelVariants(lv.id);
+  assert.ok(ids.length > 0, "level " + lv.id);
+  levelTotal += ids.length;
+  assert.strictEqual(Songs.levelOf(ids.slice().reverse()), lv.id);
+  assert.strictEqual(Songs.levelOf(ids.slice(1)), null);
+});
+assert.strictEqual(levelTotal, Songs.variants.length, "every variant has a level");
+assert.strictEqual(Songs.levelOf([]), null);
 assert.ok(Songs.songs.length >= 250, "song count " + Songs.songs.length);
 assert.strictEqual(Songs.decadeOf({ y: 1985 }), 1980);
 

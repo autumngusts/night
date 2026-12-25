@@ -9,6 +9,9 @@
 // 再補 Billboard JAPAN 年度 Hot 100（2010〜2019）。規則（使用者指定）：只收 2010 年以後；動漫歌要台灣大眾都聽過；
 // 流行歌同一人不要太多 → 使用者在勾選頁只勾了幾首的歌手不再另外加，新歌手每人最多 3 首。
 // 2026-10-19 使用者從候選清單勾選追加華語 33 首、日本 56 首（含 2005 年以前的歌、周杰倫增至 19 首、VOCALOID「ロキ」，皆為使用者明確選入）。
+// 2026-12-17 使用者從日本歌候選清單（3014 首）勾選追加 23 首（另勾的「アイノカタチ」與既有的 feat.HIDE 版重複，不加）。
+// 2026-12-18 再追加 2 首（パリピ孔明「チキチキバンバン」、ポケモン XY&Z「XY&Z」；另勾的「ウィーゴー!」與既有的「We Go!」同曲，不加）。
+// 2026-12-25 再追加 5 首（メジャー「心絵」，以及第 5 批候選勾選的「甲賀忍法帖」「海色」「アンビバレント」「ひとりごと」）、第 6 批候選勾選的「The Story of Us」。
 // 歌名、歌手保留原文；id 由地區＋歌名組成，同地區內不要重複歌名（撞名時用 S() 的第 4 參數 key 區分）。
 (function () {
   "use strict";
@@ -39,72 +42,93 @@
   var VARIANTS = [
     {
       id: "instrumental",
+      level: "easy",
       name: { zh: "純樂器", ja: "インスト", en: "Instrumental" },
       desc: { zh: "拿掉人聲，只剩伴奏", ja: "ボーカルを消した伴奏だけ", en: "Backing track only, vocals removed" }
     },
     {
       id: "vocal",
+      level: "easy",
       name: { zh: "純人聲", ja: "ボーカルのみ", en: "Vocals only" },
       desc: { zh: "拿掉伴奏，只剩歌聲", ja: "伴奏を消した歌声だけ", en: "Vocals only, backing removed" }
     },
     {
       id: "other",
+      level: "easy",
       name: { zh: "只有旋律樂器", ja: "上モノ楽器のみ", en: "Melodic instruments only" },
       desc: { zh: "拿掉人聲、鼓、貝斯，只剩吉他／鍵盤／弦樂等", ja: "ボーカル・ドラム・ベースを消し、ギター・鍵盤・ストリングスなどだけ", en: "No vocals, drums or bass; just guitars, keys, strings and so on" }
     },
     {
       id: "speed",
+      level: "normal",
       name: { zh: "極端變快", ja: "超高速", en: "Super fast" },
       desc: { zh: "1.5 倍速＋升 6 半音", ja: "1.5倍速＋キー6つ上げ", en: "1.5x speed, 6 semitones higher" }
     },
     {
       id: "zh_sing",
+      level: "normal",
       name: { zh: "中文歌聲", ja: "中国語で歌う", en: "Sung in Chinese" },
       desc: { zh: "AI 歌手用中文填詞唱原曲旋律（只有歌聲）；播放 5 次後可加上伴奏當提示", ja: "AI歌手が中国語の歌詞で原曲のメロディを歌う（歌声のみ）。5回再生すると伴奏をヒントとして追加できる", en: "An AI singer sings the melody with Chinese lyrics (vocals only). After 5 plays you can add the backing track as a hint" },
       hint: "zh_sing_inst"
     },
     {
       id: "ja_sing",
+      level: "normal",
       name: { zh: "日文歌聲", ja: "日本語で歌う", en: "Sung in Japanese" },
       desc: { zh: "VOICEVOX 角色用日文填詞唱原曲旋律（只有歌聲，華語歌用）；播放 5 次後可加上伴奏當提示", ja: "VOICEVOXのキャラクターが日本語の歌詞で原曲のメロディを歌う（歌声のみ・中国語の曲用）。5回再生すると伴奏をヒントとして追加できる", en: "A VOICEVOX character sings the melody with Japanese lyrics (vocals only, for Mandarin songs). After 5 plays you can add the backing track as a hint" },
       hint: "ja_sing_inst"
     },
     {
       id: "chip",
+      level: "normal",
       name: { zh: "8bit 旋律", ja: "8bitメロディ", en: "8-bit melody" },
       desc: { zh: "歌聲旋律改用紅白機音色演奏", ja: "歌のメロディをファミコン風の音で演奏", en: "The vocal melody played with a retro game-console tone" }
     },
     {
       id: "vocal_rev",
+      level: "normal",
       name: { zh: "人聲倒放", ja: "ボーカル逆再生", en: "Reversed vocals" },
       desc: { zh: "伴奏正常，人聲倒著唱", ja: "伴奏はそのまま、歌声だけ逆再生", en: "Backing plays normally, vocals run backwards" }
     },
     // 阿卡貝拉三個版本（2026-10-26 使用者試聽後定案）：B-box 是 unfa 的真人口技單音（CC0），貝斯與和聲由 VOICEVOX 演唱
     {
       id: "acap_full",
+      level: "hard",
       name: { zh: "阿卡貝拉", ja: "アカペラ", en: "A cappella" },
       desc: { zh: "B-box＋人聲貝斯＋和聲伴唱，全部改用人聲重新編曲（AI），沒有主旋律", ja: "ボイパ＋ボーカルベース＋コーラスの声だけアレンジ（AI）。メロディはなし", en: "Rearranged for voices only: beatbox, vocal bass and backing harmonies (AI). No melody" }
     },
     {
       id: "rhythm",
+      level: "hard",
       name: { zh: "只有鼓＋貝斯", ja: "ドラム＋ベースのみ", en: "Drums & bass only" },
       desc: { zh: "只剩節奏組，高難度", ja: "リズム隊だけ。高難度", en: "Rhythm section only. Hard!" }
     },
     {
       id: "acap_bass",
+      level: "hard",
       name: { zh: "B-box＋人聲貝斯", ja: "ボイパ＋ボーカルベース", en: "Beatbox & vocal bass" },
       desc: { zh: "阿卡貝拉拿掉和聲，只剩口技節奏和人聲貝斯，高難度", ja: "アカペラからコーラスを抜いた、ボイパとボーカルベースだけ。高難度", en: "The a cappella version without harmonies: just beatbox and vocal bass. Hard!" }
     },
     {
       id: "acap_bbox",
+      level: "hard",
       name: { zh: "只有 B-box", ja: "ボイパのみ", en: "Beatbox only" },
       desc: { zh: "原曲的鼓改成口技，只剩節奏，超高難度", ja: "ドラムをボイパに置き換えたリズムだけ。超高難度", en: "The drums redone as beatbox, rhythm only. Very hard!" }
     },
     {
       id: "reverse",
+      level: "hard",
       name: { zh: "整段倒放", ja: "まるごと逆再生", en: "Fully reversed" },
       desc: { zh: "整段倒著播，最難", ja: "曲ごと逆再生。最難関", en: "The whole clip backwards. Hardest!" }
     }
+  ];
+
+  // 難度分級（2026-12-25 使用者指定：初級／中級／高級／自訂）。每個版本在 VARIANTS 用 level 指定屬於哪一級；
+  // 「自訂」不在這裡，由設定畫面處理（自己勾選版本）。新增版本時一定要給 level。
+  var LEVELS = [
+    { id: "easy", name: { zh: "初級", ja: "初級", en: "Easy" } },
+    { id: "normal", name: { zh: "中級", ja: "中級", en: "Normal" } },
+    { id: "hard", name: { zh: "高級", ja: "上級", en: "Hard" } }
   ];
 
   var songs = [];
@@ -145,6 +169,8 @@
   S(2000, "My will", "dream");
   S(2001, "深い森", "Do As Infinity");
   S(2001, "Dearest", "浜崎あゆみ");
+  S(2001, "Get Over", "dream");
+  S(2001, "I'll be the one", "HΛL");
   S(2002, "INVOKE", "T.M.Revolution");
   S(2002, "SKILL", "JAM Project");
   S(2002, "遥か彼方", "ASIAN KUNG-FU GENERATION");
@@ -154,17 +180,21 @@
   S(2003, "Believe", "玉置成実", "Believe (玉置成実)");
   S(2003, "BON VOYAGE!", "Bon-Bon Blanco");
   S(2003, "ココロのちず", "BOYSTYLE");
+  S(2003, "ジャングルP", "5050");
   S(2004, "GO!!!", "FLOW");
+  S(2004, "心絵", "ロードオブメジャー");
   S(2005, "創聖のアクエリオン", "AKINO");
   S(2005, "ETERNAL BLAZE", "水樹奈々");
   S(2005, "GLAMOROUS SKY", "中島美嘉");
   S(2005, "牙狼 ～SAVIOR IN THE DARK～", "JAM Project");
   S(2005, "Reason", "玉置成実");
   S(2005, "月光花", "Janne Da Arc");
+  S(2005, "甲賀忍法帖", "陰陽座");
   S(2006, "ハレ晴レユカイ", "平野綾・茅原実里・後藤邑子");
   S(2006, "God knows...", "平野綾");
   S(2008, "ブルーバード", "いきものがかり");
   S(2008, "ライオン", "May'n・中島愛");
+  S(2008, "DISCOTHEQUE", "水樹奈々");
   S(2009, "only my railgun", "fripSide");
   S(2009, "深愛", "水樹奈々");
   S(2009, "Sign", "FLOW");
@@ -177,9 +207,12 @@
   S(2011, "We Go!", "きただにひろし");
   S(2011, "Departure!", "小野正利");
   S(2011, "ONE DAY", "The ROOTLESS");
+  S(2011, "secret base 〜君がくれたもの〜 (10 years after Ver.)", "本間芽衣子(茅野愛衣)・安城鳴子(戸松遥)・鶴見知利子(早見沙織)");
   S(2012, "crossing field", "LiSA");
   S(2013, "紅蓮の弓矢", "Linked Horizon");
   S(2013, "ルミナス", "ClariS");
+  S(2013, "sister's noise", "fripSide");
+  S(2013, "XY&Z", "松本梨香");
   S(2014, "シルエット", "KANA-BOON");
   S(2014, "レット・イット・ゴー～ありのままで～", "松たか子");
   S(2014, "IGNITE", "藍井エイル");
@@ -194,6 +227,9 @@
   S(2015, "アイム・ア・ビリーバー", "SPYAIR");
   S(2015, "THE HERO !! ～怒れる拳に火をつけろ～", "JAM Project");
   S(2015, "超絶☆ダイナミック!", "吉井和哉");
+  S(2015, "プライド革命", "CHiCO with HoneyWorks");
+  S(2015, "DREAM SOLISTER", "TRUE");
+  S(2015, "海色", "AKINO from bless4");
   S(2016, "前前前世", "RADWIMPS");
   S(2016, "THE DAY", "ポルノグラフィティ");
   S(2016, "Redo", "鈴木このみ");
@@ -207,6 +243,7 @@
   S(2018, "Blizzard", "三浦大知");
   S(2018, "SHINY DAYS", "亜咲花");
   S(2018, "Nameless Story", "寺島拓篤");
+  S(2018, "うまぴょい伝説", "ウマ娘 プリティーダービー");
   S(2019, "紅蓮華", "LiSA");
   S(2019, "竈門炭治郎のうた", "椎名豪 feat. 中川奈美");
   S(2019, "インフェルノ", "Mrs. GREEN APPLE");
@@ -237,6 +274,9 @@
   S(2022, "ギターと孤独と蒼い惑星", "結束バンド");
   S(2022, "花の塔", "さユり");
   S(2022, "私は最強", "Ado");
+  S(2022, "ALIVE", "ClariS");
+  S(2022, "青春コンプレックス", "結束バンド");
+  S(2022, "チキチキバンバン", "QUEENDOM");
   S(2023, "アイドル", "YOASOBI");
   S(2023, "青のすみか", "キタニタツヤ");
   S(2023, "勇者", "YOASOBI");
@@ -254,10 +294,12 @@
   S(2024, "UNDEAD", "YOASOBI");
   S(2024, "ファタール", "GEMN");
   S(2024, "夢幻", "MY FIRST STORY × HYDE");
+  S(2024, "アンビバレント", "Uru");
   S(2025, "クスシキ", "Mrs. GREEN APPLE");
   S(2025, "IRIS OUT", "米津玄師");
   S(2025, "Plazma", "米津玄師");
   S(2025, "怪獣", "サカナクション");
+  S(2025, "ひとりごと", "Omoinotake");
 
   cat = "screen";
   S(1994, "Tomorrow never knows", "Mr.Children");
@@ -308,6 +350,7 @@
   S(1992, "決戦は金曜日", "Dreams Come True");
   S(1993, "ロマンスの神様", "広瀬香美");
   S(1993, "負けないで", "ZARD");
+  S(1994, "シングルベッド", "シャ乱Q");
   S(1996, "チェリー", "スピッツ");
   S(1998, "HOT LIMIT", "T.M.Revolution");
   S(1999, "カブトムシ", "aiko");
@@ -325,6 +368,7 @@
   S(2005, "何度でも", "Dreams Come True");
   S(2006, "SAKURA", "いきものがかり");
   S(2006, "気分上々↑↑", "mihimaru GT");
+  S(2006, "三日月", "絢香");
   S(2008, "愛をこめて花束を", "Superfly");
   S(2008, "気まぐれロマンティック", "いきものがかり");
   S(2008, "帰りたくなったよ", "いきものがかり");
@@ -337,7 +381,10 @@
   S(2010, "Ring a Ding Dong", "木村カエラ");
   S(2010, "Wherever you are", "ONE OK ROCK");
   S(2010, "星に願いを", "flumpool");
+  S(2010, "会いたくて 会いたくて", "西野カナ");
+  S(2010, "if", "西野カナ");
   S(2011, "福笑い", "高橋優");
+  S(2011, "Best Friend", "西野カナ");
   S(2012, "風が吹いている", "いきものがかり");
   S(2012, "サブリナ", "家入レオ");
   S(2013, "高嶺の花子さん", "back number");
@@ -376,6 +423,7 @@
   S(2019, "雨とカプチーノ", "ヨルシカ");
   S(2019, "inside you", "milet");
   S(2019, "かくれんぼ", "優里");
+  S(2019, "Walking with you", "Novelbright");
   S(2020, "ドライフラワー", "優里");
   S(2020, "怪獣の花唄", "Vaundy");
   S(2020, "群青", "YOASOBI");
@@ -388,6 +436,7 @@
   S(2020, "恋人ごっこ", "マカロニえんぴつ");
   S(2020, "第六感", "Reol");
   S(2020, "Night Diver", "三浦春馬");
+  S(2020, "Shout Baby", "緑黄色社会");
   S(2021, "三原色", "YOASOBI");
   S(2021, "大正浪漫", "YOASOBI");
   S(2021, "もう少しだけ", "YOASOBI");
@@ -413,6 +462,8 @@
   S(2023, "リンジュー・ラヴ", "マカロニえんぴつ");
   S(2023, "アドベンチャー", "YOASOBI");
   S(2023, "一斉ノ喝采", "LiSA");
+  S(2023, "花", "藤井風");
+  S(2023, "レオ", "優里");
   S(2024, "舞台に立って", "YOASOBI");
   S(2024, "hanataba", "milet");
   S(2024, "はいよろこんで", "こっちのけんと");
@@ -420,6 +471,7 @@
   S(2024, "Bunny Girl", "AKASAKI");
   S(2024, "I wonder", "Da-iCE");
   S(2024, "鬼ノ宴", "友成空");
+  S(2024, "サクラキミワタシ", "tuki.");
   S(2025, "ダーリン", "Mrs. GREEN APPLE");
   S(2025, "ROSE", "HANA");
   S(2025, "革命道中", "アイナ・ジ・エンド");
@@ -428,14 +480,17 @@
   S(2025, "B級", "ちゃんみな");
   S(2025, "恋風", "幾田りら");
   S(2025, "百花繚乱", "幾田りら");
+  S(2026, "The Story of Us", "milet");
 
   cat = "idol";
   S(2003, "世界に一つだけの花", "SMAP");
   S(2007, "Happiness", "嵐");
+  S(2008, "One Love", "嵐");
   S(2013, "恋するフォーチュンクッキー", "AKB48");
   S(2025, "好きすぎて滅!", "M!LK");
 
   cat = "net";
+  S(2011, "千本桜", "黒うさP");
   S(2017, "ロキ", "みきとP");
   S(2018, "秒針を噛む", "ずっと真夜中でいいのに。");
   S(2019, "勘冴えて悔しいわ", "ずっと真夜中でいいのに。");
@@ -672,6 +727,16 @@
 
   function byId(id) { return find(songs, id); }
   function variant(id) { return find(VARIANTS, id); }
+  // 某一級的所有版本 id
+  function levelVariants(levelId) {
+    return VARIANTS.filter(function (v) { return v.level === levelId; }).map(function (v) { return v.id; });
+  }
+  // 勾選的版本剛好等於某一級時回傳該級 id，否則 null（＝自訂）
+  function levelOf(variantIds) {
+    var key = variantIds.slice().sort().join();
+    for (var i = 0; i < LEVELS.length; i++) if (levelVariants(LEVELS[i].id).sort().join() === key) return LEVELS[i].id;
+    return null;
+  }
   function region_(id) { return find(REGIONS, id); }
   function category(id) { return find(CATEGORIES, id); }
 
@@ -679,6 +744,9 @@
     regions: REGIONS,
     categories: CATEGORIES,
     variants: VARIANTS,
+    levels: LEVELS,
+    levelVariants: levelVariants,
+    levelOf: levelOf,
     songs: songs,
     decadeOf: decadeOf,
     decades: decades,

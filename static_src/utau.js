@@ -294,7 +294,7 @@
     Songs.regions.forEach(function (r) {
       regionRow.appendChild(checkbox("ut-region-" + r.id, draft.regions.indexOf(r.id) >= 0,
         t("ut_with_count", { label: lt(r.name), n: countWith("regions", r.id) }), function () {
-          toggleIn(draft.regions, r.id); render();
+          ui.error = ""; toggleIn(draft.regions, r.id); render();
         }));
     });
     adv.appendChild(regionRow);
@@ -302,7 +302,7 @@
     Songs.decades().forEach(function (d) {
       decadeRow.appendChild(checkbox("ut-decade-" + d, draft.decades.indexOf(d) >= 0,
         t("ut_with_count", { label: t("ut_decade", { d: d }), n: countWith("decades", d) }), function () {
-          toggleIn(draft.decades, d); render();
+          ui.error = ""; toggleIn(draft.decades, d); render();
         }));
     });
     adv.appendChild(decadeRow);
@@ -310,20 +310,47 @@
     Songs.categories.forEach(function (c) {
       catRow.appendChild(checkbox("ut-cat-" + c.id, draft.categories.indexOf(c.id) >= 0,
         t("ut_with_count", { label: lt(c.name), n: countWith("categories", c.id) }), function () {
-          toggleIn(draft.categories, c.id); render();
+          ui.error = ""; toggleIn(draft.categories, c.id); render();
         }));
     });
     adv.appendChild(catRow);
+    // 難度：初級／中級／高級直接套用該級的全部版本；自訂才列出勾選框
+    var level = ui.customVariants ? null : Songs.levelOf(draft.variants);
+    var levelRow = el("div", { class: "ut-field", id: "ut-level-row" }, [el("span", { class: "ut-label", text: t("ut_level") })]);
+    function levelButton(id, label, onclick) {
+      var on = id === (level || "custom");
+      return el("button", { type: "button", id: "ut-level-" + id, class: "ut-toggle" + (on ? " ut-on" : ""),
+        "aria-pressed": on ? "true" : "false", text: label, onclick: onclick });
+    }
+    Songs.levels.forEach(function (lv) {
+      levelRow.appendChild(levelButton(lv.id, lt(lv.name), function () {
+        ui.customVariants = false;
+        ui.error = ""; // 換難度後，之前「沒有符合條件的歌曲」就不適用了
+        draft.variants = Songs.levelVariants(lv.id);
+        render();
+      }));
+    });
+    levelRow.appendChild(levelButton("custom", t("ut_level_custom"), function () {
+      ui.customVariants = true;
+      render();
+    }));
+    adv.appendChild(levelRow);
+    if (level) {
+      adv.appendChild(el("p", { class: "ut-muted", id: "ut-level-desc", text: t("ut_variants") + " " +
+        draft.variants.map(function (id) { return lt(Songs.variant(id).name); }).join(t("ut_list_sep")) }));
+    }
     var variantRow = el("div", { class: "ut-field" }, [el("span", { class: "ut-label", text: t("ut_variants") })]);
-    Songs.variants.forEach(function (v) {
+    if (!level) Songs.variants.forEach(function (v) {
       var label = checkbox("ut-variant-" + v.id, draft.variants.indexOf(v.id) >= 0,
         t("ut_with_count", { label: lt(v.name), n: countWith("variants", v.id) }), function () {
+          ui.customVariants = true; // 勾到剛好等於某一級時，勾選框也不要突然收起來
+          ui.error = "";
           toggleIn(draft.variants, v.id); render();
         });
       label.title = lt(v.desc);
       variantRow.appendChild(label);
     });
-    adv.appendChild(variantRow);
+    if (!level) adv.appendChild(variantRow);
     var poolSize = Core.songPool(draftConfig()).length;
     adv.appendChild(el("p", { id: "ut-pool-size", class: poolSize ? "ut-muted" : "ut-error",
       text: t("ut_pool_size", { n: poolSize }) }));
