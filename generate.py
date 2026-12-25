@@ -248,6 +248,11 @@ def build_static_assets() -> None:
     if images_src.is_dir():
         shutil.copytree(images_src, static_dist / "images")
 
+    # 背景音樂（各遊戲放在 audio/<name>/；少女藥師的獨語由 tools/yakushi_bgm/make_loop.py 剪成循環版）
+    audio_src = STATIC_SRC_DIR / "audio"
+    if audio_src.is_dir():
+        shutil.copytree(audio_src, static_dist / "audio")
+
     # 神前鍛刀對決的美術素材（docs/katana_art_spec.md §6）
     katana_art_src = STATIC_SRC_DIR / "katana_art"
     if katana_art_src.is_dir():

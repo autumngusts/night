@@ -14,6 +14,7 @@
   var Basics = window.PriTestYakushiBasics;   // 藥性、用途
   var Hint = window.PriTestYakushiHint;   // 提示：推算下一步
   var Log = window.PriTestYakushiLog;   // 文本回顧
+  var Bgm = window.PriTestYakushiBgm;   // 背景音樂
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -805,6 +806,7 @@
     var on = fullOn();
     var run = ctxRun();
     return '<span class="ys-corner">' + cornerBtn("log", "") + cornerBtn("book", "") + (run ? cornerBtn("hint", Hint.available(state, run) ? " ys-ready" : "") : "") +
+      '<button type="button" class="ys-full-btn ys-bgm-btn" id="ys-bgm" data-ys-bgm="1" aria-pressed="' + Bgm.isOn() + '" aria-label="' + esc(t("ys_bgm")) + '" title="' + esc(t("ys_bgm")) + '">♪</button>' +
       '<button type="button" class="ys-full-btn" id="ys-full" data-ys-full="icon" aria-pressed="' + on + '" aria-label="' + esc(t("ys_full_on")) + '" title="' + esc(t(on ? "ys_full_off" : "ys_full_on")) + '">' + (on ? "✕" : "⛶") + "</button></span>";
   }
   function cornerBtn(kind, cls) {
@@ -1615,6 +1617,19 @@
   // 閱讀類畫面整頁包成一張紙（readHtml）；其他畫面自己用 playHtml／workHtml／ys-stage。
   // 畫面函式可能中途改回標題（例：沒有進行中的案件），所以看產生出來的 HTML 而不是 ui.screen
   function framed(html) { return /^<div[^>]* class="(ys-play|ys-scene ys-stage)/.test(html) ? html : readHtml(html); }
+  // ===== 背景音樂（2026-12-26）=====
+  // 在宮中、而且劇本會出現玄氏 → golden；其他（標題、宮外、沒有玄氏的劇本）→ jade。
+  // 辦案中看案件的「登場」；地圖與日常劇情看進行中的案件，或正在播的劇情裡有沒有玄氏
+  function hasXuanshi(def) { return !!def && (def.cast || []).indexOf("xuanshi") >= 0; }
+  function bgmTrack() {
+    var s = ui.screen === "story" ? ui.story : null;
+    if (s ? s.caseBg : ["investigate", "board", "lab", "notes", "ending"].indexOf(ui.screen) >= 0) {
+      return Bgm.pick(!!ui.caseId && Bgm.caseInPalace(ui.caseId), hasXuanshi(curDef()));
+    }
+    if (!s && ["day", "chore", "satchel", "brew"].indexOf(ui.screen) < 0) return Bgm.pick(false, false);
+    var here = s && s.lines.some(function (ln) { return ln.who === "xuanshi"; });
+    return Bgm.pick(!MapR.isOut(state), here || hasXuanshi(state.active && Core.getCase(state.active)));
+  }
   function render() {
     if (!appEl) return;
     closeAsk(); closeSheet();
@@ -1677,6 +1692,7 @@
       if (area && area.scrollIntoView && area.getBoundingClientRect().top < 0) area.scrollIntoView({ block: "start" });
     }
     if (ui.screen === "day") animateTokens();
+    Bgm.play(bgmTrack());
     Cutout.apply(appEl);
   }
 
@@ -1784,6 +1800,7 @@
   function onClick(e) {
     var el = e.target && e.target.closest ? e.target.closest("button, [data-ys-act], [data-ys-card]") : null;
     if (el && el.hasAttribute("data-ys-full")) { autoFull = false; setFull(!fullOn()); return; }
+    if (el && el.hasAttribute("data-ys-bgm")) { Bgm.setOn(!Bgm.isOn()); el.setAttribute("aria-pressed", String(Bgm.isOn())); return; }   // 不重繪（同全畫面）
     if (autoFull && fullOn() && !fsElement()) autoFsTry();   // 瀏覽器只准在使用者操作中進全畫面
     if (ask) {
       if (el && el.id === "ys-ask-yes") { var yes = ask.yes; closeAsk(); yes(); }

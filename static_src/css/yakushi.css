@@ -286,6 +286,7 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
 .ys-corner { position: absolute; z-index: 6; left: 6px; top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
 .ys-corner .ys-full-btn { position: static; }
 .ys-corner-btn { font-size: .86rem; }
+.ys-bgm-btn[aria-pressed="false"] { opacity: .55; text-decoration: line-through; }
 .ys-corner-btn.ys-ready { border-color: #ecd08c; color: #ecd08c; }
 .ys-hud .ys-corner { position: static; flex: none; justify-content: flex-end; }
 .ys-hud .ys-goal { margin: 2px 0 0; font-size: .86rem; line-height: 1.45; color: #ecd08c; }
@@ -344,7 +345,7 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
 .ys-seen { color: var(--ys-jade); } .ys-danger-2, .ys-danger-3 { color: var(--ys-red); }
 
 @media (orientation: landscape) and (min-width: 560px) {
-  .ys-play, #ys-app.ys-full .ys-play { --ys-side-w: 176px; display: grid; grid-template-columns: minmax(0, 1fr) var(--ys-side-w); grid-template-rows: auto minmax(0, 1fr);
+  .ys-play, #ys-app.ys-full .ys-play { --ys-side-w: 200px; display: grid; grid-template-columns: minmax(0, 1fr) var(--ys-side-w); grid-template-rows: auto minmax(0, 1fr);
     height: min(calc(100vh - 24px), max(440px, 50vw), 780px); min-height: 0; }
   .ys-stage { aspect-ratio: auto; height: min(calc(100vh - 24px), max(440px, 50vw), 780px); }
   #ys-app.ys-full .ys-play { height: calc(100vh - 16px); height: calc(100dvh - 16px); }
@@ -352,7 +353,7 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
   .ys-area .ys-scene { flex: none; width: 100%; width: min(100cqw, calc(100cqh * 16 / 9)); }
   .ys-hud { grid-column: 2; grid-row: 1; flex-direction: column-reverse; }
   .ys-hud .ys-corner { justify-content: flex-start; flex-wrap: nowrap; gap: 3px; }
-  .ys-hud .ys-full-btn { width: 38px; }
+  .ys-hud .ys-full-btn { width: 34px; }
   .ys-hud .ys-clock-bar { flex-direction: column; gap: 0; font-size: .85rem; line-height: 1.4; }
   .ys-hud .ys-bar { flex-direction: column; gap: 0; font-size: .9rem; }
   .ys-side { grid-column: 2; grid-row: 2; margin: 0; flex-direction: column; flex-wrap: nowrap; overflow-y: auto; }
@@ -393,7 +394,7 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
 /* 橫拿的手機：字和按鈕縮小，場所收進「移動」 */
 @media (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
   #ys-app.ys-full { padding: 4px; }
-  .ys-play, #ys-app.ys-full .ys-play { --ys-side-w: 138px; gap: 4px; padding: 4px; }
+  .ys-play, #ys-app.ys-full .ys-play { --ys-side-w: 168px; gap: 4px; padding: 4px; }
   #ys-app.ys-full .ys-play { height: calc(100vh - 8px); height: calc(100dvh - 8px); }
   #ys-app.ys-full .ys-play-read { height: auto; min-height: calc(100dvh - 8px); }
   .ys-hud, .ys-side { padding: 4px 5px; }
