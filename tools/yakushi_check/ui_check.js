@@ -164,20 +164,26 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-tag="小型塊莖"]');              // 取消勾選這兩個 → 天南星回到候選
   await tap('[data-ys-tag="頂端凹陷莖痕"]');
   assert.strictEqual(await page.locator(".ys-lookalike").count(), 1, "同群組候選 ≥2 應顯示 ys_lookalike");
+  assert.strictEqual(await page.locator("#ys-lab .ys-herb-fig").count(), 0, "鑑定前不能有藥材圖（會洩漏答案）");
+  var figOk = "#ys-identified .ys-herb-mini:not(.ys-herb-dim) img";
   await tap('[data-ys-herb="tiannanxing"]');
   await tap("#ys-identify-confirm");
   r = await run();
   assert.strictEqual(r.identified.ev_tuber, "tiannanxing"); assert.strictEqual(r.hours, 1);
+  assert.strictEqual(await page.locator(figOk).count(), 1, "鑑定錯也照樣顯示圖，看不出對錯");
   await tap('[data-ys-tag="小型塊莖"]');              // 勾回來（勾選狀態在換證物前會保留）
   await tap('[data-ys-tag="頂端凹陷莖痕"]');
   await tap('[data-ys-herb="banxia"]');
   await tap("#ys-identify-confirm");
   r = await run();
   assert.strictEqual(r.identified.ev_tuber, "banxia"); assert.strictEqual(r.hours, 1);
+  assert.strictEqual(await page.locator(figOk).count(), 1, "鑑定對的顯示一樣");
 
   await tap('[data-ys-lab="remedy"]');
   await tap('[data-ys-patient="pt_roommate"]');
-  await tap('[data-ys-med="shengjiang"]'); await tap('[data-ys-med="gancao"]');
+  await tap('[data-ys-med="shengjiang"]');
+  assert.strictEqual(await page.locator("[data-ys-med] .ys-herb-mini:not(.ys-herb-dim) img").count(), await page.locator("[data-ys-med]").count(), "調藥的藥箱每味都有圖");
+  await tap('[data-ys-med="gancao"]');
   await tap("#ys-remedy-give");
   r = await run();
   assert.strictEqual(r.patients.pt_roommate.cured, true);

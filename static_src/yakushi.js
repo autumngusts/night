@@ -476,7 +476,7 @@
       h += '<div id="ys-market" class="ys-board"><p class="ys-npc-tags">' + esc(Items.shopName(pl.id) || t("ys_market")) + '</p><div class="ys-row ys-goods">';
       mk.forEach(function (x) {
         h += '<button type="button" class="ys-btn" data-ys-buy="' + esc(x.id) + '"' + ((state.money || 0) < x.price || full ? " disabled" : "") + ">" +
-          esc(t("ys_buy", { name: herbName(x.id), price: x.price })) +
+          herbMini(x.id) + esc(t("ys_buy", { name: herbName(x.id), price: x.price })) +
           (state.herbsSeen[x.id] === true ? "" : ' <small class="ys-new">' + esc(t("ys_new_mark")) + "</small>") + "</button>";
       });
       h += "</div></div>";
@@ -491,12 +491,12 @@
     var x = ui.look && Herbs.get(ui.look);
     var h = '<div id="ys-specimen" class="ys-board"><p class="ys-npc-tags">' + esc(sp.title + "　" + t("ys_codex_count", { n: seen.length, total: sp.list.length })) + "</p>" +
       sp.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("");
-    if (x) h += '<div id="ys-specimen-card" class="ys-req"><b>' + esc(x.name) + "</b>" + (x.lore ? '<p class="ys-note">' + esc(x.lore) + "</p>" : "") +
+    if (x) h += '<div id="ys-specimen-card" class="ys-req">' + herbFig(x.id, " ys-herb-big") + "<b>" + esc(x.name) + "</b>" + (x.lore ? '<p class="ys-note">' + esc(x.lore) + "</p>" : "") +
       (x.distinguish ? '<p class="ys-note">' + esc(t("ys_book_distinguish") + "：" + x.distinguish) + "</p>" : "") + "</div>";
     h += '<div class="ys-row ys-goods">';
     left.forEach(function (s) {
       h += '<button type="button" class="ys-btn" data-ys-look="' + esc(s.id) + '"' + ((state.money || 0) < s.price || busy ? " disabled" : "") + ">" +
-        esc(t("ys_look", { name: herbName(s.id), price: s.price })) + "</button>";
+        herbMini(s.id) + esc(t("ys_look", { name: herbName(s.id), price: s.price })) + "</button>";
     });
     return h + "</div>" + (left.length ? "" : '<p class="ys-day-note">' + esc(t("ys_look_all")) + "</p>") + "</div>";
   }
@@ -562,7 +562,7 @@
     var h = '<div id="ys-satchel" class="ys-satchel ys-panel"><h2 class="ys-sub">' + esc(t("ys_satchel", { n: Core.satchelCount(state), max: Core.SATCHEL_MAX })) + "</h2>";
     var keys = satchelKeys();
     keys.forEach(function (k) {
-      h += '<div class="ys-satchel-item" data-ys-item="' + esc(k) + '"><span>' + esc(t("ys_item_n", { name: itemName(k), n: Core.satchelOf(state, k) })) + "</span>" +
+      h += '<div class="ys-satchel-item" data-ys-item="' + esc(k) + '"><span>' + herbMini(k, true) + esc(t("ys_item_n", { name: itemName(k), n: Core.satchelOf(state, k) })) + "</span>" +
         '<button type="button" class="ys-btn ys-btn-quiet" data-ys-drop="' + esc(k) + '">' + esc(t("ys_satchel_drop")) + "</button></div>";
     });
     if (!keys.length) h += '<p class="ys-note">' + esc(t("ys_satchel_empty")) + "</p>";
@@ -574,7 +574,7 @@
     herbs.forEach(function (k) {
       var on = ui.brewPick.indexOf(k) >= 0;
       h += '<button type="button" class="ys-chip' + (on ? " ys-on" : "") + '" aria-pressed="' + on + '" data-ys-brew-herb="' + esc(k) + '">' +
-        esc(t("ys_item_n", { name: herbName(k), n: Core.satchelOf(state, k) })) + "</button>";
+        herbMini(k, true) + esc(t("ys_item_n", { name: herbName(k), n: Core.satchelOf(state, k) })) + "</button>";
     });
     if (!herbs.length) h += '<p class="ys-note">' + esc(t("ys_brew_no_herb")) + "</p>";
     var can = ui.brewPick.length >= 2 && ui.brewPick.length <= 3;
@@ -590,7 +590,7 @@
       var f = x.formula;
       if (x.known) {
         h += '<div class="ys-cast-page" data-ys-formula="' + esc(f.id) + '"><b>' + esc(f.name) + "</b>" +
-          '<p class="ys-note">' + esc(t("ys_formula_herbs", { list: f.herbs.map(herbName).join("、") })) + "</p>" +
+          '<p class="ys-note">' + f.herbs.map(function (k) { return herbMini(k, true); }).join("") + esc(t("ys_formula_herbs", { list: f.herbs.map(herbName).join("、") })) + "</p>" +
           '<p class="ys-note">' + esc(t("ys_formula_effect", { text: f.effect })) + "</p>" +
           f.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("") + "</div>";
       } else {
@@ -649,7 +649,7 @@
     groups.forEach(function (g) {
       var members = Hs.list().filter(function (x) { return (x.group || x.id) === g; }), poisons = members.filter(function (x) { return x.cat === "poison"; });
       h += '<div class="ys-cast-item" data-ys-poison-group="' + esc(g) + '">';
-      poisons.forEach(function (x) { h += "<b>" + esc(x.name) + "</b>" + (seen[x.id] === true ? ' <small class="ys-small ys-seen">' + esc(t("ys_book_seen")) + "</small>" : "") + "　"; });
+      poisons.forEach(function (x) { h += '<span class="ys-herb-name">' + herbMini(x.id) + "<b>" + esc(x.name) + "</b>" + (seen[x.id] === true ? ' <small class="ys-small ys-seen">' + esc(t("ys_book_seen")) + "</small>" : "") + "</span>　"; });
       if (members.length > 1) {
         var d = members.filter(function (x) { return x.distinguish; })[0];
         if (d) h += '<p class="ys-note ys-mnemonic">' + esc(t("ys_poison_mnemonic", { text: d.distinguish })) + "</p>";
@@ -1569,7 +1569,7 @@
     var run = curRun(), ev = labEvidence(), h = evidencePicker();
     if (!ev) return h;
     var tags = Core.evidenceTags(run, ev), on = checkedTags(ev);
-    if (run.identified[ev]) h += '<p id="ys-identified" class="ys-note">' + esc(t("ys_identified", { name: herbName(run.identified[ev]) })) + '</p><div class="ys-row"><button type="button" class="ys-btn" data-ys-sheet="book" data-ys-herb-page="' + esc(run.identified[ev]) + '">' + esc(t("ys_book_page", { name: herbName(run.identified[ev]) })) + "</button></div>";
+    if (run.identified[ev]) h += '<p id="ys-identified" class="ys-note">' + herbMini(run.identified[ev], true) + esc(t("ys_identified", { name: herbName(run.identified[ev]) })) + '</p><div class="ys-row"><button type="button" class="ys-btn" data-ys-sheet="book" data-ys-herb-page="' + esc(run.identified[ev]) + '">' + esc(t("ys_book_page", { name: herbName(run.identified[ev]) })) + "</button></div>";
     h += '<h3 class="ys-sub">' + esc(t("ys_tags")) + '</h3><div class="ys-tags">';
     tags.forEach(function (tg) {
       var c = on.indexOf(tg) >= 0;
@@ -1627,7 +1627,7 @@
     h += '<h3 class="ys-sub">' + esc(t("ys_medbox")) + '</h3><div class="ys-tags">';
     Core.remedyBox(state, run).forEach(function (id) {   // M5：日曆模式也能用自己藥箱裡的藥材
       var c = ui.meds.indexOf(id) >= 0;
-      h += '<button type="button" class="ys-chip' + (c ? " ys-on" : "") + '" aria-pressed="' + c + '" data-ys-med="' + esc(id) + '">' + esc(herbName(id)) + "</button>";
+      h += '<button type="button" class="ys-chip' + (c ? " ys-on" : "") + '" aria-pressed="' + c + '" data-ys-med="' + esc(id) + '">' + herbMini(id, true) + esc(herbName(id)) + "</button>";
     });
     var st2 = ui.patient && run.patients[ui.patient], can = st2 && !st2.cured && !st2.lost && ui.meds.length >= 1;
     h += '</div><div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-remedy-give"' + (can ? "" : " disabled") + ">" + esc(t("ys_remedy_give")) + "</button></div>" +
@@ -1664,10 +1664,12 @@
   function tagText(x) { return x.indexOf("onset:") === 0 ? t("ys_onset", { t: t("ys_onset_" + x.slice(6)) }) : x; }
   function bookHerbs() { var q = (ui.bookQ || "").trim(); return q ? Herbs.search(q) : Herbs.byCat(ui.bookCat); }
   // 圖卡（2026-12-27）：有插圖用插圖，沒有用內建小圖；還沒驗過的只有剪影
-  function herbFig(id, cls) {
-    return '<span class="ys-herb-fig' + (cls || "") + (state.herbsSeen[id] === true ? "" : " ys-herb-dim") + '">' +
+  function herbFig(id, cls, clear) {
+    return '<span class="ys-herb-fig' + (cls || "") + (clear || state.herbsSeen[id] === true ? "" : " ys-herb-dim") + '">' +
       (Art.herbs.indexOf(id) >= 0 ? '<img src="' + ART_BASE + "herbs/" + esc(id) + '.webp" alt="" loading="lazy" decoding="async">' : HerbArt.svg(id)) + "</span>";
   }
+  // 名字旁邊的小圖（2026-12-27）。clear：已經拿在手上的，不用剪影；方劑（fm_）沒有圖
+  function herbMini(id, clear) { return Herbs.get(id) ? herbFig(id, " ys-herb-mini", clear) : ""; }
   function bookList() {
     var herbs = bookHerbs(), h = "";
     if (!herbs.length) return '<p class="ys-note">' + esc(t("ys_book_nohit")) + "</p>";
@@ -1694,7 +1696,7 @@
       row("ys_book_nature", b && b.nature) + row("ys_book_use", b && b.use) + row("ys_book_distinguish", x.distinguish) + "</dl>";
     if (like.length) {
       h += '<p class="ys-note">' + esc(t("ys_book_like", { group: groupName(x.group) })) + '</p><div class="ys-tabs">';
-      like.forEach(function (m) { h += '<button type="button" class="ys-tab" data-ys-book-herb="' + esc(m.id) + '">' + esc(m.name) + "</button>"; });
+      like.forEach(function (m) { h += '<button type="button" class="ys-tab" data-ys-book-herb="' + esc(m.id) + '">' + herbMini(m.id) + esc(m.name) + "</button>"; });
       h += "</div>";
     }
     if (x.lore) h += '<p class="ys-line">' + esc(x.lore) + "</p>";

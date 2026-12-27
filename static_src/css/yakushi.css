@@ -167,6 +167,8 @@
 .ys-herb-dim { opacity: .42; }
 .ys-herb-dim .ys-herb-svg, .ys-herb-dim .ys-herb-svg .d { fill: #2b2420; stroke: #2b2420; } .ys-herb-dim .ys-herb-svg .s { fill: none; }
 .ys-herb-dim img { filter: brightness(0); }
+.ys-herb-mini { display: inline-block; flex: none; width: 34px; height: 34px; margin: 0 6px 0 0; vertical-align: middle; }
+.ys-herb-name { display: inline-block; white-space: nowrap; }
 .ys-herb-big { float: right; width: 112px; height: 112px; margin: 0 0 6px 10px; }
 .ys-book-turn { justify-content: space-between; margin: 4px 0; }
 .ys-book-turn .ys-btn { flex: 0 0 auto; }
