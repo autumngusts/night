@@ -16,6 +16,7 @@
   var Hint = window.PriTestYakushiHint;   // 提示：推算下一步
   var Log = window.PriTestYakushiLog;   // 文本回顧
   var Bgm = window.PriTestYakushiBgm;   // 背景音樂
+  var Scenes = window.PriTestYakushiScenes;   // 幕間：卷頭、卷尾、終章、圖鑑的收集獎勵
   var Notes = window.PriTestYakushiHerbNotes, HerbArt = window.PriTestYakushiHerbArt;   // 圖鑑的手記、小圖
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
@@ -139,9 +140,10 @@
   // caseBg：背景用案件場景（見 storyBg）。日常劇情、或從地圖畫面（day）開始的劇情用地圖區域；
   // 離開案件回地圖後 ui.caseId 還留著，不能只看 curRun()（qa 2026-12-21）
   // head：文本回顧的段落標題（不寫就用 title）；false＝不記進回顧
-  function playLines(lines, doneCb, title, daily, caseBg, head) {
+  // stage：幕間固定的背景 { place, light }
+  function playLines(lines, doneCb, title, daily, caseBg, head, stage) {
     if (!lines || !lines.length) { doneCb(); return; }
-    ui.story = { lines: lines, i: 0, done: doneCb, title: title || "", daily: !!daily,
+    ui.story = { lines: lines, i: 0, done: doneCb, title: title || "", daily: !!daily, stage: stage || null,
       caseBg: caseBg === undefined ? !daily && ui.screen !== "day" && ui.screen !== "title" : !!caseBg };
     if (head !== false) {
       // 整段先記下來（略過、中途關掉都還讀得到）；正在播的這一段，回顧只顯示到目前這一句
@@ -611,7 +613,7 @@
       case "cast": { var cl = Cast.list(); return [cl.filter(function (c) { return state.castSeen[c.id]; }).length, cl.length]; }
       case "place": { var pb = Items.placeBook(state); return [pb.filter(function (x) { return x.open; }).length, pb.length]; }
       case "custom": { var cb = Items.codexBook(state); return [cb.filter(function (x) { return x.open; }).length, cb.length]; }
-      default: return [Object.keys(state.monologues || {}).length, null];
+      default: return [Object.keys(state.monologues || {}).length + Scenes.list().filter(function (s) { return Scenes.seen(state, s.id); }).length, null];
     }
   }
   function screenCodex() {
@@ -622,7 +624,7 @@
       h += '<button type="button" class="ys-tab' + (ui.codexTab === k ? " ys-on" : "") + '" data-ys-codex-tab="' + k + '">' + esc(t("ys_codex_" + k)) +
         ' <small class="ys-small">' + esc(c[1] == null ? String(c[0]) : t("ys_codex_count", { n: c[0], total: c[1] })) + "</small>" + (k === "herb" && unreadHerbs().length ? newDot(unreadHerbs().length) : "") + "</button>";
     });
-    h += '</div><div id="ys-codex" class="ys-cast">';
+    h += "</div>" + nextRewardHtml(tab) + '<div id="ys-codex" class="ys-cast">';
     if (tab === "herb") h += '<div id="ys-codex-book">' + book + "</div>";   // 三冊直接攤開，不用再按一次（2026-12-27）
     else if (tab === "cast") h += castHtml();
     else if (tab === "journal") h += journalHtml();
@@ -641,6 +643,12 @@
       });
     }
     return h + '</div><div class="ys-row"><button type="button" class="ys-btn" id="ys-codex-close">' + esc(t("ys_close")) + "</button></div>";
+  }
+  // 這一冊的下一個收集獎勵（幕間）；沒有獎勵的冊不顯示
+  function nextRewardHtml(book) {
+    if (!Scenes.list().some(function (s) { return s.kind === "collect" && s.needs.book === book; })) return "";
+    var n = Scenes.next(state, book);
+    return '<p id="ys-codex-next" class="ys-note">' + esc(!n ? t("ys_scene_next_done") : n.left ? t("ys_scene_next", { n: n.left }) : t(n.blocked ? "ys_scene_next_blocked" : "ys_scene_next_ready")) + "</p>";
   }
   // 毒物冊：毒草依易混群組排；名稱與分辨口訣一開始就有（2026-12-23），親手驗過的另外標出（藥材資料的 distinguish）
   function poisonBookHtml() {
@@ -737,7 +745,19 @@
   }
 
   // 劇情演出的背景（2026-12-21）：辦案中用目前場所的插圖（照辦案的時段），其他時候用地圖所在區域的插圖；都沒有就是水墨底
-  function storyBg() { return ui.event && ui.story && !ui.story.caseBg ? eventBg() : stageBg(ui.story && ui.story.caseBg ? curRun() : null); }
+  // 幕間：劇本寫的地點與時段；台詞中間「轉場」就換
+  function sceneStage(s) {
+    var at = s.stage;
+    for (var i = s.i; i >= 0; i--) if (s.lines[i] && s.lines[i].at) { at = { place: s.lines[i].at, light: s.lines[i].light }; break; }
+    return at;
+  }
+  function storyBg() {
+    if (ui.story && ui.story.stage) {
+      var at = sceneStage(ui.story), pl = MapR.place(at.place);
+      return pl && pl.bg ? sceneBg(pl.bg, at.light) : stageBg(null);
+    }
+    return ui.event && ui.story && !ui.story.caseBg ? eventBg() : stageBg(ui.story && ui.story.caseBg ? curRun() : null);
+  }
   function eventBg() { var e = Events.get(ui.event), pl = e && MapR.place(e.place); return pl && pl.bg ? sceneBg(pl.bg) : stageBg(null); }
   // 案件場景用哪個時段的插圖（2026-12-22）：劇情中途寫的「場景：」 → 日曆的「場景：」（深夜的案件固定夜景） → 辦案的時段
   function caseLight(run) {
@@ -1480,7 +1500,7 @@
   // ===== 獨語帖／人物圖鑑 =====
   function linesHtml(lines, def) {
     return (lines || []).map(function (ln) {
-      var who = personName(ln.who, def);
+      var who = ln.name || personName(ln.who, def);
       return '<p class="ys-line">' + (who ? '<span class="ys-who">' + esc(who) + "</span>　" : "") + esc(ln.text) + "</p>";
     }).join("");
   }
@@ -1503,6 +1523,13 @@
         if (lines && lines.length) body += '<div class="ys-mono">' + linesHtml(lines, def) + "</div>";
       });
       if (body) { any = true; h += '<h3 class="ys-sub">' + esc(def.title) + "</h3>" + body; }
+    });
+    // 幕間：卷頭、卷尾、終章一組，收集時想起的事一組
+    [["ys_scene_story", false], ["ys_scene_collect", true]].forEach(function (g) {
+      var body = Scenes.list().filter(function (s) { return (s.kind === "collect") === g[1] && Scenes.seen(state, s.id); }).map(function (s) {
+        return '<details class="ys-mono ys-log-blk" data-ys-scene="' + esc(s.id) + '"><summary>' + esc(s.title) + "</summary>" + linesHtml(s.lines) + "</details>";
+      }).join("");
+      if (body) { any = true; h += '<h3 class="ys-sub">' + esc(t(g[0])) + "</h3>" + body; }
     });
     if (!any) h += '<p class="ys-note">' + esc(t("ys_journal_empty")) + "</p>";
     return h + "</div>";
@@ -1740,6 +1767,7 @@
     }
     if (!s && ["day", "chore", "event", "satchel", "brew"].indexOf(ui.screen) < 0) return Bgm.pick(false, false);
     var here = s && s.lines.some(function (ln) { return ln.who === "xuanshi"; });
+    if (s && s.stage) return Bgm.pick(MapR.areaOf(sceneStage(s).place) === MapR.homeArea(), here);
     return Bgm.pick(!MapR.isOut(state), here || hasXuanshi(state.active && Core.getCase(state.active)));
   }
   function render() {
@@ -1770,6 +1798,7 @@
     if (ui.screen === "day") {
       var aft = Core.takeAftermath(state);
       if (aft.length) {
+        Scenes.hold(state);   // 幕間不要緊接著餘韻播
         save();
         // 一案一段，各自有標題（qa 2026-12-17）。先從佇列拿出再播：播到一半關掉就不重播（信賴在結案時已給）
         var playAft = function (list) {
@@ -1780,6 +1809,15 @@
             function () { playAft(list.slice(1)); }, t("ys_aftermath", { title: a.title }));
         };
         playAft(aft);
+        return;
+      }
+      // 幕間（2026-12-28）：先記成看過再播，播到一半關掉就到獨語帖看
+      var sc = Scenes.take(state);
+      if (sc.missed) ui.dayNote = (ui.dayNote ? ui.dayNote + " " : "") + t("ys_scene_missed", { n: sc.missed });
+      if (sc.missed || sc.scene) save();
+      if (sc.scene) {
+        playLines(sc.scene.lines.concat(sc.gives.map(function (g) { return { who: null, text: giveLine(g) }; })),
+          function () { ui.screen = "day"; render(); }, sc.scene.title, true, false, undefined, { place: sc.scene.place, light: sc.scene.light });
         return;
       }
     }

@@ -9,6 +9,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
 (async function () {
   var browser = await chromium.launch();
   var page = await browser.newPage({ viewport: { width: 375, height: 800 } }), errors = [];
+  await page.addInitScript(require("./no_scenes.js"));
   await page.addInitScript(function () { localStorage.setItem("pritest-pay-unlocked", "1"); });
   page.on("pageerror", function (e) { errors.push(String(e)); });
   page.on("console", function (m) { if (m.type() === "error") errors.push(m.text()); });

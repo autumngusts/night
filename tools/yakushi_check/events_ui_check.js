@@ -11,6 +11,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   page.setDefaultTimeout(8000);
   page.on("pageerror", function (e) { errors.push(String(e)); });
   page.on("console", function (m) { if (m.type() === "error") errors.push(m.text()); });
+  await page.addInitScript(require("./no_scenes.js"));
   await page.addInitScript(function () { localStorage.setItem("pritest-pay-unlocked", "1"); localStorage.setItem("pritest-yakushi-bgm", "off"); });
   async function tap(sel) { await page.dispatchEvent(sel, "click"); }
   async function has(sel) { return (await page.locator(sel).count()) > 0; }

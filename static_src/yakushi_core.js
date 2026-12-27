@@ -119,7 +119,7 @@
 
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
       world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {},
-      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [], bookRead: {}, events: {} }; }
+      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [], bookRead: {}, events: {}, scenes: {}, sceneSlot: 0 }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -186,7 +186,7 @@
       room -= n;
       if (n > 0) s.satchel[k] = n; else delete s.satchel[k];
     });
-    ["formulas", "placesSeen"].forEach(function (key) {
+    ["formulas", "placesSeen", "scenes"].forEach(function (key) {   // scenes：播過的幕間（2026-12-28，yakushi_scenes.js）
       var v = raw[key];
       if (!v || typeof v !== "object" || Array.isArray(v)) return;
       Object.keys(v).forEach(function (k) { if (v[k] === true) s[key][k] = true; });
@@ -198,6 +198,8 @@
         return o;
       });
     if (Array.isArray(raw.dayLog)) s.dayLog = raw.dayLog;   // 文本回顧（內容由畫面用 yakushi_log.js 整理）
+    var sl = Math.floor(Number(raw.sceneSlot));
+    if (isFinite(sl) && sl > 0) s.sceneSlot = sl;
     var od = Math.floor(Number(raw.outing));
     if (isFinite(od) && od > 0) s.outing = od;
     if (typeof raw.outArea === "string" && /^[a-z0-9_]{1,40}$/.test(raw.outArea)) s.outArea = raw.outArea;   // 在哪個宮外區域（2026-12-18）

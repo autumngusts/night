@@ -1390,5 +1390,58 @@ def m6_areas():
 
 check("M6：城下區域、出宮設施、路徑不跨區域、劇情地點要在宮內、全景與全景位置", m6_areas)
 
+# ---- 幕間（語法指南 §18）----
+from site_src import yakushi_scenes as yc  # noqa: E402
+
+SCENE_OK = """【幕間 sc_a】甲
+種類：卷頭 1
+地點：a
+場景：早
+旁白：一
+轉場：a 夜
+旁白：二
+
+【幕間 sc_b】乙
+種類：收集
+條件：藥材 2、通關 t1
+地點：a
+獎勵：錢 3
+旁白：三
+"""
+
+
+def scenes():
+    def run(text):
+        w = {"places": [{"id": "a"}], "people": {}, "formulas": [], "codex": []}
+        return yc.parse_scenes(w, [("s.txt", text)], ys.load_cast(), {"甲草": "h1", "乙草": "h2"}, {"t1": {}}, {1})
+    out = run(SCENE_OK)
+    assert [s["id"] for s in out] == ["sc_a", "sc_b"]
+    assert "at" not in out[0]["lines"][0] and out[0]["lines"][1]["at"] == "a" and out[0]["lines"][1]["light"] == "night", out[0]
+    assert out[1]["needs"] == {"cleared": ["t1"], "book": "herb", "n": 2} and len(out[1]["gives"]) == 1, out[1]
+    for old, new, needle in (
+        ("【幕間 sc_a】", "【幕間 a】", "sc_ 開頭"),
+        ("【幕間 sc_b】", "【幕間 sc_a】", "重複"),
+        ("種類：卷頭 1", "種類：卷頭 9", "不在日曆"),
+        ("種類：卷頭 1", "種類：開頭", "只能寫"),
+        ("種類：卷頭 1", "種類：終章\n條件：藥材 1", "才要寫的"),
+        ("種類：卷頭 1", "種類：卷頭 1\n獎勵：錢 1", "卷頭不能寫"),
+        ("藥材 2、", "藥材 3、", "永遠收集不到"),
+        ("藥材 2、", "", "收集什麼"),
+        ("通關 t1", "通關 t9", "不存在"),
+        ("轉場：a 夜", "轉場：zz 夜", "寫法：轉場"),
+        ("轉場：a 夜\n旁白：二", "轉場：a 夜", "後面沒有對白"),
+        ("地點：a\n場景：早", "地點：zz\n場景：早", "不是地圖上的地點"),
+    ):
+        assert old in SCENE_OK, old
+        try:
+            run(SCENE_OK.replace(old, new, 1))
+        except ys.ScriptError as e:
+            assert needle in str(e), (needle, str(e))
+        else:
+            raise AssertionError("沒有被擋下：" + needle)
+
+
+check("幕間：轉場、條件、獎勵、順序，以及各種寫錯會被擋下", scenes)
+
 print(f"\n{passed} passed" + (f"，{len(failed)} failed" if failed else ""))
 sys.exit(1 if failed else 0)

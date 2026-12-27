@@ -10,6 +10,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
 (async function () {
   var browser = await chromium.launch();
   var page = await browser.newPage({ viewport: { width: 375, height: 800 } }), errors = [];
+  await page.addInitScript(require("./no_scenes.js"));
   await page.addInitScript(function () { try { localStorage.setItem("pritest-pay-unlocked", "1"); } catch (e) {} });
   page.on("pageerror", function (e) { errors.push(String(e)); });
   page.on("console", function (m) { if (m.type() === "error") errors.push(m.text()); });
@@ -746,6 +747,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   });
   var ctx2 = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }), p2 = await ctx2.newPage();
   p2.on("pageerror", function (e) { errors.push(String(e)); });
+  await p2.addInitScript(require("./no_scenes.js"));
   await p2.addInitScript(function (sv) {
     localStorage.setItem("pritest-pay-unlocked", "1"); localStorage.setItem("pritest-yakushi-save", sv);
     Element.prototype.requestFullscreen = undefined; Element.prototype.webkitRequestFullscreen = undefined;   // 等同 iPhone：只靠 CSS

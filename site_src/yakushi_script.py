@@ -1233,6 +1233,8 @@ def build(out_dir: Path) -> list[str]:
     from site_src import yakushi_events as ye   # 延後 import，理由同 yakushi_world
     ye.load_events(world, cast, herbs, defs)   # 風物冊會用到小事件 id，要在 load_items 之前
     yi.load_items(world, daily, cast, herbs, set(defs), formulas, max([v["id"] for v in cal["volumes"]] or [1]))
+    from site_src import yakushi_scenes as yc   # 延後 import，理由同 yakushi_world
+    yc.load_scenes(world, cast, herbs, defs, cal)
     (out_dir / yd.DAILY_JS).write_text(yd.daily_to_js(daily), encoding="utf-8")
     (out_dir / CALENDAR_JS).write_text(calendar_to_js(cal), encoding="utf-8")
     (out_dir / yw.WORLD_JS).write_text(yw.world_to_js(world), encoding="utf-8")
@@ -1294,8 +1296,14 @@ def main(argv: list[str]) -> int:
                 from site_src import yakushi_daily as yd
                 daily = yd.load_daily(world, cast)
                 print("日課檢查通過")
+                from site_src import yakushi_events as ye
+                ye.load_events(world, cast, hn, defs)
+                print("小事件檢查通過")
                 yi.load_items(world, daily, cast, hn, set(defs), fms, max([v["id"] for v in cal["volumes"]] or [1]))
                 print("藥箱、方劑、委託、風物檢查通過")
+                from site_src import yakushi_scenes as yc
+                yc.load_scenes(world, cast, hn, defs, cal)
+                print("幕間檢查通過")
             print(f"劇本檢查通過（{len(files)} 份）")
         elif len(files) > 1:
             print(f"合計：{len(files)} 份，玩家看得到的中文字約 {total_chars:,}（全作目標 100,000）")
