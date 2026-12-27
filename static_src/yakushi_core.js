@@ -10,7 +10,7 @@
   var COLLAPSE_HOURS = 2;     // 體力歸零休息消耗的時辰
   var START_TRUST = 3;        // 指認時的信任
   var REMEDY_MAX_LEVEL = 3;   // 調藥錯誤惡化到這一級就被太醫接手
-  var CASE_ORDER = ["case0", "case1", "case2", "case3", "case4", "case5"];
+  var CASE_ORDER = ["case0", "case1", "case2", "case3", "case4", "case5", "case6"];
   var SLOTS = ["who", "what", "how", "why"];
 
   // ---- 日與時段（擴張計畫 M3a，2026-12-16 定案：一日 12 時辰，早午暮夜各 3）----

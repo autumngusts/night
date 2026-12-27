@@ -1159,16 +1159,16 @@ def real_calendar_light():
         defs[d["id"]] = d
     cal = ys.load_calendar(defs)
     light = {e["caseId"]: e.get("light") for e in cal["entries"]}
-    assert light == {"case0": "night", "case1": None, "case2": None, "case3": None, "case4": "night", "case5": "night"}, light
+    assert light == {"case0": "night", "case1": None, "case2": None, "case3": None, "case4": "night", "case5": "night", "case6": None}, light
     assert [v["title"] for v in cal["volumes"]] == ["入宮", "柳巷", "雙節", "冬至"], cal["volumes"]
-    for cid in ("case0", "case4", "case5"):   # 結尾都是隔天早上，不能還是夜景
+    for cid in ("case0", "case4", "case5", "case6"):   # 結尾都是隔天早上，不能還是夜景
         assert defs[cid]["story"]["outro"][0].get("light") == "morning", cid
     for cid, d in defs.items():
         assert d["aftermath"] and d["aftermath"]["trust"] and d["aftermath"]["gives"], f"{cid} 要有餘韻"
     assert defs["case0"]["bounty"] == 200 and defs["case2"]["bounty"] == 120, "劇情說的賞錢要進錢袋"
 
 
-check("日曆：深夜的案件固定夜景、卷名；六案都有餘韻、賞錢", real_calendar_light)
+check("日曆：深夜的案件固定夜景、卷名；每一案都有餘韻、賞錢", real_calendar_light)
 
 
 SPEC_MAP = ITEM_MAP.replace("設施：市集", "設施：市集、標本", 1) + "\n【標本 b】老櫃子\n卷1：砒霜 3\n卷2：朱砂 2\n只能看。\n"

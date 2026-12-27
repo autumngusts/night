@@ -26,12 +26,12 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   // 每一案的選曲：登場有玄氏、且在宮中 → golden
   var picks = await page.evaluate(function () {
     var B = window.PriTestYakushiBgm, C = window.PriTestYakushiCore, o = {};
-    ["case0", "case1", "case2", "case3", "case4", "case5"].forEach(function (id) {
+    ["case0", "case1", "case2", "case3", "case4", "case5", "case6"].forEach(function (id) {
       o[id] = B.pick(B.caseInPalace(id), C.getCase(id).cast.indexOf("xuanshi") >= 0);
     });
     return o;
   });
-  assert.deepStrictEqual(picks, { case0: "golden", case1: "golden", case2: "jade", case3: "jade", case4: "golden", case5: "golden" });
+  assert.deepStrictEqual(picks, { case0: "golden", case1: "golden", case2: "jade", case3: "jade", case4: "golden", case5: "golden", case6: "golden" });
 
   await tap("#ys-open-day");
   assert.strictEqual((await dbg()).want, "jade", "沒有進行中案件的地圖播 jade");

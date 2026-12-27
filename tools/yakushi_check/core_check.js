@@ -68,6 +68,8 @@ test("normalizeSave：壞資料重建、缺欄位補齊", function () {
 test("normalizeSave：舊存檔已通關前一案就補解鎖下一案", function () {
   var s = Core.normalizeSave({ unlocked: ["case0", "case1", "case2", "case3", "case4"], cases: { case4: { cleared: true } } });
   assert.ok(s.unlocked.indexOf("case5") >= 0);
+  var six = Core.normalizeSave({ unlocked: ["case0", "case5"], cases: { case5: { cleared: true } } });
+  assert.ok(six.unlocked.indexOf("case6") >= 0, "已通關案 5 的舊存檔要解鎖案 6");
   var t = Core.normalizeSave({ unlocked: ["case0", "case1"], cases: { case1: { cleared: false } } });
   assert.deepStrictEqual(t.unlocked, ["case0", "case1"]);
   var u = Core.normalizeSave({ unlocked: ["case0", "case1"], cases: { case0: { cleared: true } } });
