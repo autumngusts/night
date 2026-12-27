@@ -537,10 +537,13 @@
       var mp = mark ? MapR.place(mark.place) : null;
       notes.push(mp ? t("ys_day_story_at", { place: mp.name }) : t("ys_day_quiet"));
     }
+    var evIn = [], evOut = [];   // 小事件會累積好幾件：宮裡、宮外各合成一句
     Events.marks(state).forEach(function (m) {
-      var ep = MapR.place(m.place), out = ep.area !== MapR.homeArea() && !MapR.isOut(state);
-      notes.push(t(out ? "ys_event_at_out" : "ys_event_at", { place: ep.name }));
+      var ep = MapR.place(m.place), l = ep.area !== MapR.homeArea() && !MapR.isOut(state) ? evOut : evIn;
+      if (l.indexOf(ep.name) < 0) l.push(ep.name);
     });
+    if (evIn.length) notes.push(t("ys_event_at", { place: evIn.join("」「") }));
+    if (evOut.length) notes.push(t("ys_event_at_out", { place: evOut.join("」「") }));
     if (Chores.available(state).ok && !MapR.isOut(state)) notes.push(t("ys_chore_hint"));
     if (run && def) side += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
       esc(t(run.phase === "investigate" ? "ys_day_case" : run.phase === "done" ? "ys_day_ending" : "ys_day_board", { title: def.title })) + "</button>";

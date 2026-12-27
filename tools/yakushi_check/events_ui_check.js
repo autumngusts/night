@@ -83,7 +83,9 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
 
   // ---- 濟安堂的偷兒：宮裡只有提醒；橫向在宮外做 ----
   await boot(["case0", "case1", "case2"], 13 * 12);
-  assert.ok((await page.textContent(".ys-day-notes")).indexOf("宮外的「濟安堂」") >= 0);
+  // 2026-12-27 起錦鯉樓也有小事件：宮外的合成一句
+  var notes = await page.textContent(".ys-day-notes");
+  assert.ok(/宮外的(「[^」]+」)*「濟安堂」/.test(notes) && /宮外的(「[^」]+」)*「錦鯉樓」/.test(notes), notes);
   await page.setViewportSize({ width: 800, height: 375 });
   await boot(["case0", "case1", "case2"], 13 * 12 + 3, "huajie");
   b0 = await st();
@@ -99,6 +101,33 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-event-opt="' + T.answer + '"]'); await skip();
   s = await st();
   assert.ok(s.events.se_thief.done && s.trust.duheng - (b0.trust.duheng || 0) === 1 && s.money - b0.money === 3 && s.herbsSeen.gancao === true);
+
+  // ---- 每一件都從地圖走到結尾（直向）----
+  await page.setViewportSize({ width: 375, height: 800 });
+  for (var e of info) {
+    var c = await page.evaluate(function (e) {
+      var M = window.PriTestYakushiMap, a = M.areaOf(e.place), all = window.PriTestYakushiCore.CASE_ORDER;
+      return { out: a === M.homeArea() ? "" : a, cases: all.slice(0, Math.max.apply(null, e.cleared.map(function (id) { return all.indexOf(id); })) + 1) };
+    }, e);
+    await boot(c.cases, (e.day - 1) * 12 + ["morning", "noon", "dusk", "night"].indexOf(e.slots[0]) * 3, c.out);
+    // 同一個地點前面還有別件時，先當作做完
+    await page.evaluate(function (a) {
+      var s = JSON.parse(localStorage.getItem("pritest-yakushi-save"));
+      a.ids.forEach(function (id) { if (id !== a.id) s.events[id] = { open: true, seen: [], tried: [], done: true }; });
+      localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
+    }, { id: e.id, ids: info.map(function (x) { return x.id; }) });
+    await page.reload(); await tap("#ys-open-day"); await skip();
+    assert.strictEqual(await page.locator(".ys-mark-event").count(), 1, e.id);
+    await tap('[data-ys-mplace="' + e.place + '"]'); await tap("#ys-place-event"); await skip();
+    for (var x of e.looks) { await tap('[data-ys-event-look="' + x.id + '"]'); await skip(); }
+    assert.ok(await page.evaluate(function () {   // 選項的字沒有超出按鈕
+      return Array.prototype.every.call(document.querySelectorAll("#ys-event-opts button"), function (b) { return b.scrollWidth <= b.clientWidth + 1; }) && document.documentElement.scrollWidth <= window.innerWidth;
+    }), e.id + " 選項超出畫面");
+    if (e.id === "se_poem") await shot("poem");
+    await tap('[data-ys-event-opt="' + e.answer + '"]'); await skip();
+    s = await st();
+    assert.ok(s.events[e.id].done && await has("#ys-day") && !(await has(".ys-mark-event")), e.id + " 走不到結尾");
+  }
 
   assert.deepStrictEqual(errors, []);
   await browser.close();

@@ -25,7 +25,7 @@ function seeAll(s, e) { e.looks.forEach(function (l) { assert.ok(Ev.look(s, e.id
 var M = Ev.get("se_mantou"), T = Ev.get("se_thief");
 
 test("每一件：第一次就答對，花 1 時段，拿到獎勵與額外獎勵，之後不再出現", function () {
-  assert.ok(Ev.list().length >= 2);
+  assert.strictEqual(Ev.list().length, 8);
   Ev.list().forEach(function (e) {
     var s = ready(e), t0 = s.time;
     assert.deepStrictEqual(Ev.marks(s).filter(function (m) { return m.id === e.id; }), [{ id: e.id, place: e.place, open: true }], e.id);
@@ -80,6 +80,16 @@ test("查到一半開始大案件：先收起來，結案後接著查", function
   s.active = null; s.cases.case1 = { cleared: true };
   assert.strictEqual(Ev.start(s, M.id).fresh, false);
   assert.strictEqual(Ev.left(s, M.id), M.looks.length - 1);
+});
+test("同一個地點有兩件：先給現在做得了的那件，做完才換下一件", function () {
+  var g = Ev.get("se_guest"), p = Ev.get("se_poem"), s = ready(p);
+  s.cases.case2 = { cleared: true };
+  assert.strictEqual(g.place, p.place);
+  assert.strictEqual(Ev.marks(s).filter(function (m) { return m.place === g.place; }).length, 2);
+  Ev.start(s, g.id); seeAll(s, g); assert.ok(Ev.answer(s, g.id, g.answer).correct);
+  assert.strictEqual(Ev.at(s, g.place).id, p.id);
+  s = ready(p); s.cases.case2 = { cleared: true }; s.time -= Core.HOURS_PER_SLOT;
+  assert.strictEqual(Ev.at(s, g.place).id, g.id, "午：只有客人那件做得了");
 });
 test("宮外：暮答對之後到了夜裡，自動回宮", function () {
   var s = ready(T); s.time = (T.day - 1) * Core.HOURS_PER_DAY + 2 * Core.HOURS_PER_SLOT;

@@ -32,7 +32,11 @@
     return list().filter(function (e) { return waiting(save, e); })
       .map(function (e) { return { id: e.id, place: e.place, open: slotOk(save, e) }; });
   }
-  function at(save, placeId) { return marks(save).filter(function (m) { return m.place === placeId; })[0] || null; }
+  // 同一個地點有兩件時一次一件，先給現在做得了的
+  function at(save, placeId) {
+    var ms = marks(save).filter(function (m) { return m.place === placeId; });
+    return ms.filter(function (m) { return m.open; })[0] || ms[0] || null;
+  }
   function available(save, id) {
     var e = get(id);
     if (!e || !waiting(save, e)) return { error: "none" };
