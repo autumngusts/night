@@ -9,6 +9,7 @@
   var Chores = window.PriTestYakushiChores;   // 日課規則（M3c）
   var MapR = window.PriTestYakushiMap;   // 地圖規則（M3b）。不叫 Map，免得蓋掉 ES6 的全域 Map
   var Bonds = window.PriTestYakushiBonds;   // 支線規則（M4）
+  var Events = window.PriTestYakushiEvents;   // 小事件（2026-12-27）
   var Items = window.PriTestYakushiItems;   // 採藥、市集、調製、委託、風物（M5～M6）
 
   var Basics = window.PriTestYakushiBasics;   // 藥性、用途
@@ -66,7 +67,7 @@
     lab: "identify", evidence: null, tagsOff: {}, pickHerb: null, testResult: null, patient: null, meds: [], remedyResult: "",
     bookCat: "poison", bookQ: "", bookHerb: null,
     selCard: null, boardFeedback: "", accuseReply: "", ending: null,
-    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", bootNote: "", mplace: null, look: null, npc: null, npcNote: "", chore: null,
+    notesFrom: "investigate", q: null, qPick: [], qFeedback: null, pressSpot: null, dayNote: "", bootNote: "", mplace: null, look: null, npc: null, npcNote: "", chore: null, event: null,
     pano: false, gate: null, parea: null, panoTime: -1,
     brewPlace: null, brewPick: [], brewNote: "", codexTab: "herb", sheet: null, logTab: "" };
   var appEl = null;
@@ -325,6 +326,7 @@
     for (var i = 0; i < Core.TRUST_MAX; i++) s += i < n ? "●" : "○";
     return t("ys_trust_marks", { marks: s });
   }
+  var EVENT_MARK = '<b class="ys-mark ys-mark-event">？</b>';   // 小事件（大案件是「！」）
   function mapHtml() {
     // M6：只畫目前所在的區域（出宮時是城下）
     var time = state.time, mark = MapR.storyMark(state), aid = MapR.currentArea(state), stay = {};
@@ -333,10 +335,10 @@
     var h = '<div id="ys-scene" class="ys-scene ys-map' + art.cls + (EDIT ? " ys-scene-edit" : "") + '"' + art.style + ">" +
       '<span class="ys-scene-name" aria-hidden="true">' + esc(area ? area.name : "") + "</span>";
     MapR.areaPlaces(state).forEach(function (pl) {
-      var p = pl.pos, story = !!mark && mark.place === pl.id;
-      h += '<button type="button" class="ys-mplace' + (story ? " ys-mplace-story" : "") + (ui.mplace === pl.id ? " ys-on" : "") +
+      var p = pl.pos, story = !!mark && mark.place === pl.id, ev = Events.at(state, pl.id);
+      h += '<button type="button" class="ys-mplace' + (story ? " ys-mplace-story" : ev ? " ys-mplace-event" : "") + (ui.mplace === pl.id ? " ys-on" : "") +
         '" data-ys-mplace="' + esc(pl.id) + '" style="left:' + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + '%">' +
-        '<span class="ys-mplace-name">' + esc(pl.name) + (story ? '<b class="ys-mark">！</b>' : "") + (EDIT ? " <code>" + esc(pl.id) + "</code>" : "") + "</span></button>";
+        '<span class="ys-mplace-name">' + esc(pl.name) + (story ? '<b class="ys-mark">！</b>' : "") + (ev ? EVENT_MARK : "") + (EDIT ? " <code>" + esc(pl.id) + "</code>" : "") + "</span></button>";
     });
     MapR.walkersAt(time).forEach(function (w) {
       if (MapR.areaOf(w.from) !== aid) return;
@@ -380,9 +382,10 @@
     MapR.getWorld().areas.forEach(function (a) {
       if (!a.pos) return;
       var p = a.pos, open = a.id === home || MapR.areaOpen(a.id, day);
+      var ev = Events.marks(state).some(function (m) { return MapR.areaOf(m.place) === a.id; });
       h += '<button type="button" class="ys-mplace ys-parea' + (a.id === cur ? " ys-here" : "") + (ui.parea === a.id ? " ys-on" : "") + (open ? "" : " ys-parea-closed") +
         '" data-ys-parea="' + esc(a.id) + '" style="left:' + p[0] + "%;top:" + p[1] + "%;width:" + p[2] + "%;height:" + p[3] + '%">' +
-        '<span class="ys-mplace-name">' + esc(a.name) + (a.id === cur ? esc(t("ys_pano_you")) : "") + (EDIT ? " <code>" + esc(a.id) + "</code>" : "") + "</span></button>";
+        '<span class="ys-mplace-name">' + esc(a.name) + (a.id === cur ? esc(t("ys_pano_you")) : "") + (ev ? EVENT_MARK : "") + (EDIT ? " <code>" + esc(a.id) + "</code>" : "") + "</span></button>";
     });
     if (EDIT) h += '<span id="ys-edit-box" class="ys-edit-box" hidden></span>';
     h += "</div>";
@@ -422,6 +425,11 @@
       var def = Core.getCase(mark.caseId);
       h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-case">' +
         esc(t(mark.active ? "ys_place_case_go" : "ys_place_case_start", { title: def ? def.title : "" })) + "</button>";
+    }
+    var em = Events.at(state, pl.id);
+    if (em) {
+      if (em.open) h += '<button type="button" class="ys-btn ys-btn-main" id="ys-place-event">' + esc(t(Events.progress(state, em.id).open ? "ys_event_resume" : "ys_event_btn", { title: Events.get(em.id).title })) + "</button>";
+      else h += '<p class="ys-day-note" id="ys-place-event-note">' + esc(t("ys_event_slot", { slots: eventSlots(em.id) })) + "</p>";
     }
     var ct = Chores.typeAt(pl.id);
     if (ct) {
@@ -529,6 +537,10 @@
       var mp = mark ? MapR.place(mark.place) : null;
       notes.push(mp ? t("ys_day_story_at", { place: mp.name }) : t("ys_day_quiet"));
     }
+    Events.marks(state).forEach(function (m) {
+      var ep = MapR.place(m.place), out = ep.area !== MapR.homeArea() && !MapR.isOut(state);
+      notes.push(t(out ? "ys_event_at_out" : "ys_event_at", { place: ep.name }));
+    });
     if (Chores.available(state).ok && !MapR.isOut(state)) notes.push(t("ys_chore_hint"));
     if (run && def) side += '<button type="button" class="ys-btn ys-btn-main" id="ys-day-case">' +
       esc(t(run.phase === "investigate" ? "ys_day_case" : run.phase === "done" ? "ys_day_ending" : "ys_day_board", { title: def.title })) + "</button>";
@@ -654,6 +666,43 @@
     return workHtml({ kind: "chore", face: maomaoFace(["think"]), over: h + "</div></div>", side: smallBtn("ys-chore-back", "ys_chore_back"), keep: "chore:" + c.qid });
   }
 
+  // ===== 小事件（2026-12-27）=====
+  function eventSlots(id) { return Events.get(id).slots.map(function (s) { return t("ys_slot_" + s); }).join("、"); }
+  function screenEvent() {
+    var e = ui.event && Events.get(ui.event);
+    if (!e || !Events.available(state, e.id).ok) { ui.event = null; ui.screen = "day"; return screenDay(); }
+    var p = Events.progress(state, e.id), left = Events.left(state, e.id);
+    var h = '<div id="ys-event" class="ys-chore ys-panel"><p class="ys-npc-name">' + esc(e.title) + '</p><div class="ys-chore-opts" id="ys-event-looks">';
+    e.looks.forEach(function (l) {
+      var seen = p.seen.indexOf(l.id) >= 0;
+      h += '<button type="button" class="ys-btn' + (seen ? " ys-btn-quiet" : "") + '" data-ys-event-look="' + esc(l.id) + '">' + esc(l.label) + (seen ? " <small>" + esc(t("ys_event_seen")) + "</small>" : "") + "</button>";
+    });
+    h += "</div>";
+    if (left) h += '<p class="ys-note" id="ys-event-left">' + esc(t("ys_event_left", { n: left })) + "</p>";
+    else {
+      h += '<p class="ys-chore-ask">' + esc(e.ask) + '</p><div class="ys-chore-opts" id="ys-event-opts">';
+      e.options.forEach(function (o, i) { h += '<button type="button" class="ys-btn ys-btn-main" data-ys-event-opt="' + i + '"' + (i !== e.answer && p.tried.indexOf(i) >= 0 ? " disabled" : "") + ">" + esc(o) + "</button>"; });
+      h += '</div><p class="ys-note">' + esc(t("ys_event_cost")) + "</p>";
+    }
+    return workHtml({ kind: "event", bg: eventBg(), face: maomaoFace(["think"]), over: h + "</div>", side: smallBtn("ys-event-back", "ys_event_back"), keep: "event:" + e.id });
+  }
+  function eventClick(d) {
+    var id = ui.event, e = Events.get(id), back = function () { ui.screen = "event"; render(); }, r;
+    if (d.ysEventLook) {
+      r = Events.look(state, id, d.ysEventLook);
+      if (!r.ok) { back(); return; }
+      save();
+      playLines(r.look.lines, back, e.title + "・" + r.look.label, true);
+      return;
+    }
+    r = Events.answer(state, id, Number(d.ysEventOpt));
+    if (!r.ok) { back(); return; }
+    save();
+    if (!r.correct) { playLines(r.lines, back, e.title, true); return; }
+    playLines(r.lines.concat(r.gives.map(function (g) { return { who: null, text: giveLine(g) }; })),
+      function () { ui.event = null; ui.screen = "day"; ui.dayNote = t("ys_event_done", { title: e.title }); render(); }, e.title, true);
+  }
+
   function screenTitle() {
     var h = '<div class="ys-head"><h2 class="ys-title">' + esc(t("ys_title")) + "</h2></div>" + clockBar() + '<div class="ys-cases">';
     Core.CASE_ORDER.forEach(function (id) {
@@ -685,7 +734,8 @@
   }
 
   // 劇情演出的背景（2026-12-21）：辦案中用目前場所的插圖（照辦案的時段），其他時候用地圖所在區域的插圖；都沒有就是水墨底
-  function storyBg() { return stageBg(ui.story && ui.story.caseBg ? curRun() : null); }
+  function storyBg() { return ui.event && ui.story && !ui.story.caseBg ? eventBg() : stageBg(ui.story && ui.story.caseBg ? curRun() : null); }
+  function eventBg() { var e = Events.get(ui.event), pl = e && MapR.place(e.place); return pl && pl.bg ? sceneBg(pl.bg) : stageBg(null); }
   // 案件場景用哪個時段的插圖（2026-12-22）：劇情中途寫的「場景：」 → 日曆的「場景：」（深夜的案件固定夜景） → 辦案的時段
   function caseLight(run) {
     var s = ui.story, e = Core.calendarEntry(run.caseId);
@@ -744,7 +794,7 @@
   }
   // 卯卯的立繪：節慶案件穿節日的衣服（和劇情一致），其他照指定的表情
   function maomaoFace(faces) {
-    var run = ui.screen === "satchel" || ui.screen === "brew" || ui.screen === "chore" ? null : curRun(), e = run && Core.calendarEntry(run.caseId);
+    var run = ui.screen === "satchel" || ui.screen === "brew" || ui.screen === "chore" || ui.screen === "event" ? null : curRun(), e = run && Core.calendarEntry(run.caseId);
     return portraitOf("maomao", null, e && e.festival ? ["fest_" + e.festival.id, "fest"] : faces || []);
   }
   // 從文字（調查點、病人的名稱）認出是哪個人物：本案配角或主要人物的名字，取最長的
@@ -768,7 +818,7 @@
   }
   function lineFace(ln) {
     var named = ln && (ln.name || personName(ln.who));
-    return named ? portraitOf(ln.who, null, storyFaces(ln)) : "";
+    return named ? portraitOf(ln.who, ln.of && Core.getCase(ln.of), storyFaces(ln)) : "";   // ln.of：小事件借用某案配角的立繪
   }
   // 劇情演出（2026-12-21）：場景插圖上站著說話者的立繪（去背，見 yakushi_cutout.js），台詞框疊在下方。
   // 旁白時留著上一位說話的人（變暗），不會一句旁白就空台。點畫面任何地方＝下一句
@@ -806,7 +856,7 @@
     if (EDIT) return "";
     var on = fullOn();
     var run = ctxRun();
-    return '<span class="ys-corner">' + cornerBtn("log", "") + cornerBtn("book", "") + (run ? cornerBtn("hint", Hint.available(state, run) ? " ys-ready" : "") : "") +
+    return '<span class="ys-corner">' + cornerBtn("log", "") + cornerBtn("book", "") + (run ? cornerBtn("hint", Hint.available(state, run) ? " ys-ready" : "") : ui.screen === "event" && ui.event ? cornerBtn("hint", Events.left(state, ui.event) ? "" : " ys-ready") : "") +
       '<button type="button" class="ys-full-btn ys-bgm-btn" id="ys-bgm" data-ys-bgm="1" aria-pressed="' + Bgm.isOn() + '" aria-label="' + esc(t("ys_bgm")) + '" title="' + esc(t("ys_bgm")) + '">♪</button>' +
       '<button type="button" class="ys-full-btn" id="ys-full" data-ys-full="icon" aria-pressed="' + on + '" aria-label="' + esc(t("ys_full_on")) + '" title="' + esc(t(on ? "ys_full_off" : "ys_full_on")) + '">' + (on ? "✕" : "⛶") + "</button></span>";
   }
@@ -872,7 +922,7 @@
   // 目前在辦哪一案：劇情與辦案的畫面看 ui.caseId，地圖上看日曆進行中的案件；標題、圖鑑大全等沒有
   function ctxRun() {
     var s = ui.screen, run = null;
-    if (s === "day" || s === "satchel" || s === "brew" || s === "chore" || (s === "story" && ui.story && !ui.story.caseBg)) run = Core.activeRun(state);
+    if (s === "day" || s === "satchel" || s === "brew" || s === "chore" || s === "event" || (s === "story" && ui.story && !ui.story.caseBg)) run = Core.activeRun(state);
     else if (s === "story" || s === "investigate" || s === "board" || s === "lab" || s === "notes") run = curRun();
     return run && run.phase !== "done" ? run : null;
   }
@@ -965,7 +1015,7 @@
     if (!tabs.length) return '<p class="ys-note">' + esc(t("ys_log_empty")) + "</p>";
     // 預設：辦案中看這一章；地圖上看日常；標題看最近的一章
     if (!tabs.some(function (x) { return x[0] === ui.logTab; })) {
-      var daily = ui.screen === "day" || (ui.story && !ui.story.caseBg), done = tabs.filter(function (x) { return x[0].indexOf("case") === 0; });
+      var daily = ui.screen === "day" || ui.screen === "event" || (ui.story && !ui.story.caseBg), done = tabs.filter(function (x) { return x[0].indexOf("case") === 0; });
       ui.logTab = daily && state.dayLog.length ? "day" : run ? run.caseId : done.length ? done[done.length - 1][0] : tabs[0][0];
     }
     h += '<div class="ys-tabs" id="ys-log-tabs">';
@@ -1026,6 +1076,7 @@
   }
   function sheetHint() {
     var run = ctxRun(), def = run && Core.getCase(run.caseId);
+    if (!run && ui.event && Events.get(ui.event) && !Events.done(state, ui.event)) return '<p id="ys-hint" class="ys-line" data-ys-hint-key="event">' + esc(Events.left(state, ui.event) ? t("ys_event_left", { n: Events.left(state, ui.event) }) : Events.get(ui.event).hint) + "</p>";
     if (!run) return '<p class="ys-note">' + esc(t("ys_hint_none")) + "</p>";
     if (!Hint.available(state, run)) return '<p id="ys-hint-locked" class="ys-line">' + esc(t("ys_hint_locked")) + "</p>";
     var st = Hint.next(state, run);
@@ -1667,7 +1718,7 @@
   }
 
   var SCREENS = { title: screenTitle, story: screenStory, investigate: screenInvestigate, board: screenBoard, lab: screenLab,
-    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay, chore: screenChore,
+    ending: screenEnding, journal: screenJournal, cast: screenCast, notes: screenNotes, day: screenDay, chore: screenChore, event: screenEvent,
     satchel: screenSatchel, brew: screenBrew, codex: screenCodex };
 
   // 閱讀類畫面整頁包成一張紙（readHtml）；其他畫面自己用 playHtml／workHtml／ys-stage。
@@ -1682,7 +1733,7 @@
     if (s ? s.caseBg : ["investigate", "board", "lab", "notes", "ending"].indexOf(ui.screen) >= 0) {
       return Bgm.pick(!!ui.caseId && Bgm.caseInPalace(ui.caseId), hasXuanshi(curDef()));
     }
-    if (!s && ["day", "chore", "satchel", "brew"].indexOf(ui.screen) < 0) return Bgm.pick(false, false);
+    if (!s && ["day", "chore", "event", "satchel", "brew"].indexOf(ui.screen) < 0) return Bgm.pick(false, false);
     var here = s && s.lines.some(function (ln) { return ln.who === "xuanshi"; });
     return Bgm.pick(!MapR.isOut(state), here || hasXuanshi(state.active && Core.getCase(state.active)));
   }
@@ -1730,7 +1781,7 @@
     var html;
     try { html = framed((SCREENS[ui.screen] || screenTitle)()); } catch (e) {
       if (window.console && console.warn) console.warn("yakushi render failed", e);
-      ui.screen = "title"; ui.story = null; html = framed(screenTitle());
+      ui.screen = "title"; ui.story = null; ui.event = null; html = framed(screenTitle());
     }
     // 重繪會換掉面板：同一個面板（data-ys-keep 相同）重繪後捲回原來的位置
     var over = appEl.querySelector(".ys-over"), keep = over && over.getAttribute("data-ys-keep"), top = over ? over.scrollTop : 0;
@@ -1882,6 +1933,7 @@
       playLines(out, function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_chore_finished"); render(); }, cty ? cty.name : "", true);
       return;
     }
+    if ((d.ysEventLook !== undefined || d.ysEventOpt !== undefined) && ui.event) { eventClick(d); return; }
     if (d.ysParea) { ui.parea = ui.parea === d.ysParea ? null : d.ysParea; render(); return; }
     if (d.ysMplace) {
       ui.mplace = ui.mplace === d.ysMplace ? null : d.ysMplace; ui.npc = null; ui.look = null;
@@ -2026,6 +2078,15 @@
         ui.mplace = null; ui.chore = { type: pty.id, qid: pq.id };
         playLines(pq.lines, function () { ui.screen = "chore"; render(); }, pty.name, true);
       } break;
+      case "ys-place-event": {
+        var em = ui.mplace && Events.at(state, ui.mplace), es = em ? Events.start(state, em.id) : null;
+        if (!es || !es.ok) { render(); break; }
+        ui.mplace = null; ui.event = em.id; save();
+        if (es.fresh) playLines(es.lines, function () { ui.screen = "event"; render(); }, Events.get(em.id).title, true);
+        else { ui.screen = "event"; render(); }
+        break;
+      }
+      case "ys-event-back": ui.event = null; ui.screen = "day"; render(); break;
       case "ys-chore-back": ui.chore = null; ui.screen = "day"; render(); break;
       case "ys-place-close": ui.mplace = null; render(); break;
       case "ys-place-case": { var mk = MapR.storyMark(state); ui.mplace = null; if (mk) openCase(mk.caseId); } break;

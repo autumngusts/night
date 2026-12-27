@@ -282,13 +282,13 @@ def _codex_unlock(b: dict, value: str, line: int, ids: dict[str, set[str]]) -> d
     m = re.fullmatch(r"卷\s*(\d+)", v)
     if m and int(m.group(1)) >= 1:
         return {"kind": "volume", "n": int(m.group(1))}
-    m = re.fullmatch(r"(日課題|支線|通關|認識|委託)\s*([a-z0-9_]+)", v)
+    m = re.fullmatch(r"(日課題|支線|通關|認識|委託|小事件)\s*([a-z0-9_]+)", v)
     if m:
-        kind = {"日課題": "chore", "支線": "quest", "通關": "case", "認識": "met", "委託": "request"}[m.group(1)]
+        kind = {"日課題": "chore", "支線": "quest", "通關": "case", "認識": "met", "委託": "request", "小事件": "event"}[m.group(1)]
         if m.group(2) not in ids[kind]:
             raise _err(b, f"「解鎖」的{m.group(1)} {m.group(2)} 不存在", line)
         return {"kind": kind, "id": m.group(2)}
-    raise _err(b, "「解鎖」只能寫：開始、卷 N、日課題 id、支線 id、通關 案件id、認識 人物id、委託 id", line)
+    raise _err(b, "「解鎖」只能寫：開始、卷 N、日課題 id、支線 id、通關 案件id、認識 人物id、委託 id、小事件 id", line)
 
 
 def parse_codex(files: list[tuple[str, str]], ids: dict[str, set[str]]) -> list[dict]:
@@ -351,6 +351,7 @@ def parse_items(world: dict, map_text: str, formulas: list[dict], req_files: lis
         "quest": {q["id"] for p in world["people"].values() for q in p.get("quests", [])},
         "case": set(case_ids), "met": set(world["people"]),
         "request": {r["id"] for r in world["requests"]},
+        "event": {e["id"] for e in world.get("events", [])},
     }
     world["codex"] = parse_codex(codex_files, ids)
     src = herb_sources(world, daily)

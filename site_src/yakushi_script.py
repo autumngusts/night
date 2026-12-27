@@ -1230,6 +1230,8 @@ def build(out_dir: Path) -> list[str]:
     yb.load_bonds(world, set(defs), cast, herbs, formulas)
     from site_src import yakushi_daily as yd   # 延後 import，理由同 yakushi_world
     daily = yd.load_daily(world, cast)
+    from site_src import yakushi_events as ye   # 延後 import，理由同 yakushi_world
+    ye.load_events(world, cast, herbs, defs)   # 風物冊會用到小事件 id，要在 load_items 之前
     yi.load_items(world, daily, cast, herbs, set(defs), formulas, max([v["id"] for v in cal["volumes"]] or [1]))
     (out_dir / yd.DAILY_JS).write_text(yd.daily_to_js(daily), encoding="utf-8")
     (out_dir / CALENDAR_JS).write_text(calendar_to_js(cal), encoding="utf-8")

@@ -119,7 +119,7 @@
 
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
       world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {},
-      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [], bookRead: {} }; }
+      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [], bookRead: {}, events: {} }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -172,6 +172,14 @@
       if (!v || typeof v !== "object" || Array.isArray(v)) return;
       Object.keys(v).forEach(function (k) { var n = Math.floor(Number(v[k])); if (isFinite(n) && n > 0) s[key][k] = n; });
     });
+    if (raw.events && typeof raw.events === "object" && !Array.isArray(raw.events)) {   // 小事件的進度（2026-12-27，yakushi_events.js）
+      Object.keys(raw.events).forEach(function (k) {
+        var e = raw.events[k];
+        if (!e || typeof e !== "object") return;
+        function arr(v, type) { return Array.isArray(v) ? v.filter(function (x, i) { return typeof x === type && v.indexOf(x) === i; }) : []; }
+        s.events[k] = { open: e.open === true, seen: arr(e.seen, "string"), tried: arr(e.tried, "number"), done: e.done === true };
+      });
+    }
     var room = SATCHEL_MAX;   // 藥箱：總數超過上限的部分丟掉（手改或壞掉的存檔）
     Object.keys(s.satchel).forEach(function (k) {
       var n = Math.min(s.satchel[k], room);

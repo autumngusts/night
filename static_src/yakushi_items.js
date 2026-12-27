@@ -177,6 +177,7 @@
       case "quest": return own(save.quests, u.id) && save.quests[u.id] === "done";
       case "case": return cleared(save, u.id);
       case "met": return M().known(save, u.id);
+      case "event": return own(save.events, u.id) && save.events[u.id].done === true;
       case "request": return reqDoneCount(save, u.id) > 0;
       default: return true;
     }

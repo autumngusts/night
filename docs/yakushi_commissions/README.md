@@ -13,7 +13,7 @@
 | [case3.md](case3.md) 案 3「端午的黃酒」 | 改寫（擴寫） | `site_src/yakushi_story/case3.txt` | 10,000～13,000 | 28～32 | 北市・端午；主線引子 |
 | [case5.md](case5.md) 案 5「冬至的暖身湯」（暫名） | 新寫 | `site_src/yakushi_story/case5.txt` | 10,000～13,000 | 28～32 | 太醫署・冬至；主線碎片 |
 | [case6.md](case6.md) 案 6「歲末封印」（暫名） | 新寫 | `site_src/yakushi_story/case6.txt` | 10,000～13,000 | 28～32 | **已收錄**（第 1 稿）；回收案 3～5 的封印與火漆 |
-| [events.md](events.md) 小事件 8 件 | 新寫 | 新檔案種類（工程待做） | 每件 1,500～2,000 | — | **提案，等選題** |
+| [events.md](events.md) 小事件 8 件 | 新寫 | `event/*.txt`（語法指南 §17） | 每件 1,500～2,000 | — | 第 1、4 件完成，其餘 6 件待寫 |
 
 案 4「秋夕重陽糕：無聲的菊燈」已收錄，是目前「大案件該有的份量」的參考範例（`site_src/yakushi_story/case4.txt`）。
 

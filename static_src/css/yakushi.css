@@ -44,6 +44,9 @@
 .ys-parea-closed { opacity: .5; }
 .ys-mplace-name { padding: 0 4px; font-size: .72rem; line-height: 1.25; color: #2b2420; background: rgba(244,236,216,.85); border-radius: 3px; }
 .ys-mark { margin-left: 2px; font-weight: bold; color: var(--ys-red); }
+/* 小事件的「？」（2026-12-27）：比大案件的「！」低調 */
+.ys-mplace-event { border-color: var(--ys-gold); }
+.ys-mark-event { color: #7a5410; }
 .ys-npc { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
   padding: 0; font: inherit; background: transparent; border: 0; cursor: pointer; transform: translate(-50%, -80%);
   transition: left 1.2s ease-in-out, top 1.2s ease-in-out; }

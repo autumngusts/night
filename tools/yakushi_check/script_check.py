@@ -16,6 +16,7 @@ if hasattr(sys.stdout, "reconfigure"):
 from site_src import yakushi_script as ys  # noqa: E402
 from site_src import yakushi_world as yw  # noqa: E402
 from site_src import yakushi_daily as yd  # noqa: E402
+from site_src import yakushi_events as ye  # noqa: E402
 from site_src import yakushi_bonds as yb  # noqa: E402
 
 BASE = """// 測試用最小劇本
@@ -1023,6 +1024,8 @@ def items_real():
     fms = yi.load_formulas(herbs)
     yb.load_bonds(w, case_ids, ys.load_cast(), herbs, fms)
     daily = yd.load_daily(w, ys.load_cast())
+    cases = {src[:-4]: ys.parse_full((ys.STORY_DIR / src).read_text(encoding="utf-8"), src, ys.load_cast()).d for src, _ in ys.CASE_FILES}
+    ye.load_events(w, ys.load_cast(), herbs, cases)
     yi.load_items(w, daily, ys.load_cast(), herbs, case_ids, fms)
     assert "garden" in w["gather"] and len(w["formulas"]) >= 4 and len(w["requests"]) >= 4 and len(w["codex"]) >= 3
     assert "brew" in [p for p in w["places"] if p["id"] == "dorm"][0]["facilities"]
@@ -1030,6 +1033,86 @@ def items_real():
 
 check("yakushi_story 的採藥、方劑、委託、風物通過", items_real)
 
+
+
+# ---- 小事件（2026-12-27）----
+EVENT_OK = """【小事件 se_x】標題
+地點：a
+日：2
+時段：早、午
+條件：通關 case0
+配角：阿寶、大廚＝case0 cook
+問：是誰？
+選項：貓，黑的那隻、狗
+答案：狗
+提示：看腳印。
+獎勵：錢 1、信賴 xiaoman 1
+一次答對：見識 甘草
+卯卯［think］：（咦。）
+大廚［angry］：「哼！」
+阿寶：我沒有。
+
+【查看 se_x l1】一
+看一。
+【查看 se_x l2】二
+旁白：看二。
+【查看 se_x l3】三
+看三。
+【小事件答錯 se_x】貓，黑的那隻
+卯卯：不是。
+【小事件結尾 se_x】
+卯卯：是狗。
+"""
+
+
+def parse_event(text, name="x.txt"):
+    w = {"places": [{"id": "a"}], "people": {"xiaoman": {}}}
+    return ye.parse_events(w, [(name, text)], ys.load_cast(), ys.load_herb_names(), {"case0": {"people": {"cook": {"name": "大廚"}}}})
+
+
+def event_ok():
+    e = parse_event(EVENT_OK)[0]
+    assert e["options"] == ["貓，黑的那隻", "狗"] and e["answer"] == 1 and e["wrong"][1] is None
+    assert e["slots"] == ["morning", "noon"] and e["cleared"] == ["case0"] and e["day"] == 2
+    assert e["lines"][1] == {"who": "cook", "of": "case0", "name": "大廚", "text": "「哼！」", "face": "angry"}
+    assert e["lines"][2] == {"who": None, "name": "阿寶", "text": "我沒有。"}
+    assert [x["id"] for x in e["looks"]] == ["l1", "l2", "l3"] and e["bonus"] == [{"kind": "learn", "id": "gancao"}]
+
+
+check("小事件檔：正確範例", event_ok)
+
+
+def event_bad(a, b, needle):
+    def run():
+        assert a in EVENT_OK
+        try:
+            parse_event(EVENT_OK.replace(a, b, 1))
+        except ys.ScriptError as e:
+            assert needle in str(e), str(e)
+            return
+        raise AssertionError("沒有被擋下")
+    return run
+
+
+for label, a, b, needle in (
+    ("id 開頭", "【小事件 se_x】", "【小事件 x】", "se_"),
+    ("沒寫提示", "提示：看腳印。\n", "", "提示"),
+    ("地點不存在", "地點：a", "地點：zz", "地點"),
+    ("日不是數字", "日：2", "日：二", "日"),
+    ("時段寫錯", "時段：早、午", "時段：早、晚", "時段"),
+    ("條件的案件不存在", "通關 case0", "通關 case99", "條件"),
+    ("答案不在選項", "答案：狗", "答案：鳥", "答案"),
+    ("說話者沒宣告", "阿寶：我沒有。", "阿飽：我沒有。", "阿飽"),
+    ("沒有立繪卻寫表情", "阿寶：我沒有。", "阿寶［angry］：我沒有。", "立繪"),
+    ("配角借用的立繪不存在", "case0 cook", "case0 nobody", "nobody"),
+    ("查看太少", "【查看 se_x l3】三\n看三。\n", "", "3～4"),
+    ("查看代號重複", "【查看 se_x l3】", "【查看 se_x l2】", "重複"),
+    ("錯選項沒有回應", "【小事件答錯 se_x】貓，黑的那隻\n卯卯：不是。\n", "", "小事件答錯"),
+    ("沒有結尾", "【小事件結尾 se_x】\n卯卯：是狗。\n", "", "結尾"),
+    ("段落 id 不同", "【小事件結尾 se_x】", "【小事件結尾 se_y】", "se_x"),
+    ("獎勵寫錯", "錢 1、", "錢一、", "獎勵"),
+):
+    check("小事件檔錯誤：" + label, event_bad(a, b, needle))
 
 
 def i18n_no_dup():
