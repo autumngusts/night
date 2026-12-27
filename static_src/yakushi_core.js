@@ -119,7 +119,7 @@
 
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
       world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {},
-      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [] }; }
+      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [], bookRead: {} }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -167,7 +167,7 @@
       });
     }
     // M5～M6：值是正整數的物件（藥箱、採藥日、委託完成次數、委託板出題日）／值是 true 的物件（方劑冊、場所冊）
-    ["satchel", "gathered", "requests", "reqDay"].forEach(function (key) {
+    ["satchel", "gathered", "requests", "reqDay", "bookRead"].forEach(function (key) {   // bookRead：圖鑑手記讀到第幾段（2026-12-27）
       var v = raw[key];
       if (!v || typeof v !== "object" || Array.isArray(v)) return;
       Object.keys(v).forEach(function (k) { var n = Math.floor(Number(v[k])); if (isFinite(n) && n > 0) s[key][k] = n; });
@@ -658,9 +658,10 @@
       after = queueAftermath(save, entry, def, clockOf(save.time).day + 1);
     }
     entry.cleared = true;
+    var herbs = [];   // 這一案鑑定對的藥材：結算畫面可以直接翻到那一頁
     Object.keys(run.identified).forEach(function (e) {
       var c = cardDef(def, e);
-      if (c && c.herb === run.identified[e]) save.herbsSeen[c.herb] = true;
+      if (c && c.herb === run.identified[e]) { learnHerb(save, c.herb); if (herbs.indexOf(c.herb) < 0) herbs.push(c.herb); }
     });
     var monos = [run.caseId + ":main"];
     var opt = deepOption(def, run);
@@ -669,7 +670,7 @@
     (def.cast || []).forEach(function (c) { save.castSeen[c] = true; });
     var next = CASE_ORDER[CASE_ORDER.indexOf(run.caseId) + 1];
     if (next && save.unlocked.indexOf(next) < 0) save.unlocked.push(next);
-    run.result = { rating: r, monologues: monos, aftermath: after, bounty: bounty };
+    run.result = { rating: r, monologues: monos, aftermath: after, bounty: bounty, herbs: herbs };
     entry.last = run.result;
     // 文本回顧：結案後留著讀過的文字；重玩讀得比較少時，保留原本那份
     if (Array.isArray(run.log) && !(Array.isArray(entry.log) && entry.log.length > run.log.length)) entry.log = run.log;

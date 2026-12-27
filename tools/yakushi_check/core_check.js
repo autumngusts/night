@@ -754,4 +754,13 @@ test("指認中缺反駁的卡：時辰還有剩就能回去調查、不多算�
     assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.submits, 0); assert.strictEqual(r.trust, 3);
   } finally { last.accepts = old; }
 });
+test("bookRead：舊存檔沒有欄位、壞資料都能載入", function () {
+  [undefined, null, [], "x"].forEach(function (v) {
+    var raw = JSON.parse(JSON.stringify(Core.newSave())); if (v === undefined) delete raw.bookRead; else raw.bookRead = v;
+    assert.deepStrictEqual(Object.assign({}, Core.normalizeSave(raw).bookRead), {});
+  });
+  var ok = JSON.parse(JSON.stringify(Core.newSave())); ok.bookRead = { banxia: 2, gancao: "x", caowu: -1 };
+  var got = Core.normalizeSave(ok).bookRead;
+  assert.strictEqual(got.banxia, 2); assert.ok(!(got.gancao > 0)); assert.ok(!(got.caowu > 0));
+});
 console.log("\n" + passed + " passed");

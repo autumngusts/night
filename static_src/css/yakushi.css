@@ -155,7 +155,23 @@
 .ys-small { font-size: .72rem; opacity: .75; }
 .ys-btn.ys-done { opacity: .6; border-style: dashed; }
 .ys-input { width: 100%; min-height: 44px; margin: 6px 0; padding: 6px 10px; font: inherit; color: var(--ys-ink); background: transparent; border: 1px solid var(--ys-line); border-radius: 3px; }
-.ys-book-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ys-book-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin: 6px 0; }
+.ys-book-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: .9rem; line-height: 1.3; border-color: var(--ys-line); }
+.ys-herb-fig { display: block; width: 64px; height: 64px; border-radius: 6px; background: #efe5cc; }
+.ys-herb-fig img { width: 100%; height: 100%; object-fit: contain; }
+.ys-herb-svg { width: 100%; height: 100%; fill: currentColor; stroke: #3a302a; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.ys-herb-svg .s { fill: none; } .ys-herb-svg .d { fill: #4a3c32; }
+.ys-herb-dim { opacity: .42; }
+.ys-herb-dim .ys-herb-svg, .ys-herb-dim .ys-herb-svg .d { fill: #2b2420; stroke: #2b2420; } .ys-herb-dim .ys-herb-svg .s { fill: none; }
+.ys-herb-dim img { filter: brightness(0); }
+.ys-herb-big { float: right; width: 112px; height: 112px; margin: 0 0 6px 10px; }
+.ys-book-turn { justify-content: space-between; margin: 4px 0; }
+.ys-book-turn .ys-btn { flex: 0 0 auto; }
+.ys-book-note { clear: both; margin: 8px 0; padding: 8px 12px; border-left: 4px solid var(--ys-red); background: rgba(168,50,45,.07); }
+.ys-book-note p { margin: 4px 0 0; line-height: 1.8; }
+.ys-dot { display: inline-block; min-width: 1.5em; padding: 0 .4em; border-radius: .8em; font-size: .72rem; line-height: 1.5; font-weight: bold; text-align: center; letter-spacing: 0; color: #fff; background: #a8322d; }
+.ys-book-item .ys-dot { position: absolute; right: 4px; top: 4px; }
+.ys-corner-btn .ys-dot { position: absolute; right: -4px; top: -6px; min-width: 1.4em; font-size: .64rem; pointer-events: none; }
 .ys-book-item.ys-on { border-color: var(--ys-red); color: var(--ys-red); }
 .ys-silhouette { opacity: .5; letter-spacing: .2em; }
 #ys-lab, #ys-book-detail { overflow-wrap: anywhere; }
@@ -284,7 +300,7 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
 .ys-hud .ys-full-btn { position: static; flex: none; }
 /* 每個畫面都有的一排：回顧、圖鑑、提示、全畫面 */
 .ys-corner { position: absolute; z-index: 6; left: 6px; top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
-.ys-corner .ys-full-btn { position: static; }
+.ys-corner .ys-full-btn { position: relative; left: auto; right: auto; top: auto; bottom: auto; }   /* relative：未讀數要貼在按鈕上 */
 .ys-corner-btn { font-size: .86rem; }
 .ys-bgm-btn[aria-pressed="false"] { opacity: .55; text-decoration: line-through; }
 .ys-corner-btn.ys-ready { border-color: #ecd08c; color: #ecd08c; }

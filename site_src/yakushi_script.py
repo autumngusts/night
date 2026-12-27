@@ -93,6 +93,7 @@ BG_RE = re.compile(r"^[a-z0-9_-]+$")
 SCENE_DIR = ROOT / "static_src" / "images" / "yakushi" / "scenes"
 PORTRAIT_DIR = ROOT / "static_src" / "images" / "yakushi" / "portraits"
 SPRITE_DIR = ROOT / "static_src" / "images" / "yakushi" / "sprites"
+HERB_ART_DIR = ROOT / "static_src" / "images" / "yakushi" / "herbs"
 # 台詞「名字［表情］：」：表情代號（docs/yakushi_art_expressions.md）。只檢查寫法；沒有那張差分圖時畫面用底圖
 SAY_RE = re.compile(r"^([^：:「（(［\[]{1,8}?)\s*(?:[［\[]\s*([^］\]]*?)\s*[］\]])?\s*[：:]\s*(.*)$")
 FACE_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
@@ -1149,7 +1150,7 @@ ART_TOD = ("dusk", "night")   # 時段差分圖的後綴（docs/yakushi_art_fix_
 
 
 def load_art() -> dict:
-    """掃描 static_src/images/yakushi：{"scenes": {底圖檔名: [有的時段差分]}, "portraits": [立繪與表情差分檔名], "sprites": [地圖人偶檔名]}。
+    """掃描 static_src/images/yakushi：{"scenes": {底圖檔名: [有的時段差分]}, "portraits": [立繪與表情差分檔名], "sprites": [地圖人偶檔名], "herbs": [有圖鑑插圖的藥材 id]}。
     差分圖（<底圖>_dusk／_night）一定要有底圖；沒有圖的時段由畫面疊色代替。"""
     names = sorted(p.stem for p in SCENE_DIR.glob("*.webp")) if SCENE_DIR.is_dir() else []
     have = set(names)
@@ -1165,7 +1166,11 @@ def load_art() -> dict:
             raise ScriptError(f"時段差分圖 {n}.webp 沒有底圖 {n[: -len(suf) - 1]}.webp")
     portraits = sorted(p.stem for p in PORTRAIT_DIR.glob("*.webp")) if PORTRAIT_DIR.is_dir() else []
     sprites = sorted(p.stem for p in SPRITE_DIR.glob("*.webp")) if SPRITE_DIR.is_dir() else []
-    return {"scenes": scenes, "portraits": portraits, "sprites": sprites}
+    herb_art = sorted(p.stem for p in HERB_ART_DIR.glob("*.webp")) if HERB_ART_DIR.is_dir() else []
+    bad = [h for h in herb_art if h not in load_herb_names()]
+    if bad:
+        raise ScriptError("圖鑑插圖的檔名要是藥材 id：" + "、".join(bad))
+    return {"scenes": scenes, "portraits": portraits, "sprites": sprites, "herbs": herb_art}
 
 
 def art_to_js(art: dict) -> str:
