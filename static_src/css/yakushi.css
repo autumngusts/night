@@ -222,6 +222,8 @@
 #ys-story { min-height: clamp(190px, 30vw, 230px); }   /* 台詞框固定高（約 6 行），有立繪與旁白同高，「下一句」不會跳；超過 6 行的長句才會撐高 */
 .ys-story-box .ys-row { clear: both; }
 .ys-portrait-story { float: left; width: clamp(84px, 22%, 150px); margin: 0 12px 6px 0; }
+[data-ys-formula], [data-ys-custom] { display: flow-root; }
+.ys-fig-side { float: right; width: 84px; height: 84px; margin: 0 0 6px 10px; }
 .ys-portrait-cast { float: right; width: clamp(64px, 18%, 110px); margin: 0 0 6px 10px; }
 .ys-cast-face { display: flow-root; }
 /* 有插圖的地圖：地點框不蓋住建築，只留細框與地名；選中或聚焦時才淡淡上色 */
@@ -352,6 +354,16 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
 .ys-ask-box { width: min(420px, 100%); padding: 16px; }
 .ys-ask-box .ys-row { margin: 14px 0 0; }
 /* 回顧、圖鑑、提示：疊在目前的畫面上，標題列固定、內容自己捲 */
+/* 畫面教學：圈出要按的地方，其他變暗。底下的畫面不能點 */
+.ys-coach { position: fixed; z-index: 10000; inset: 0; overflow: hidden; }
+.ys-coach-ring { position: fixed; border: 3px solid #ecd08c; border-radius: 6px; box-shadow: 0 0 0 200vmax rgba(20,16,14,.6); pointer-events: none; }
+.ys-coach-box { position: fixed; width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 12px 14px; overflow-y: auto; background: #f4ecd8; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+.ys-coach-title { margin: 0 0 4px; font-weight: bold; color: var(--ys-red); } .ys-coach-text { margin: 0; line-height: 1.7; }
+.ys-coach-box .ys-row { flex-wrap: wrap; margin: 10px 0 0; }
+.ys-play:focus { outline: none; }
+@media (max-height: 500px) { .ys-coach-box { width: min(300px, calc(100vw - 16px)); padding: 8px 10px; } .ys-coach-box .ys-row { gap: 4px; margin-top: 6px; } .ys-coach-box .ys-btn { padding: 4px 8px; } }
+.ys-guide-topic { margin: 8px 0; border-bottom: 1px solid var(--ys-line); } .ys-guide-topic summary { min-height: 44px; line-height: 44px; font-weight: bold; cursor: pointer; }
+.ys-guide-topic ol { margin: 0 0 10px; padding-left: 1.6em; line-height: 1.7; }
 .ys-sheet { padding: 10px; }
 .ys-sheet-box { display: flex; flex-direction: column; width: min(760px, 100%); max-height: 100%; padding: 0; overflow: hidden; background: #f4ecd8; }
 .ys-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--ys-line); }

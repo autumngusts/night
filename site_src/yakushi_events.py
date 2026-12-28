@@ -25,23 +25,27 @@ def _list(value: str) -> list[str]:
 
 
 def _extras(b: dict, value: str, line: int, cases: dict[str, dict], cast: dict[str, str]) -> dict[str, dict]:
-    """配角：小順子、劉廚娘＝case0 liucook（＝後面寫案件 id 與配角 id，就用那個案件的立繪）。"""
+    """配角：小順子＝event xiaoshunzi、劉廚娘＝case0 liucook、老爺爺。
+    ＝event 代號：用小事件配角的立繪 portraits/event_<代號>.webp（圖還沒來就只有名字）；
+    ＝案件id 配角id：借用那個案件的立繪；只寫名字：沒有立繪。"""
     out: dict[str, dict] = {}
     for part in _list(value):
-        m = re.fullmatch(r"(\S+?)\s*＝\s*(case\d+)\s+([a-z0-9_]+)", part)
+        m = re.fullmatch(r"(\S+?)\s*＝\s*(case\d+|event)\s+([a-z0-9_]+)", part)
         name = m.group(1) if m else part
         if name in cast:
             raise _err(b, f"「配角」{name} 是主要人物，不用寫", line)
         if name in out:
             raise _err(b, f"「配角」{name} 重複", line)
         out[name] = {}
-        if m:
+        if m and m.group(2) == "event":
+            out[name] = {"who": m.group(3), "of": "event"}
+        elif m:
             who = cases.get(m.group(2), {}).get("people", {}).get(m.group(3))
             if not who or who["name"] != name:
                 raise _err(b, f"「配角」{m.group(2)} 沒有叫「{name}」的 {m.group(3)}", line)
             out[name] = {"who": m.group(3), "of": m.group(2)}
         elif re.search(r"[\s＝=]", part):
-            raise _err(b, f"「配角」寫法是「名字」或「名字＝case0 配角id」：{part}", line)
+            raise _err(b, f"「配角」寫法是「名字」「名字＝event 代號」或「名字＝case0 配角id」：{part}", line)
     return out
 
 

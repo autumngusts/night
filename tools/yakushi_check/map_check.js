@@ -171,6 +171,17 @@ test("contact：在案件裡見過（castSeen）就不播初次；時段專用�
   assert.strictEqual(r.first, false); assert.strictEqual(r.lines[0].text, "睡了");
   assert.strictEqual(Map.known(s2, "xiaoman"), false, "睡著的人沒有自我介紹，還是不認識");
 });
+test("contact：早／午／暮有專用對白的人，第一次見面還是播「初次」、算見過；之後才播時段對白", function () {
+  var s = Core.newSave(), p = Map.person("xiaoman"), slot = Core.clockOf(s.time).slot;
+  assert.notStrictEqual(slot, "night");
+  p.contact[slot] = [{ who: null, text: "時段" }];
+  try {
+    var r = Map.contact(s, "xiaoman");
+    assert.strictEqual(r.first, true); assert.strictEqual(r.lines[0].text, "初次"); assert.strictEqual(Map.known(s, "xiaoman"), true);
+    s.time = 0; r = Map.contact(s, "xiaoman");
+    assert.strictEqual(r.first, false); assert.strictEqual(r.lines[0].text, "時段");
+  } finally { delete p.contact[slot]; }
+});
 test("相識：是（養父、錦鯉樓的人）：一開始就叫得出名字，但第一次搭話還是「初次」", function () {
   var s = Core.newSave(), p = Map.person("xiaoman"), was = p.acquainted;
   p.acquainted = true;

@@ -85,7 +85,9 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
 
   // 花街的人偶
   await boot({ time: 24 * 12, outArea: "huajie" }); await shot("map_huajie");
-  assert.ok(await count('.ys-npc-sprite') >= 2, "花街有人偶"); assert.strictEqual(await count(".ys-npc:not(.ys-npc-sprite)"), 0, "沒有文字圓圈了");
+  assert.ok(await count('.ys-npc-sprite') >= 2, "花街有人偶"); // 2026-12-28：市井人物的人偶還沒畫，所以只要求「有圖的人都用人偶」（舊值：一個文字圓圈都沒有）
+  var noArt = await page.evaluate(function () { return [].filter.call(document.querySelectorAll(".ys-npc:not(.ys-npc-sprite)"), function (e) { return window.PriTestYakushiArt.sprites.indexOf("sprite_" + e.getAttribute("data-ys-npc")) >= 0; }).length; });
+  assert.strictEqual(noArt, 0, "有人偶圖的人都不是文字圓圈");
 
   // 南市的委託板（2026-12-28）：夏天有一件當季、一件平常的；帶著東西就能交
   await boot({ time: 9 * 12, outArea: "city", satchel: { bohe: 2, gancao: 2, aiye: 2, fuling: 1, fm_mung_soup: 1, fm_porridge: 1, fm_mint_tea: 1 }, requests: {}, reqDay: {} });

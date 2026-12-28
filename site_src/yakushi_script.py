@@ -94,6 +94,8 @@ BG_RE = re.compile(r"^[a-z0-9_-]+$")
 SCENE_DIR = ROOT / "static_src" / "images" / "yakushi" / "scenes"
 PORTRAIT_DIR = ROOT / "static_src" / "images" / "yakushi" / "portraits"
 SPRITE_DIR = ROOT / "static_src" / "images" / "yakushi" / "sprites"
+FORMULA_ART_DIR = ROOT / "static_src" / "images" / "yakushi" / "formulas"
+CUSTOM_ART_DIR = ROOT / "static_src" / "images" / "yakushi" / "customs"
 HERB_ART_DIR = ROOT / "static_src" / "images" / "yakushi" / "herbs"
 # 台詞「名字［表情］：」：表情代號（docs/yakushi_art_expressions.md）。只檢查寫法；沒有那張差分圖時畫面用底圖
 SAY_RE = re.compile(r"^([^：:「（(［\[]{1,8}?)\s*(?:[［\[]\s*([^］\]]*?)\s*[］\]])?\s*[：:]\s*(.*)$")
@@ -101,7 +103,7 @@ FACE_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
 LIGHT_RE = re.compile(r"^場景\s*[：:]\s*(.*)$")
 # 日曆「節日：」可以寫的節日 → 卯卯節日化妝差分的後綴（fest_<id>，沒有就用 fest）
 FESTIVALS = {"元宵": "yuanxiao", "上巳": "shangsi", "端午": "duanwu", "七夕": "qixi", "中秋": "zhongqiu",
-             "重陽": "chongyang", "冬至": "dongzhi", "除夕": "chuxi"}
+             "重陽": "chongyang", "冬至": "dongzhi", "歲末": "suimo", "除夕": "chuxi"}
 
 
 class ScriptError(Exception):
@@ -831,6 +833,10 @@ def parse_full(text: str, name: str = "<劇本>", cast: dict[str, str] | None = 
         p.line(raw)
     p.lineno = 0
     p.finish()
+    for pl in p.d["places"]:   # 沒寫「背景」的場所：有 <案件id>_<場所id>.webp 就自動用（圖晚一點才交時，放進資料夾就好）
+        auto = f"{p.d['id']}_{pl['id']}"
+        if not pl.get("bg") and (SCENE_DIR / f"{auto}.webp").is_file():
+            pl["bg"] = auto
     return p
 
 
@@ -1151,7 +1157,7 @@ ART_TOD = ("dusk", "night")   # 時段差分圖的後綴（docs/yakushi_art_fix_
 
 
 def load_art() -> dict:
-    """掃描 static_src/images/yakushi：{"scenes": {底圖檔名: [有的時段差分]}, "portraits": [立繪與表情差分檔名], "sprites": [地圖人偶檔名], "herbs": [有圖鑑插圖的藥材 id]}。
+    """掃描 static_src/images/yakushi：{"scenes": {底圖檔名: [有的時段差分]}, "portraits": [立繪與表情差分檔名], "sprites": [地圖人偶檔名], "herbs": [有圖鑑插圖的藥材 id], "formulas": [方劑 id], "customs": [風物 id]}。
     差分圖（<底圖>_dusk／_night）一定要有底圖；沒有圖的時段由畫面疊色代替。"""
     names = sorted(p.stem for p in SCENE_DIR.glob("*.webp")) if SCENE_DIR.is_dir() else []
     have = set(names)
@@ -1171,7 +1177,15 @@ def load_art() -> dict:
     bad = [h for h in herb_art if h not in load_herb_names()]
     if bad:
         raise ScriptError("圖鑑插圖的檔名要是藥材 id：" + "、".join(bad))
-    return {"scenes": scenes, "portraits": portraits, "sprites": sprites, "herbs": herb_art}
+    # 方劑（fm_*）、風物（cu_*）的小圖（2026-12-28）：檔名＝id，對不上就擋下（不然圖放了也不會出現）
+    small = {}
+    for key, folder, src, head in (("formulas", FORMULA_ART_DIR, "formula", "方劑"), ("customs", CUSTOM_ART_DIR, "codex", "風物")):
+        small[key] = sorted(p.stem for p in folder.glob("*.webp")) if folder.is_dir() else []
+        ids = set(re.findall(rf"(?m)^【{head} ([a-z0-9_]+)】", "\n".join(p.read_text(encoding="utf-8") for p in (STORY_DIR / src).glob("*.txt"))))
+        wrong = [n for n in small[key] if n not in ids]
+        if wrong:
+            raise ScriptError(f"{head}小圖的檔名要是{head} id：" + "、".join(wrong))
+    return {"scenes": scenes, "portraits": portraits, "sprites": sprites, "herbs": herb_art, **small}
 
 
 def art_to_js(art: dict) -> str:

@@ -13,7 +13,6 @@ from site_src.yakushi_world import BOND_KINDS, NPC_DIR, NPC_KINDS, _blocks, _err
 
 TRUST_MAX = 5
 NO_QUEST = {"xuanshi", "duheng"}   # 主線人物不做支線，只在主線與獨語中推進（擴張計畫 §4.3）
-NO_NEEDS = {"day": 0, "trust": 0, "cleared": []}
 _LIST = re.compile(r"[、,，]+")
 
 
@@ -36,8 +35,12 @@ def _trust_n(b: dict, s: str, line: int) -> int:
     return n
 
 
+def _no_needs() -> dict:
+    return {"day": 0, "trust": 0, "cleared": [], "quests": []}
+
+
 def _needs(b: dict, value: str, line: int, case_ids: set[str]) -> dict:
-    out = {"day": 0, "trust": 0, "cleared": []}
+    out = _no_needs()
     for part in _parts(value):
         m = re.fullmatch(r"日\s*(\d+)", part)
         if m and int(m.group(1)) >= 1:
@@ -53,7 +56,11 @@ def _needs(b: dict, value: str, line: int, case_ids: set[str]) -> dict:
                 raise _err(b, f"「條件」的案件 {m.group(1)} 不存在", line)
             out["cleared"].append(m.group(1))
             continue
-        raise _err(b, f"「條件」只能寫：日 N、信賴 N、通關 案件id（用「、」分隔）：{part}", line)
+        m = re.fullmatch(r"支線\s*([a-z0-9_]+)", part)
+        if m:   # 別人的支線做完才輪到這一步；id 存不存在、會不會互相等，等所有檔案讀完再檢查
+            out["quests"].append(m.group(1))
+            continue
+        raise _err(b, f"「條件」只能寫：日 N、信賴 N、通關 案件id、支線 支線id（用「、」分隔）：{part}", line)
     return out
 
 
@@ -121,11 +128,34 @@ def _stays_at(person: dict, place: str) -> bool:
     return any(e.get("place") == place for e in slots)
 
 
+def _check_order(chains: list[list[dict]], heads: dict[str, dict]) -> None:
+    """「條件：支線 id」要存在，而且照各人的順序走得完（自己等自己、兩個人互相等＝永遠接不到）。"""
+    for qs in chains:
+        for q in qs:
+            for need in q["needs"]["quests"]:
+                if need not in heads:
+                    raise _err(heads[q["id"]], f"「條件」的支線 {need} 不存在")
+    done: set[str] = set()
+    left = [list(qs) for qs in chains]
+    moved = True
+    while moved:
+        moved = False
+        for qs in left:
+            while qs and set(qs[0]["needs"]["quests"]) <= done:
+                done.add(qs.pop(0)["id"])
+                moved = True
+    for qs in left:
+        if qs:
+            raise _err(heads[qs[0]["id"]], f"【支線 {qs[0]['id']}】等的支線（{'、'.join(qs[0]['needs']['quests'])}）永遠不會先完成，這一步接不到")
+
+
 def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str], herbs: dict[str, str], case_ids: set[str],
                 formulas: list[dict] | None = None) -> None:
     formulas = formulas or []
     place_ids = {p["id"] for p in world["places"]}
     quest_ids: set[str] = set()
+    quest_heads: dict[str, dict] = {}
+    chains: list[list[dict]] = []
     page_ids: set[str] = set()
     pending: list[tuple[dict, dict]] = []   # (頁面, 段落)：解鎖的支線要等所有檔案讀完才能檢查
     for name, text in files:
@@ -153,6 +183,7 @@ def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str],
                 if b["id"] in quest_ids:
                     raise _err(b, f"【支線 {b['id']}】重複")
                 quest_ids.add(b["id"])
+                quest_heads[b["id"]] = b
                 if not b["title"]:
                     raise _err(b, "【支線】要寫標題，例如【支線 xiaoman_1】寄不出去的家書")
                 for need in ("提示", "獎勵"):
@@ -170,7 +201,7 @@ def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str],
                     place = v
                 quests.append({
                     "id": b["id"], "title": b["title"], "hint": f["提示"][0], "place": place,
-                    "needs": _needs(b, *f["條件"], case_ids) if "條件" in f else dict(NO_NEEDS, cleared=[]),
+                    "needs": _needs(b, *f["條件"], case_ids) if "條件" in f else _no_needs(),
                     "finish": _finish(b, *f["完成"], herbs, formulas) if "完成" in f else {"kind": "talk"},
                     "gives": _rewards(b, *f["獎勵"], herbs),
                     "ask": [_say(s, cast, b, ln) for s, ln in b["body"]], "done": None,
@@ -200,7 +231,9 @@ def parse_bonds(world: dict, files: list[tuple[str, str]], cast: dict[str, str],
         for qid, (_, b) in done_lines.items():
             raise _err(b, f"【支線完成 {qid}】沒有對應的【支線 {qid}】")
         person["quests"] = quests
+        chains.append(quests)
         person["pages"] = pages
+    _check_order(chains, quest_heads)
     for pg, b in pending:
         if pg["unlock"]["kind"] == "quest" and pg["unlock"]["id"] not in quest_ids:
             raise _err(b, f"「解鎖」的支線 {pg['unlock']['id']} 不存在")

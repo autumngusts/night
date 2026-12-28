@@ -29,6 +29,7 @@
     var n = q.needs || {};
     if (n.day && C().clockOf(save.time).day < n.day) return false;
     if (n.trust && C().trustOf(save, id) < n.trust) return false;
+    if (!(n.quests || []).every(function (qid) { return stateOf(save, qid) === "done"; })) return false;   // 別人的支線（2026-12-28）
     return (n.cleared || []).every(function (c) { return cleared(save, c); });
   }
   // 人在地圖上，而且（有指定地點時）停在那個地點

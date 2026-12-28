@@ -66,6 +66,16 @@ test("offer：要認識、條件達到、人在指定地點", function () {
   s.time = DAY2_MORNING + 9;
   assert.strictEqual(B.offer(s, "xiaoman"), null, "夜沒有日程＝不在地圖上");
 });
+test("條件 needs.quests：別人的支線完成才輪到（只接下不算）", function () {
+  var q = B.quests("xiaoman")[0], s = fresh();
+  q.needs.quests = ["other_1"];
+  assert.strictEqual(B.offer(s, "xiaoman"), null, "還沒開始");
+  s.quests = { other_1: "open" };
+  assert.strictEqual(B.offer(s, "xiaoman"), null, "只有接下");
+  s.quests = { other_1: "done" };
+  assert.strictEqual(B.offer(s, "xiaoman").id, "xiaoman_1");
+  delete q.needs.quests;
+});
 test("accept：耗 1 時段、記成 open；再 offer 就沒有了", function () {
   var s = fresh();
   var r = B.accept(s, "xiaoman");

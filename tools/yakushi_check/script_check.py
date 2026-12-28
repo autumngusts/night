@@ -482,8 +482,9 @@ def real_world():
     assert [a["id"] for a in w["areas"]] == ["inner", "city", "huajie"], w["areas"]   # M6：宮外分南市、花街（2026-12-18）
     assert w["pano"]["id"] == "fengjing" and all(a["pos"] for a in w["areas"]), w["pano"]
     assert "gate" in next(p for p in w["places"] if p["id"] == "gate")["facilities"]
-    assert sorted(w["people"]) == ["duheng", "feitong", "gepo", "handang", "liang", "qin", "xiaoman",
-                                   "xuanshi", "xuejuan", "yuetang", "zhou"], sorted(w["people"])   # 2026-12-22：宮外的五人
+    assert sorted(w["people"]) == ["baisanxing", "bolao", "dinghu", "duheng", "feitong", "gepo", "handang", "liang", "ludalu", "qin",
+                                   "sangpo", "tianshen", "wenlan", "xiaoman", "xuanshi", "xuejuan", "yuetang",
+                                   "zhou"], sorted(w["people"])   # 2026-12-22：宮外的五人；2026-12-28：市井人物 7 人
     yb.load_bonds(w, {src[:-4] for src, _ in ys.CASE_FILES})   # "case1.txt" → "case1"
     xm = w["people"]["xiaoman"]
     assert [q["id"] for q in xm["quests"]] == ["xiaoman_1", "xiaoman_2", "xiaoman_3"], xm["quests"]
@@ -494,9 +495,9 @@ def real_world():
     assert [p["id"] for p in xm["pages"]] == ["xiaoman_p1", "xiaoman_p2", "xiaoman_p3"]
     assert "trust2" in xm["contact"]
     assert w["people"]["xuanshi"]["quests"] == [] and w["people"]["duheng"]["quests"] == []   # 主線人物不做支線
-    outside = {"duheng", "gepo", "yuetang", "xuejuan", "feitong"}
+    outside = {"duheng", "gepo", "yuetang", "xuejuan", "feitong", "baisanxing", "tianshen"}
     assert {k for k, p in w["people"].items() if p.get("acquainted")} == outside, "卯卯進宮前就認識的人"
-    assert {k for k, p in w["people"].items() if p.get("awake")} == {"handang", "qin"}, "夜裡醒著的人"
+    assert {k for k, p in w["people"].items() if p.get("awake")} == {"handang", "qin", "dinghu", "wenlan"}, "夜裡醒著的人"
     for pid, p in w["people"].items():
         if pid not in ("xuanshi", "duheng"):
             assert len(p["quests"]) >= 3, f"{pid} 的支線至少 3 步"
@@ -767,12 +768,12 @@ def bonds_ok():
     assert p["contact"]["trust2"] == [{"who": "xiaoman", "text": "今天的飯幫你多盛了。"}], p["contact"]
     q1, q2 = p["quests"]
     assert (q1["id"], q1["title"], q1["hint"], q1["place"]) == ("xiaoman_1", "寄不出去的家書", "先湊 2 文錢。", "a"), q1
-    assert q1["needs"] == {"day": 2, "trust": 1, "cleared": ["t1"]}, q1["needs"]
+    assert q1["needs"] == {"day": 2, "trust": 1, "cleared": ["t1"], "quests": []}, q1["needs"]
     assert q1["finish"] == {"kind": "money", "n": 2}, q1["finish"]
     assert q1["gives"] == [{"kind": "trust", "n": 1}, {"kind": "money", "n": 1}, {"kind": "pass", "n": 1}, {"kind": "herb", "id": "gancao"}], q1["gives"]
     assert q1["ask"] == [{"who": "xiaoman", "text": "你識字對吧？"}, {"who": None, "text": "她搓著手。"}], q1["ask"]
     assert q1["done"] == [{"who": "xiaoman", "text": "謝謝你。"}], q1["done"]
-    assert q2["place"] is None and q2["needs"] == {"day": 0, "trust": 0, "cleared": []}
+    assert q2["place"] is None and q2["needs"] == {"day": 0, "trust": 0, "cleared": [], "quests": []}
     assert q2["finish"] == {"kind": "herb", "id": "jiegeng"}, q2["finish"]
     pg = p["pages"]
     assert [x["id"] for x in pg] == ["xiaoman_p1", "xiaoman_p2", "xiaoman_p3"]
@@ -805,6 +806,9 @@ BOND_BAD = [
     ("條件寫錯", BOND_NPC.replace("條件：日 2、信賴 1、通關 t1", "條件：月 2"), "條件"),
     ("條件的信賴超過上限", BOND_NPC.replace("信賴 1、通關 t1", "信賴 6、通關 t1"), "1～5"),
     ("條件的案件不存在", BOND_NPC.replace("通關 t1", "通關 t9"), "t9"),
+    ("條件的支線不存在", BOND_NPC.replace("通關 t1", "支線 qin_9"), "qin_9"),
+    ("條件的支線是自己後面那一步", BOND_NPC.replace("通關 t1", "支線 xiaoman_2"), "永遠不會先完成"),
+    ("條件的支線是自己", BOND_NPC.replace("通關 t1", "支線 xiaoman_1"), "永遠不會先完成"),
     ("地點不存在", BOND_NPC.replace("地點：a\n提示：先湊", "地點：zz\n提示：先湊"), "zz"),
     # NPC_OK 的覆寫（案 t1 日 1 早：b）會讓 b 算停留，先拿掉；剩下的 b 只在「午：b→a」的走動路線上
     ("日程從不停在那個地點", BOND_NPC.replace("【日程 xiaoman 案 t1 日 1】\n早：b｜在乙處張望\n", "").replace("地點：a\n提示：先湊", "地點：b\n提示：先湊"), "永遠接不到"),
@@ -850,6 +854,30 @@ def bonds_main_character():
 
 
 check("支線檔錯誤：主線人物不做支線", bonds_main_character)
+
+
+def bonds_wait_other():
+    """條件「支線 id」：可以等別的檔案的人；兩個人互相等就擋下。"""
+    def world(xm_need, qin_need):
+        w = yw.parse_map(MAP_OK, "map.txt")
+        xm = BOND_NPC.replace("條件：日 2、信賴 1、通關 t1", "條件：" + xm_need)
+        qin = NPC_OK.replace("【人物 xiaoman】小滿", "【人物 qin】秦尚宮").replace("xiaoman", "qin").replace("小滿：", "秦尚宮：")
+        qin += f"\n【支線 qin_1】名冊\n{qin_need}提示：無\n獎勵：信賴 1\n秦尚宮：嗯。\n\n【支線完成 qin_1】\n秦尚宮：好。\n"
+        files = [("qin.txt", qin), ("xiaoman.txt", xm)]
+        yw.parse_npcs(w, files, ys.load_cast())
+        yb.parse_bonds(w, files, ys.load_cast(), ys.load_herb_names(), {"t1"})
+        return w
+    w = world("日 2、支線 qin_1", "")
+    assert w["people"]["xiaoman"]["quests"][0]["needs"] == {"day": 2, "trust": 0, "cleared": [], "quests": ["qin_1"]}
+    try:
+        world("支線 qin_1", "條件：支線 xiaoman_1\n")
+    except ys.ScriptError as e:
+        assert "永遠不會先完成" in str(e), str(e)
+        return
+    raise AssertionError("互相等的支線沒有被擋下")
+
+
+check("支線的條件可以等別人的支線", bonds_wait_other)
 
 
 
@@ -1081,6 +1109,67 @@ def event_ok():
 
 
 check("小事件檔：正確範例", event_ok)
+
+
+def event_own_portrait():
+    """配角：名字＝event 代號 → 小事件自己的立繪，可以寫表情；圖還沒來也不報錯。"""
+    e = parse_event(EVENT_OK.replace("配角：阿寶、", "配角：阿寶＝event abao、").replace("阿寶：我沒有。", "阿寶［cry］：我沒有。"))[0]
+    assert e["lines"][2] == {"who": "abao", "of": "event", "name": "阿寶", "text": "我沒有。", "face": "cry"}, e["lines"][2]
+
+
+check("小事件檔：配角用小事件自己的立繪", event_own_portrait)
+
+
+def small_art():
+    """方劑、風物小圖：照 id 收進 yakushi_art.js；檔名對不上 id 就擋下。"""
+    import tempfile
+    from pathlib import Path
+    old = ys.FORMULA_ART_DIR, ys.CUSTOM_ART_DIR
+    with tempfile.TemporaryDirectory() as d:
+        ys.FORMULA_ART_DIR, ys.CUSTOM_ART_DIR = Path(d) / "f", Path(d) / "c"
+        try:
+            art = ys.load_art()
+            assert art["formulas"] == [] and art["customs"] == [], "資料夾不存在＝沒有圖"
+            ys.FORMULA_ART_DIR.mkdir(), ys.CUSTOM_ART_DIR.mkdir()
+            (ys.FORMULA_ART_DIR / "fm_throat.webp").write_bytes(b"x")
+            (ys.CUSTOM_ART_DIR / "cu_label.webp").write_bytes(b"x")
+            art = ys.load_art()
+            assert art["formulas"] == ["fm_throat"] and art["customs"] == ["cu_label"], art
+            (ys.CUSTOM_ART_DIR / "cu_nope.webp").write_bytes(b"x")
+            try:
+                ys.load_art()
+            except ys.ScriptError as e:
+                assert "cu_nope" in str(e), str(e)
+                return
+            raise AssertionError("檔名錯誤沒有被擋下")
+        finally:
+            ys.FORMULA_ART_DIR, ys.CUSTOM_ART_DIR = old
+
+
+check("方劑、風物小圖的掃描", small_art)
+
+
+def scene_auto_bg():
+    """沒寫「背景」的場所：有 <案件id>_<場所id>.webp 就自動用；案 6 的 5 個場景照要求書的檔名放進去就會出現。"""
+    import re
+    import tempfile
+    from pathlib import Path
+    text = (ys.STORY_DIR / "case6.txt").read_text(encoding="utf-8")
+    want = re.findall(r"`(case6_[a-z_]+)`　", (ys.ROOT / "docs" / "yakushi_art_case6.md").read_text(encoding="utf-8").split("## 3.")[0])
+    old = ys.SCENE_DIR
+    with tempfile.TemporaryDirectory() as d:
+        ys.SCENE_DIR = Path(d)
+        try:
+            assert all(not p.get("bg") for p in ys.parse_full(text, "case6.txt").d["places"]), "沒有圖＝沒有背景"
+            for n in want:
+                (Path(d) / f"{n}.webp").write_bytes(b"x")
+            got = [p.get("bg") for p in ys.parse_full(text, "case6.txt").d["places"]]
+            assert len(want) == 5 and sorted(got) == sorted(want), (want, got)
+        finally:
+            ys.SCENE_DIR = old
+
+
+check("場所的插圖照檔名自動接上（案 6）", scene_auto_bg)
 
 
 def event_bad(a, b, needle):

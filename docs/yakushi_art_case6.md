@@ -132,6 +132,6 @@ Ink-wash painting with light watercolor, fictional ancient East Asian palace int
 
 ## 7. 交圖後程式端要做的事（美術不用處理）
 
-1. `case6.txt` 的各【場所】加上 `背景：case6_…`（圖不存在時轉換器會報錯，所以等圖到了才加）。
+1. ~~`case6.txt` 的各【場所】加上背景~~：不用了（v2.118.0）。沒寫背景的場所會自動用 `<案件id>_<場所id>.webp`，放進資料夾就會出現；座標也已經寫在 `case6.txt`。
 2. 依實際的圖微調座標，並更新本文件的位置表。
 3. 立繪與差分放進資料夾就會自動顯示，不用改劇本。

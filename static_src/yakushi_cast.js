@@ -32,7 +32,22 @@
     { id: "zhou", name: "周太醫", role: "太醫", desc: "膽小的庸醫，負責誤診與搞笑。並非壞人。",
       notes: [{ after: null, text: "診斷總是差一點點。但他不是壞人，這點我可以保證。" }] },
     { id: "liang", name: "梁昭儀", role: "後宮妃嬪", desc: "案 1 登場的妃嬪，依案件需要出場。",
-      notes: [{ after: "case1", text: "身分高的人，煩惱也不會比較少。" }] }
+      notes: [{ after: "case1", text: "身分高的人，煩惱也不會比較少。" }] },
+    // 市井人物（2026-12-28，docs/yakushi_townsfolk.md）
+    { id: "sangpo", name: "桑婆", role: "浣衣局的老宮女", desc: "浣衣局的老宮女，從不開口，用繩子上的結說話。什麼都看在眼裡。",
+      notes: [{ after: null, text: "她用一個結就能罵完一個人。我寫字要寫三行。" }] },
+    { id: "dinghu", name: "丁虎", role: "宮門的少年守衛", desc: "十六歲的少年守衛，盔帽大了一號。崇拜韓當，肚子總是很餓。",
+      notes: [{ after: null, text: "守門的人裡，他是最用力的一個。連眨眼都很用力。" }] },
+    { id: "bolao", name: "柏老", role: "御花園的老花匠", desc: "種了四十年花的老花匠。對人用吼的，對花輕聲細語。",
+      notes: [{ after: null, text: "踩到花比踩到他還嚴重。這點，我可以理解。" }] },
+    { id: "wenlan", name: "溫若蘭", role: "香料庫的管庫女官", desc: "香料庫的管庫女官，一錢一兩都要對得上。說話像在報數。",
+      notes: [{ after: null, text: "她的帳，一粒花椒都不會錯。所以她說沒事的時候，要多看一眼。" }] },
+    { id: "baisanxing", name: "白三醒", role: "柳巷的說書人", desc: "在南市和錦鯉樓說書的人，什麼事到他嘴裡都要多出三隻妖怪。",
+      notes: [{ after: null, text: "他說的話，十句只能信一句。麻煩的是，那一句通常最好聽。" }] },
+    { id: "ludalu", name: "魯大櫓", role: "渡口的船夫", desc: "在渡口撐了三十年船的船夫。記不住名字，但記得每個人的第一句話。",
+      notes: [{ after: null, text: "嗓門大，腳很髒，船很乾淨。順序沒有錯。" }] },
+    { id: "tianshen", name: "田嬸", role: "南市的接生婆", desc: "接生三十年的接生婆，半個南市都是她抱過的。見人先問吃了沒。",
+      notes: [{ after: null, text: "她的手比太醫署大半的人都乾淨。我是認真的。" }] }
   ];
   var byId = {};
   LIST.forEach(function (c) { byId[c.id] = c; });

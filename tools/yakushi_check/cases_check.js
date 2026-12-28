@@ -198,8 +198,34 @@ test("信賴：每個人物的「信賴 N」都達得到", function () {
 
 test("已登記案件數 ≥ " + REQUIRED, function () { assert.ok(defs.length >= REQUIRED, "只有 " + defs.length + " 案"); });
 
-test("人物：12 人，案件 cast 都存在", function () {
-  assert.strictEqual(Cast.list().length, 12);
+test("支線：每個人的每一步都接得到、交得掉（案件全通關、東西都有、從第 1 日走到第 60 日）", function () {
+  var Bonds = require(path.join(SRC, "yakushi_bonds.js")), s = Core.newSave(), ids = Object.keys(MapRules.getWorld().people);
+  s.unlocked = Core.CASE_ORDER.slice(); s.active = null; s.money = 9999;
+  Core.CASE_ORDER.forEach(function (id) { s.cases[id] = { cleared: true }; });
+  ids.forEach(function (id) { s.castSeen[id] = true; });
+  var areas = MapRules.getWorld().areas.map(function (a) { return a.id; });
+  for (var day = 1; day <= 60; day++) for (var slot = 0; slot < 4; slot++) areas.forEach(function (aid, ai) {
+    if (ai > 0 && (slot === 0 || slot === 3)) return;   // 宮外最早午後才到得了，夜裡自動回宮
+    ids.forEach(function (id) {
+      s.time = (day - 1) * 12 + slot * 3;
+      s.outing = ai > 0 ? day : 0; s.outArea = ai > 0 ? aid : null;
+      if (Bonds.offer(s, id)) assert.ok(Bonds.accept(s, id).ok, id);
+      var q = Bonds.openQuest(s, id);
+      if (!q) return;
+      if (q.finish.kind === "herb" || q.finish.kind === "formula") { s.satchel = {}; s.satchel[q.finish.id] = 1; }
+      s.time = (day - 1) * 12 + slot * 3; s.outing = ai > 0 ? day : 0; s.outArea = ai > 0 ? aid : null;
+      if (Bonds.deliverable(s, id)) assert.ok(Bonds.deliver(s, id).ok, id);
+    });
+  });
+  ids.forEach(function (id) {
+    var pr = Bonds.progress(s, id), c = Bonds.current(s, id);
+    assert.strictEqual(pr.done, pr.total, id + " 卡在 " + (c && c.id));
+    assert.strictEqual(Bonds.pages(s, id).length, Bonds.pagesOf(id).length, id + " 的人物頁沒有全開");
+  });
+});
+
+test("人物：19 人，案件 cast 都存在", function () {
+  assert.strictEqual(Cast.list().length, 19);
   defs.forEach(function (d) { d.cast.forEach(function (c) { assert.ok(Cast.get(c), d.id + " cast " + c); }); });
 });
 

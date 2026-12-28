@@ -119,7 +119,7 @@
 
   function newSave() { return { v: 2, time: 0, active: null, unlocked: ["case0"], cases: {}, herbsSeen: {}, monologues: {}, castSeen: {},
       world: { met: {}, observed: {}, talked: {} }, money: 0, passes: 0, chores: { day: 0, done: {} }, trust: {}, quests: {},
-      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [], bookRead: {}, events: {}, scenes: {}, sceneSlot: 0 }; }
+      satchel: {}, gathered: {}, formulas: {}, requests: {}, reqDay: {}, placesSeen: {}, aftermath: [], outing: 0, outArea: "", dayLog: [], bookRead: {}, events: {}, scenes: {}, sceneSlot: 0, tips: {} }; }
   // v1 沒有日曆：時間放到「第一件還沒通關的案件」的劇情日早上；那案有進行中的 run，就接成日曆上的案件
   function migrateV1(s) {
     for (var i = 0; i < calendar.entries.length; i++) {
@@ -191,6 +191,9 @@
       if (!v || typeof v !== "object" || Array.isArray(v)) return;
       Object.keys(v).forEach(function (k) { if (v[k] === true) s[key][k] = true; });
     });
+    // 畫面教學（2026-12-28，yakushi_guide.js）：看過的主題；all＝不再自動出現。教學之前的舊存檔，序章已通關就不再教
+    if (raw.tips && typeof raw.tips === "object" && !Array.isArray(raw.tips)) Object.keys(raw.tips).forEach(function (k) { if (raw.tips[k] === true) s.tips[k] = true; });
+    else if (own(s.cases, "case0") && s.cases.case0 && s.cases.case0.cleared === true) s.tips.all = true;
     if (Array.isArray(raw.aftermath)) s.aftermath = raw.aftermath.filter(function (a) { return a && typeof a === "object" && typeof a.caseId === "string" && typeof a.day === "number"; })
       .map(function (a) {
         var o = { caseId: a.caseId, day: a.day };

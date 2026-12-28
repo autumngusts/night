@@ -17,6 +17,7 @@
   var Log = window.PriTestYakushiLog;   // 文本回顧
   var Bgm = window.PriTestYakushiBgm;   // 背景音樂
   var Scenes = window.PriTestYakushiScenes;   // 幕間：卷頭、卷尾、終章、圖鑑的收集獎勵
+  var Guide = window.PriTestYakushiGuide;   // 畫面教學：哪個畫面教什麼、看過沒有
   var Notes = window.PriTestYakushiHerbNotes, HerbArt = window.PriTestYakushiHerbArt;   // 圖鑑的手記、小圖
 
   function t(k, p) { return window.I18N ? window.I18N.t(k, p) : k; }
@@ -91,15 +92,19 @@
   // yakushi_art.js（建置時掃描 static_src/images/yakushi 產生）列出有哪些底圖、時段差分與立繪。
   var Art = window.PriTestYakushiArt || {};
   Art.scenes = Art.scenes || {}; Art.portraits = Art.portraits || []; Art.sprites = Art.sprites || []; Art.herbs = Art.herbs || [];
+  Art.formulas = Art.formulas || []; Art.customs = Art.customs || [];
   var ART_BASE = "../static/images/yakushi/";
   var Cutout = window.PriTestYakushiCutout || { peek: function () { return null; }, apply: function () {}, prefetch: function () {} };
   function hasOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
   // 立繪檔名：主要人物 char_<id>（跨案共用）；本案配角 <案件id>_<id>。沒有圖就回空字串
   // faces：表情差分代號（依序試，docs/yakushi_art_expressions.md）；都沒有圖就用底圖。only：沒有差分時回空字串
+  // def＝EVENT_CAST：小事件的配角 event_<代號>（劇本寫「配角：小順子＝event xiaoshunzi」）
+  var EVENT_CAST = {};
   function portraitOf(id, def, faces, only) {
     if (!id) return "";
     var key = "";
-    if (Cast.get(id)) key = "char_" + id;
+    if (def === EVENT_CAST) key = "event_" + id;
+    else if (Cast.get(id)) key = "char_" + id;
     else {
       def = def || curDef();
       if (def && hasOwn(def.people, id)) key = def.id + "_" + id;
@@ -111,12 +116,14 @@
     }
     return !only && Art.portraits.indexOf(key) >= 0 ? ART_BASE + "portraits/" + key + ".webp" : "";
   }
-  // 節慶期間（日曆「節日：」）的案件劇情，卯卯一律用節日化妝：fest_<節日> → fest，台詞標的表情不換
+  // 節慶期間（日曆「節日：」）的案件劇情，卯卯一律用節日化妝：fest_<節日>，台詞標的表情不換
   // （表情差分是平常的衣服，換了會像突然換裝）。日常劇情（ui.story.daily）不套，照台詞的表情
+  // 該節日的圖還沒畫好時，照平常的表情（不混用別的節日的衣服）
+  function festFaces(id, plain) { return Art.portraits.indexOf("char_maomao_fest_" + id) >= 0 ? ["fest_" + id] : plain; }
   function storyFaces(ln) {
     if (ln.who === "maomao" && !(ui.story && ui.story.daily)) {
       var run = curRun(), e = run && Core.calendarEntry(run.caseId);
-      if (e && e.festival) return ["fest_" + e.festival.id, "fest"];
+      if (e && e.festival) return festFaces(e.festival.id, ln.face ? [ln.face] : []);
     }
     return ln.face ? [ln.face] : [];
   }
@@ -591,7 +598,7 @@
     Items.formulaBook(state).forEach(function (x) {
       var f = x.formula;
       if (x.known) {
-        h += '<div class="ys-cast-page" data-ys-formula="' + esc(f.id) + '"><b>' + esc(f.name) + "</b>" +
+        h += '<div class="ys-cast-page" data-ys-formula="' + esc(f.id) + '">' + figOf("formulas", f.id, " ys-fig-side") + '<b>' + esc(f.name) + "</b>" +
           '<p class="ys-note">' + f.herbs.map(function (k) { return herbMini(k, true); }).join("") + esc(t("ys_formula_herbs", { list: f.herbs.map(herbName).join("、") })) + "</p>" +
           '<p class="ys-note">' + esc(t("ys_formula_effect", { text: f.effect })) + "</p>" +
           f.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("") + "</div>";
@@ -637,7 +644,7 @@
       });
     } else if (tab === "custom") {
       Items.codexBook(state).forEach(function (x) {
-        h += x.open ? '<div class="ys-cast-item" data-ys-custom="' + esc(x.entry.id) + '"><b>' + esc(x.entry.title) + "</b>" +
+        h += x.open ? '<div class="ys-cast-item" data-ys-custom="' + esc(x.entry.id) + '">' + figOf("customs", x.entry.id, " ys-fig-side") + '<b>' + esc(x.entry.title) + "</b>" +
           x.entry.text.split("\n").map(function (ln) { return '<p class="ys-note">' + esc(ln) + "</p>"; }).join("") + "</div>"
           : '<div class="ys-cast-item ys-silhouette"><b>' + esc(t("ys_codex_locked")) + "</b></div>";
       });
@@ -738,7 +745,7 @@
       '<button type="button" class="ys-btn" id="ys-open-codex">' + esc(t("ys_codex")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-book">' + esc(t("ys_book")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-journal">' + esc(t("ys_journal")) + "</button>" +
-      '<button type="button" class="ys-btn" id="ys-open-cast">' + esc(t("ys_cast")) + "</button></div>" +
+      '<button type="button" class="ys-btn" id="ys-open-cast">' + esc(t("ys_cast")) + "</button>" + guideBtn() + "</div>" +
       '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-reset">' + esc(t("ys_reset")) + "</button></div>" +
       '<p class="ys-disclaimer">' + esc(t("ys_disclaimer")) + "</p>";
     return h;
@@ -793,8 +800,9 @@
       '<div class="ys-hud"><div class="ys-hud-text">' + (o.hud || "") + "</div>" + fullBtn() + "</div>" +
       '<div class="ys-area">' + (o.scene || '<div class="ys-scene ys-scene-plain' + bg.cls + '"' + bg.style + ' aria-hidden="true"></div>') + (o.actor || "") + flash + "</div>" +
       '<div class="ys-over" data-ys-keep="' + esc(o.keep || o.kind) + '">' + (o.over || "") + "</div>" +
-      '<div class="ys-side">' + (o.side || "") + "</div></div>";
+      '<div class="ys-side">' + (o.side || "") + guideBtn() + "</div></div>";
   }
+  function guideBtn() { return '<button type="button" class="ys-btn ys-btn-quiet" id="ys-open-guide" data-ys-sheet="guide" aria-haspopup="dialog">' + esc(t("ys_guide_btn")) + "</button>"; }
   // 工作類畫面（藥箱、調製、日課、工作台、疑點、推理板、指認）：立繪站在左邊、面板在右邊
   function workHtml(o) {
     o.actor = actorHtml(o.face || "", "");
@@ -818,7 +826,7 @@
   // 卯卯的立繪：節慶案件穿節日的衣服（和劇情一致），其他照指定的表情
   function maomaoFace(faces) {
     var run = ui.screen === "satchel" || ui.screen === "brew" || ui.screen === "chore" || ui.screen === "event" ? null : curRun(), e = run && Core.calendarEntry(run.caseId);
-    return portraitOf("maomao", null, e && e.festival ? ["fest_" + e.festival.id, "fest"] : faces || []);
+    return portraitOf("maomao", null, e && e.festival ? festFaces(e.festival.id, faces || []) : faces || []);
   }
   // 從文字（調查點、病人的名稱）認出是哪個人物：本案配角或主要人物的名字，取最長的
   function personIn(text, def) {
@@ -841,7 +849,7 @@
   }
   function lineFace(ln) {
     var named = ln && (ln.name || personName(ln.who));
-    return named ? portraitOf(ln.who, ln.of && Core.getCase(ln.of), storyFaces(ln)) : "";   // ln.of：小事件借用某案配角的立繪
+    return named ? portraitOf(ln.who, ln.of === "event" ? EVENT_CAST : ln.of && Core.getCase(ln.of), storyFaces(ln)) : "";   // ln.of：小事件配角、或借用某案配角的立繪
   }
   // 劇情演出（2026-12-21）：場景插圖上站著說話者的立繪（去背，見 yakushi_cutout.js），台詞框疊在下方。
   // 旁白時留著上一位說話的人（變暗），不會一句旁白就空台。點畫面任何地方＝下一句
@@ -901,9 +909,9 @@
     var fe = fsElement();
     if (on && !fe && !cssOnly) callFs(appEl.requestFullscreen || appEl.webkitRequestFullscreen, appEl);
     if (!on && fe) callFs(document.exitFullscreen || document.webkitExitFullscreen, document);
-    syncFullBtn();
+    syncFullBtn(); showCoach();
   }
-  function onFsChange() { if (!fsElement() && fullOn()) { appEl.classList.remove("ys-full"); autoFull = false; syncFullBtn(); } }
+  function onFsChange() { if (!fsElement() && fullOn()) { appEl.classList.remove("ys-full"); autoFull = false; syncFullBtn(); showCoach(); } }
   // 手機橫拿：自動鋪滿視窗，第一次點畫面時再進瀏覽器的全畫面（藏掉網址列）；轉回直向就恢復。
   // 玩家自己按 ✕ 退出後，這次橫拿就不再自動鋪滿。寬度下限：直拿時鍵盤彈出，視窗也會變成「橫向」，不能算
   var autoFull = false, fsTried = false;
@@ -941,7 +949,7 @@
   }
   // ===== 隨時能打開的一頁：文本回顧、藥材圖鑑、提示（2026-12-23）=====
   // 和確認框一樣直接疊在 #ys-app 上，不重繪底下的畫面（render 有副作用），關掉就回到原處
-  var SHEETS = { log: sheetLog, book: sheetBook, hint: sheetHint }, sheetBack = null;
+  var SHEETS = { log: sheetLog, book: sheetBook, hint: sheetHint, guide: sheetGuide }, sheetBack = null;
   // 目前在辦哪一案：劇情與辦案的畫面看 ui.caseId，地圖上看日曆進行中的案件；標題、圖鑑大全等沒有
   function ctxRun() {
     var s = ui.screen, run = null;
@@ -990,6 +998,8 @@
       save(); drawSheet();
       var more = appEl.querySelector("[data-ys-hint-more]") || document.getElementById("ys-sheet-close"); if (more) more.focus();
     }
+    else if (el.id === "ys-guide-replay") { closeSheet(); startCoach(coachTopic()); }
+    else if (el.id === "ys-guide-auto") { Guide.setOff(state, !Guide.isOff(state)); save(); drawSheet(); document.getElementById("ys-guide-auto").focus(); }
     else if (bookClick(d)) { drawSheet(); if (d.ysBookHerb || d.ysBookTurn) showResult("ys-book-detail"); syncBookDot(); }
   }
   // 圖鑑的按鈕（疊上來的一頁、圖鑑大全的藥材冊共用）。有處理到就回 true
@@ -1112,6 +1122,108 @@
     return h + '</div><p class="ys-note">' + esc(t("ys_hint_free")) + "</p>";
   }
   // 確認框開著時 Tab 只在兩顆按鈕之間，Esc＝取消；其他時候 Esc 退出全畫面（只靠 CSS 鋪滿的 iPhone 等也能退出）
+  // ===== 畫面教學（2026-12-28）=====
+  // 第一次到某個畫面：把要按的地方圈起來，一步步說明。疊在 #ys-app 上，不重繪底下的畫面；看完或略過才記成看過
+  var coach = null;   // { id, steps: [步驟…], i }
+  function coachTopic() {
+    var run = curRun();
+    return Guide.topicOf({ screen: ui.screen, lab: ui.lab, phase: run && run.phase, pano: ui.screen === "day" && panoOn(), npc: !!document.getElementById("ys-npc-card"), press: !!document.getElementById("ys-press") });
+  }
+  function shown(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+  // 這一步要圈的元素：由前往後找第一個看得到的選擇器
+  function coachEls(id, step) {
+    for (var i = 1; i < step.length; i++) {
+      var els = Array.prototype.filter.call(appEl.querySelectorAll(step[i]), shown);
+      if (els.length) return Guide.isGroup(id, step[0]) ? els : els.slice(0, 1);
+    }
+    return [];
+  }
+  function startCoach(id) {
+    var tp = Guide.get(id);
+    closeCoach();
+    if (!tp || EDIT || !appEl.querySelector(tp.need)) return;
+    var steps = tp.steps.filter(function (s) { return coachEls(id, s).length; });
+    if (!steps.length) return;
+    coach = { id: id, steps: steps, i: 0 };
+    drawCoach();
+  }
+  // 每次重繪後呼叫：換了畫面就收掉，還沒看過的畫面就開始
+  function syncCoach() {
+    var id = coachTopic();
+    if (id === "day" && !Guide.due(state, id)) id = "event";
+    if (coach && coach.id === id && coachEls(id, coach.steps[coach.i]).length) { drawCoach(); return; }
+    closeCoach();
+    if (Guide.due(state, id)) startCoach(id);
+  }
+  function closeCoach() {
+    var box = document.getElementById("ys-coach");
+    coach = null;
+    if (box) box.parentNode.removeChild(box);
+  }
+  function endCoach(off) {
+    if (!coach) return;
+    var id = coach.id, back = appEl.querySelector(".ys-play");
+    if (off) Guide.setOff(state, true); else Guide.mark(state, id);
+    save(); closeCoach();
+    // 焦點回到整個畫面，不放在按鈕上：連按 Enter 關掉教學時，不會接著按到「嚐」「接觸」（qa 2026-12-28）
+    if (back) { back.setAttribute("tabindex", "-1"); back.focus({ preventScroll: true }); }
+  }
+  function drawCoach() {
+    var box = document.getElementById("ys-coach"), st = coach.steps[coach.i], last = coach.i === coach.steps.length - 1;
+    if (box) box.parentNode.removeChild(box);
+    box = document.createElement("div");
+    box.id = "ys-coach"; box.className = "ys-coach";
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "ys-coach-title"); box.setAttribute("aria-describedby", "ys-coach-text");
+    box.innerHTML = '<div id="ys-coach-ring" class="ys-coach-ring" aria-hidden="true"></div><div id="ys-coach-box" class="ys-panel ys-coach-box"><p id="ys-coach-title" class="ys-coach-title">' +
+      esc(t("ys_guide_" + coach.id)) + ' <small class="ys-small">' + (coach.i + 1) + "／" + coach.steps.length + '</small></p><p id="ys-coach-text" class="ys-coach-text">' + esc(t(Guide.textKey(coach.id, st[0]))) + '</p><div class="ys-row">' +
+      '<button type="button" class="ys-btn ys-btn-main" id="ys-coach-next">' + esc(t(last ? "ys_guide_done" : "ys_guide_next")) + "</button>" +
+      (last ? "" : '<button type="button" class="ys-btn" id="ys-coach-skip">' + esc(t("ys_guide_skip")) + "</button>") +
+      (Guide.isOff(state) ? "" : '<button type="button" class="ys-btn ys-btn-quiet" id="ys-coach-off">' + esc(t("ys_guide_off")) + "</button>") + "</div></div>";
+    appEl.appendChild(box);
+    showCoach();
+    document.getElementById("ys-coach-next").focus({ preventScroll: true });
+  }
+  // 捲到看得見再圈（換一步、全畫面與轉向之後）
+  function showCoach() {
+    var el = coach && coachEls(coach.id, coach.steps[coach.i])[0];
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "center" });
+    placeCoach();
+  }
+  // 圈住目標，說明框放在上下空間較大的一邊，不超出視窗；目標太大時就疊在它的下緣
+  function placeCoach() {
+    var ring = document.getElementById("ys-coach-ring"), panel = document.getElementById("ys-coach-box");
+    if (!coach || !ring || !panel) return;
+    var els = coachEls(coach.id, coach.steps[coach.i]), W = window.innerWidth, H = window.innerHeight, l = W, tp = H, r = 0, b = 0;
+    if (!els.length) return;
+    els.forEach(function (e) { var q = e.getBoundingClientRect(); l = Math.min(l, q.left); tp = Math.min(tp, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); });
+    l = Math.max(2, l - 4); tp = Math.max(2, tp - 4); r = Math.min(W - 2, r + 4); b = Math.min(H - 2, b + 4);
+    ring.style.cssText = "left:" + l + "px;top:" + tp + "px;width:" + Math.max(0, r - l) + "px;height:" + Math.max(0, b - tp) + "px";
+    var pw = panel.offsetWidth, ph = panel.offsetHeight, y = H - b >= tp ? b + 10 : tp - 10 - ph;
+    var x = (l + r) / 2 - pw / 2;
+    if (y < 8 || y + ph > H - 8) {   // 上下都放不下：左右有空位就放旁邊，沒有就貼著視窗下緣
+      y = Math.max(8, Math.min(H - ph - 8, (tp + b) / 2 - ph / 2));
+      if (l - 10 - pw >= 8) x = l - 10 - pw; else if (r + 10 + pw <= W - 8) x = r + 10; else { y = Math.max(8, H - ph - 8); x = (l + r) / 2 < W / 2 ? W - pw - 8 : 8; }   // 放不下就靠另一邊，少蓋一點
+    }
+    panel.style.left = Math.max(8, Math.min(W - pw - 8, x)) + "px"; panel.style.top = y + "px";
+  }
+  function coachClick(el) {
+    if (!el || !coach) return;
+    if (el.id === "ys-coach-next") { if (coach.i < coach.steps.length - 1) { coach.i++; drawCoach(); } else endCoach(); }
+    else if (el.id === "ys-coach-skip") endCoach();
+    else if (el.id === "ys-coach-off") endCoach(true);
+  }
+  // 「玩法」：全部說明的文字版，現在的畫面可以再圈一次
+  function sheetGuide() {
+    var id = coachTopic(), tp = Guide.get(id), can = tp && appEl.querySelector(tp.need);
+    var h = '<div class="ys-row">' + (can ? '<button type="button" class="ys-btn ys-btn-main" id="ys-guide-replay">' + esc(t("ys_guide_replay", { name: t("ys_guide_" + id) })) + "</button>" : "") +
+      '<button type="button" class="ys-btn" id="ys-guide-auto" aria-pressed="' + !Guide.isOff(state) + '">' + esc(t(Guide.isOff(state) ? "ys_guide_auto_off" : "ys_guide_auto_on")) + "</button></div>";
+    Guide.TOPICS.forEach(function (x) {
+      h += '<details class="ys-guide-topic"' + (x.id === id ? " open" : "") + "><summary>" + esc(t("ys_guide_" + x.id)) + "</summary><ol>" +
+        x.steps.map(function (s) { return "<li>" + esc(t(Guide.textKey(x.id, s[0]))) + "</li>"; }).join("") + "</ol></details>";
+    });
+    return h;
+  }
+
   function onKey(e) {
     var isEsc = e.key === "Escape" || e.keyCode === 27;
     if (ask) {
@@ -1127,6 +1239,15 @@
       else if (e.key === "Tab") {
         var fs = document.getElementById("ys-sheet").querySelectorAll("button:not([disabled]), input, summary"), a = document.activeElement, end = fs[fs.length - 1];
         if (e.shiftKey ? a === fs[0] || !e.target.closest("#ys-sheet") : a === end || !e.target.closest("#ys-sheet")) { e.preventDefault(); (e.shiftKey ? end : fs[0]).focus(); }
+      }
+      return;
+    }
+    if (coach) {
+      if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();   // 按住不放不要一路跳過
+      else if (isEsc) { e.preventDefault(); endCoach(); }
+      else if (e.key === "Tab") {
+        var cs = document.getElementById("ys-coach").querySelectorAll("button"), ci = Array.prototype.indexOf.call(cs, document.activeElement);
+        e.preventDefault(); cs[(ci + (e.shiftKey ? cs.length - 1 : 1)) % cs.length].focus();
       }
       return;
     }
@@ -1600,7 +1721,7 @@
     h += '<h3 class="ys-sub">' + esc(t("ys_tags")) + '</h3><div class="ys-tags">';
     tags.forEach(function (tg) {
       var c = on.indexOf(tg) >= 0;
-      h += '<button type="button" class="ys-chip' + (c ? " ys-on" : "") + '" aria-pressed="' + c + '" data-ys-tag="' + esc(tg) + '">' + esc(tg.replace(/^onset:/, "")) + "</button>";
+      h += '<button type="button" class="ys-chip' + (c ? " ys-on" : "") + '" aria-pressed="' + c + '" data-ys-tag="' + esc(tg) + '">' + esc(tagText(tg)) + "</button>";
     });
     var cands = Core.candidates(on);
     h += '</div><h3 class="ys-sub">' + esc(t("ys_candidates", { n: cands.length })) + "</h3>";
@@ -1695,8 +1816,12 @@
     return '<span class="ys-herb-fig' + (cls || "") + (clear || state.herbsSeen[id] === true ? "" : " ys-herb-dim") + '">' +
       (Art.herbs.indexOf(id) >= 0 ? '<img src="' + ART_BASE + "herbs/" + esc(id) + '.webp" alt="" loading="lazy" decoding="async">' : HerbArt.svg(id)) + "</span>";
   }
-  // 名字旁邊的小圖（2026-12-27）。clear：已經拿在手上的，不用剪影；方劑（fm_）沒有圖
-  function herbMini(id, clear) { return Herbs.get(id) ? herbFig(id, " ys-herb-mini", clear) : ""; }
+  // 名字旁邊的小圖（2026-12-27）。clear：已經拿在手上的，不用剪影；方劑（fm_）有圖才顯示
+  function herbMini(id, clear) { return Herbs.get(id) ? herbFig(id, " ys-herb-mini", clear) : figOf("formulas", id, " ys-herb-mini"); }
+  // 方劑、風物的小圖（images/yakushi/formulas、customs）：有圖才顯示
+  function figOf(kind, id, cls) {
+    return Art[kind].indexOf(id) < 0 ? "" : '<span class="ys-herb-fig' + (cls || "") + '"><img src="' + ART_BASE + kind + "/" + esc(id) + '.webp" alt="" loading="lazy" decoding="async"></span>';
+  }
   function bookList() {
     var herbs = bookHerbs(), h = "";
     if (!herbs.length) return '<p class="ys-note">' + esc(t("ys_book_nohit")) + "</p>";
@@ -1842,6 +1967,7 @@
       if (area && area.scrollIntoView && area.getBoundingClientRect().top < 0) area.scrollIntoView({ block: "start" });
     }
     if (ui.screen === "day") animateTokens();
+    syncCoach();
     Bgm.play(bgmTrack());
     Cutout.apply(appEl);
   }
@@ -1957,6 +2083,7 @@
       else if ((el && el.id === "ys-ask-no") || (e.target && e.target.id === "ys-ask")) closeAsk();
       return;
     }
+    if (coach && e.target && e.target.closest && e.target.closest("#ys-coach")) { coachClick(e.target.closest("#ys-coach button")); return; }
     if (ui.sheet) { sheetClick(e, e.target && e.target.closest ? e.target.closest("#ys-sheet button") : null); return; }
     if (el && el.dataset.ysSheet === "book" && ui.screen === "codex") { ui.codexTab = "herb"; bookToUnread(); render(); return; }   // 大全裡本來就有藥材冊，不疊第二份
     if (el && el.dataset.ysSheet && !el.disabled) { if (el.dataset.ysSheet === "book" && !el.dataset.ysHerbPage) bookToUnread(); if (el.dataset.ysHerbPage) { ui.bookQ = ""; pickBook(el.dataset.ysHerbPage); } openSheet(el.dataset.ysSheet); if (el.dataset.ysHerbPage) showResult("ys-book-detail"); return; }
@@ -2233,6 +2360,9 @@
     document.addEventListener("fullscreenchange", onFsChange);
     document.addEventListener("webkitfullscreenchange", onFsChange);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", placeCoach);
+    appEl.addEventListener("transitionend", placeCoach);   // 地圖上的人走到定位後再圈一次
+    window.addEventListener("scroll", placeCoach, true);
     if (IDLE_ATTR) setInterval(idleTick, 500);
     bindSceneEdit();
     var old = Core.backfill(state);   // 賞錢、餘韻寫好之前就通關的案件（2026-12-22）
