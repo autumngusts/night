@@ -96,3 +96,36 @@ A 的建議順序：曹福全、許女史、阿墨立繪 → 印房、內庫 →
 
 - B～D 放 `static_src/images/yakushi/portraits/`，附 `index.html` 對照頁（差分排在底圖旁邊）。
 - `event_*`、`formulas/`、`customs/`、案 6 的場景與歲末裝扮，程式端都已經接好（v2.118.0）：照檔名放進資料夾、重新建置就會出現。方劑、風物的檔名對不上 id 時，建置會報錯。
+
+## 7. 交圖紀錄（2026-12-28）
+
+A～F 全部交齊，共 70 張。A（案 6，25 張）的細節記在 `docs/yakushi_art_case6.md` §8。
+
+| 組 | 張數 | 位置 |
+|---|---|---|
+| B 小事件配角立繪 | 7 | `portraits/event_{xiaoshunzi,yu,qiaoer,chunzhi,guard,asui,ahe}.webp` |
+| C 表情差分 | 5 | `portraits/event_xiaoshunzi_{scared,happy}`、`event_yu_smile`、`event_qiaoer_angry`、`event_chunzhi_cry` |
+| D 卯卯歲末裝扮 | 1 | `portraits/char_maomao_fest_suimo.webp` |
+| E 方劑小圖 | 12 | `formulas/fm_*.webp`（384×384 透明，17～34 KB） |
+| F 風物小圖 | 20 | `customs/cu_*.webp`（384×384 透明，14～39 KB） |
+
+**做法**
+- B：NovaAnime 生成候選，再用 Qwen 編輯修正；C 用 Qwen 只改表情，和底圖對齊。全部 640×935 透明，80 KB 以內。
+- 頭頂都調到離上緣約 15 px（底圖和差分用同一個比例放大，維持對齊）。守衛的髮髻、巧兒的髮包貼近上緣，沒有再縮小。
+- E、F：和藥材圖鑑同一套 Krea2 水墨淡彩＋去背（`D:\txtToImg\yakushi_圖鑑_20261227\_工具\fmcu.py`）。
+- 對照頁：`D:\txtToImg\小事件\成品\index.html`（差分排在底圖旁邊）。
+
+**照規格特別處理的地方**
+- 小順子：袖子要露出整段前臂、手肘堆成布捲才看得出「捲三圈」，重修了三次。
+- 春枝：雙手藏在背後。去背時裙子右側的白色鑲邊被挖掉，已在 `tools/yakushi_cutout/overrides.json` 加上 `event_chunzhi*` 的保留框。
+- 阿穗：右腳草鞋中間有破洞，看得到腳底。
+- 守衛、阿禾、巧兒：候選有現代羽絨外套、拉鍊外套、對話泡泡，都改成古裝。
+- `fm_eye_tea`（紅枸杞為主、一朵黃菊）和 `fm_flower_tea`（黃菊與白色小花）分得出來；`cu_red_seeds` 右邊是紅底黑點的相思子。
+- `cu_two_cups` 左杯滿、右杯只剩杯底；`cu_true_red` 看得到金黃色的水；`cu_fengyin` 是 X 形交叉封條；`cu_longboat` 手繩圈內的白底已挖空。
+
+**卯卯的額頭朱印（使用者指定 2026-12-28）**
+- 卯卯不畫額頭朱印。`char_maomao_fest`、`_chongyang`、`_dongzhi`、`_duanwu` 原有的朱印已用周圍膚色修補掉（只動額頭一小塊），`char_maomao_fest_suimo` 也沒有。之後新增卯卯的圖都不要畫朱印。
+
+**接圖**
+- 程式端已在 v2.118.0 接好讀取；放進資料夾、重新建置後 `yakushi_art.js` 收到全部檔案，`tools/yakushi_check/script_check.py` 211 項通過。
+- D 的日曆節日設定照 §6 由程式端確認。
