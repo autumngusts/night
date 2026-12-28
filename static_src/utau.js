@@ -197,9 +197,9 @@
     else list.push(value);
   }
 
-  function checkbox(id, checked, label, onChange) {
-    return el("label", { class: "ut-check" }, [
-      el("input", { type: "checkbox", id: id, checked: checked, onchange: onChange }),
+  function checkbox(id, checked, label, onChange, disabled) {
+    return el("label", { class: "ut-check" + (disabled ? " ut-disabled" : "") }, [
+      el("input", { type: "checkbox", id: id, checked: checked, disabled: !!disabled, onchange: onChange }),
       label
     ]);
   }
@@ -340,13 +340,17 @@
         draft.variants.map(function (id) { return lt(Songs.variant(id).name); }).join(t("ut_list_sep")) }));
     }
     var variantRow = el("div", { class: "ut-field" }, [el("span", { class: "ut-label", text: t("ut_variants") })]);
+    // 題庫包裡一首都沒有的版本不能勾（已勾的仍可取消），避免只勾到沒有音檔的版本而沒有歌可出
+    var inPack = {};
+    packSongs.forEach(function (s) { (s.variants || []).forEach(function (v) { inPack[v] = true; }); });
     if (!level) Songs.variants.forEach(function (v) {
-      var label = checkbox("ut-variant-" + v.id, draft.variants.indexOf(v.id) >= 0,
+      var on = draft.variants.indexOf(v.id) >= 0;
+      var label = checkbox("ut-variant-" + v.id, on,
         t("ut_with_count", { label: lt(v.name), n: countWith("variants", v.id) }), function () {
           ui.customVariants = true; // 勾到剛好等於某一級時，勾選框也不要突然收起來
           ui.error = "";
           toggleIn(draft.variants, v.id); render();
-        });
+        }, !on && !inPack[v.id]);
       label.title = lt(v.desc);
       variantRow.appendChild(label);
     });
@@ -599,6 +603,8 @@
     if (cur.variant === "zh_sing") panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_ai_credit") }));
     if (cur.variant === "ja_sing") panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_vv_credit") }));
     if (/^acap_/.test(cur.variant)) panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_" + cur.variant + "_credit") }));
+    // python-audio-separator（MIT）要求標示 UVR
+    if (cur.variant === "backing") panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_backing_credit") }));
 
     // 提示：公開年代或歌手
     if (song && !ui.revealed) {

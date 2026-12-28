@@ -43,6 +43,9 @@
   white-space: nowrap;
   margin-right: 0.5rem;
 }
+.ut-check.ut-disabled {
+  opacity: 0.45;
+}
 .ut-name-list {
   padding-left: 1.5rem;
 }

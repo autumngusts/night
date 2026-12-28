@@ -185,15 +185,21 @@
       var songs = tx.objectStore("songs");
       var clips = tx.objectStore("clips");
       manifest.songs.forEach(function (song) {
-        var names = [];
+        var fresh = {};
         Object.keys(song.clips || {}).forEach(function (variant) {
           var path = song.clips[variant];
           var entry = index[path];
           if (!entry) return;
           clips.put(file.slice(entry.offset, entry.offset + entry.size, "audio/mp4"), path);
-          names.push(variant);
+          fresh[variant] = path;
         });
-        songs.put({ id: song.id, t: song.t, a: song.a, y: song.y, r: song.r, c: song.c, clips: song.clips, variants: names });
+        // 同一首歌以「版本」合併：這個包有的版本用新的，沒有的保留之前匯入的（2026-12-28 使用者指定：任何 zip 都能出最多題）
+        var got = songs.get(song.id);
+        got.onsuccess = function () {
+          var merged = mergeClips(got.result, fresh);
+          songs.put({ id: song.id, t: song.t, a: song.a, y: song.y, r: song.r, c: song.c,
+            clips: merged, variants: Object.keys(merged) });
+        };
       });
       return txDone(tx);
     }).then(function () {
@@ -203,10 +209,38 @@
     });
   }
 
-  // 已匯入的歌曲（不含音檔本體）
+  // 舊紀錄只留確實匯入過的版本（variants），再疊上這次的版本
+  function mergeClips(old, fresh) {
+    var merged = {};
+    if (old && old.clips) {
+      (old.variants || []).forEach(function (v) { if (old.clips[v]) merged[v] = old.clips[v]; });
+    }
+    Object.keys(fresh).forEach(function (v) { merged[v] = fresh[v]; });
+    return merged;
+  }
+
+  // 已匯入的歌曲（不含音檔本體）：只列出音檔確實存在的版本；沒有原曲、或除了原曲沒有任何版本的歌不列出，
+  // 所以抽到的歌一定播得出來（匯入中斷、瀏覽器清掉部分資料時也一樣）
   function list() {
     return openDb().then(function (db) {
-      return req(db.transaction("songs").objectStore("songs").getAll());
+      var tx = db.transaction(["songs", "clips"]);
+      return Promise.all([req(tx.objectStore("songs").getAll()), req(tx.objectStore("clips").getAllKeys())]);
+    }).then(function (r) {
+      var have = {};
+      r[1].forEach(function (k) { have[k] = true; });
+      return r[0].map(function (song) {
+        var clips = {};
+        var variants = (song.variants || []).filter(function (v) {
+          var path = song.clips ? song.clips[v] : null;
+          if (!path || !have[path]) return false;
+          clips[v] = path;
+          return true;
+        });
+        return { id: song.id, t: song.t, a: song.a, y: song.y, r: song.r, c: song.c, clips: clips, variants: variants };
+      }).filter(function (song) {
+        return song.variants.indexOf("original") >= 0 &&
+          song.variants.some(function (v) { return v !== "original"; });
+      });
     });
   }
 

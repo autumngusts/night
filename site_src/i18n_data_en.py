@@ -2391,6 +2391,7 @@ STRINGS_EN: dict[str, str] = {
     "ut_hist_hint": "used a hint",
     "ut_ai_credit": "AI singing voice: Ria, Qixuan (DiffSinger)",
     "ut_vv_credit": "AI singing voice: VOICEVOX:Kurono Takehiro, VOICEVOX:Shikoku Metan",
+    "ut_backing_credit": "Source separation: UVR",
     "ut_acap_bbox_credit": "Beatbox samples: unfa (CC0)",
     "ut_acap_bass_credit": "AI singing voice: VOICEVOX:Aoyama Ryusei / Beatbox samples: unfa (CC0)",
     "ut_acap_full_credit": "AI singing voice: VOICEVOX:Aoyama Ryusei, VOICEVOX:Kurono Takehiro, VOICEVOX:Kasukabe Tsumugi, VOICEVOX:Shikoku Metan / Beatbox samples: unfa (CC0)",

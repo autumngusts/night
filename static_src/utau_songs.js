@@ -58,6 +58,13 @@
       name: { zh: "只有旋律樂器", ja: "上モノ楽器のみ", en: "Melodic instruments only" },
       desc: { zh: "拿掉人聲、鼓、貝斯，只剩吉他／鍵盤／弦樂等", ja: "ボーカル・ドラム・ベースを消し、ギター・鍵盤・ストリングスなどだけ", en: "No vocals, drums or bass; just guitars, keys, strings and so on" }
     },
+    // guitar：Demucs 6 軌模型的吉他軌（2026-12-09 使用者試聽後採用；同時試做的「只有鋼琴」抓不到多數歌的鋼琴，放棄）
+    {
+      id: "guitar",
+      level: "normal",  // 2026-12-27 暫定：只剩吉他一軌，比 other（吉他＋鍵盤＋弦樂）資訊少
+      name: { zh: "只有吉他", ja: "ギターのみ", en: "Guitar only" },
+      desc: { zh: "拿掉其他所有聲音，只剩吉他（AI 分離，沒有吉他的歌不會出現）", ja: "ほかの音をすべて消したギターだけ（AI分離。ギターのない曲には出ない）", en: "Everything removed except the guitar (AI separation; skipped for songs without guitar)" }
+    },
     {
       id: "speed",
       level: "normal",
@@ -114,6 +121,25 @@
       level: "hard",
       name: { zh: "只有 B-box", ja: "ボイパのみ", en: "Beatbox only" },
       desc: { zh: "原曲的鼓改成口技，只剩節奏，超高難度", ja: "ドラムをボイパに置き換えたリズムだけ。超高難度", en: "The drums redone as beatbox, rhythm only. Very hard!" }
+    },
+    // 大小調互換、和聲＋鼓＋貝斯：2026-12-27 使用者試聽後採用（8bit 旋律版與只留和聲版聽不出來，改成修改原曲各音軌）
+    {
+      id: "mode_swap",
+      level: "hard",
+      name: { zh: "大小調互換", ja: "長調・短調チェンジ", en: "Major/minor swap" },
+      desc: { zh: "原曲的部分音升降半音：明亮的歌變憂鬱、憂鬱的歌變明亮", ja: "原曲の一部の音を半音ずらし、明るい曲は切なく、切ない曲は明るく", en: "Some notes moved a semitone: bright songs turn sad, sad songs turn bright" }
+    },
+    {
+      id: "mode_swap_inst",
+      level: "hard",
+      name: { zh: "大小調互換（只有伴奏）", ja: "長調・短調チェンジ（伴奏のみ）", en: "Major/minor swap (backing track)" },
+      desc: { zh: "大小調互換後再拿掉人聲", ja: "長調・短調チェンジからボーカルを消したもの", en: "The major/minor swap with the vocals removed" }
+    },
+    {
+      id: "backing",
+      level: "hard",
+      name: { zh: "和聲＋鼓＋貝斯", ja: "コーラス＋ドラム＋ベース", en: "Harmonies, drums & bass" },
+      desc: { zh: "拿掉主唱與旋律樂器，只剩和聲與節奏組（AI 分離，幾乎沒有和聲的歌不會出現）", ja: "メインボーカルと上モノを消した、コーラスとリズム隊だけ（AI分離。コーラスのない曲には出ない）", en: "No lead singer or melody instruments; just harmonies and the rhythm section (AI separation; skipped for songs without harmonies)" }
     },
     {
       id: "reverse",

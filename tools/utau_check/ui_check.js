@@ -62,7 +62,7 @@ function storedZip(files) {
   return Buffer.concat(locals.concat([cd, end]));
 }
 function makeTestPack() {
-  var variants = ["original", "instrumental", "vocal", "other", "speed", "chip", "vocal_rev", "rhythm", "reverse",
+  var variants = ["original", "instrumental", "vocal", "other", "guitar", "speed", "chip", "vocal_rev", "rhythm", "reverse",
     "zh_read", "zh_sing", "zh_sing_inst", "ja_sing", "ja_sing_inst", "acap_full", "acap_bass", "acap_bbox"];  // zh_read：舊包才有，遊戲要忽略
   var songs = [
     { id: "ja:紅蓮華", t: "紅蓮華", a: "LiSA", y: 2019, r: "ja", c: "anime", key: "aaa" },
@@ -85,8 +85,23 @@ function makeTestPack() {
   return file;
 }
 
+// 只有部分版本的追加包：紅蓮華的原曲＋大小調互換（遊戲要跟之前匯入的版本合併，不是整首覆蓋）
+function makeExtraPack() {
+  var song = { id: "ja:紅蓮華", t: "紅蓮華", a: "LiSA", y: 2019, r: "ja", c: "anime",
+    clips: { original: "clips/aaa/original.m4a", mode_swap: "clips/aaa/mode_swap.m4a" } };
+  var files = [
+    { name: "manifest.json", data: Buffer.from(JSON.stringify({ format: "pritest-utau-pack", version: 1, clipSeconds: 30, songs: [song] }), "utf8") },
+    { name: "clips/aaa/original.m4a", data: Buffer.from("fake-audio-aaa-original") },
+    { name: "clips/aaa/mode_swap.m4a", data: Buffer.from("fake-audio-aaa-mode_swap") }
+  ];
+  var file = path.join(os.tmpdir(), "utau_test_pack_extra.zip");
+  fs.writeFileSync(file, storedZip(files));
+  return file;
+}
+
 (async function main() {
   var packFile = makeTestPack();
+  var extraFile = makeExtraPack();
   var browser = await chromium.launch();
   var page = await browser.newPage();
   var errors = [];
@@ -172,7 +187,13 @@ function makeTestPack() {
   }
   await page.check("#ut-region-ja");
   await page.click("#ut-level-custom");
-  for (var vid of await page.evaluate(function () { return window.PriTestUtauSongs.variants.map(function (v) { return v.id; }); })) await page.check("#ut-variant-" + vid);
+  // 題庫包裡沒有的版本（測試包沒有大小調互換、和聲）不能勾
+  for (var none of ["mode_swap", "mode_swap_inst", "backing"]) {
+    assert.ok(await page.isDisabled("#ut-variant-" + none), none + " is not in the pack");
+  }
+  for (var vid of await page.evaluate(function () { return window.PriTestUtauSongs.variants.map(function (v) { return v.id; }); })) {
+    if (!(await page.isDisabled("#ut-variant-" + vid))) await page.check("#ut-variant-" + vid);
+  }
   // 難度分級：預設全部版本＝自訂；選初級只套用初級版本、收起勾選框；再選自訂時保留目前的勾選
   assert.strictEqual(await page.getAttribute("#ut-level-custom", "aria-pressed"), "true");
   for (var lv of ["easy", "normal", "hard"]) {
@@ -185,9 +206,10 @@ function makeTestPack() {
   await page.click("#ut-level-custom");
   assert.strictEqual(await page.locator("[id^='ut-variant-']:checked").count(), 3, "custom starts from the level just chosen");
   var allIds = await page.evaluate(function () { return window.PriTestUtauSongs.variants.map(function (v) { return v.id; }); });
-  for (var id of allIds) await page.check("#ut-variant-" + id);
+  for (var id of allIds) if (!(await page.isDisabled("#ut-variant-" + id))) await page.check("#ut-variant-" + id);
   // 留純樂器、純人聲、極端變快、鼓＋貝斯（4 種，用來驗證最多挑 3 種）；只留動漫
-  for (var v of ["other", "chip", "vocal_rev", "reverse", "zh_sing", "ja_sing", "acap_full", "acap_bass", "acap_bbox"]) await page.uncheck("#ut-variant-" + v);
+  for (var v of ["other", "guitar", "chip", "vocal_rev", "reverse", "zh_sing", "ja_sing", "acap_full", "acap_bass", "acap_bbox",
+    "mode_swap", "mode_swap_inst", "backing"]) await page.uncheck("#ut-variant-" + v);
   assert.strictEqual(await page.$("#ut-variant-zh_read"), null);  // 中文朗讀已拿掉（2026-10-17）
   await page.uncheck("#ut-cat-screen");
   assert.ok((await page.textContent("#ut-pool-size")).indexOf("1") >= 0);
@@ -387,6 +409,54 @@ function makeTestPack() {
     return window.__utEstimateCalls >= n + 2 && m && m.textContent.indexOf("已匯入") >= 0;
   }, calls);
   assert.ok((await p2.textContent("#ut-pack-msg")).indexOf("空間不足") < 0, "re-import of existing clips is not blocked");
+
+  // ================= 合併匯入：只有部分版本的包不會蓋掉之前匯入的版本（2026-12-28） =================
+  var variantsOf = function (id) {
+    return p2.evaluate(function (sid) {
+      return window.PriTestUtauPack.list().then(function (l) {
+        var hit = l.filter(function (x) { return x.id === sid; })[0];
+        return hit ? hit.variants : null;
+      });
+    }, id);
+  };
+  await p2.evaluate(function () { window.__utFree = 500 * 1024 * 1024; });
+  await p2.setInputFiles("#ut-pack-file", []);
+  await p2.setInputFiles("#ut-pack-file", extraFile);
+  await p2.waitForFunction(function () {
+    var m = document.getElementById("ut-pack-msg");
+    return m && m.textContent.indexOf("已匯入 1") >= 0;
+  });
+  var merged = await variantsOf("ja:紅蓮華");
+  for (var keep of ["original", "vocal", "guitar", "acap_full", "mode_swap"]) {
+    assert.ok(merged.indexOf(keep) >= 0, "merged variants keep " + keep);
+  }
+  assert.ok((await p2.textContent("#ut-pack-status")).indexOf("2") >= 0, "still 2 songs");
+  await p2.click("#ut-level-custom");
+  assert.ok(!(await p2.isDisabled("#ut-variant-mode_swap")), "mode_swap becomes pickable after the extra pack");
+  // 已勾選的仍可取消；取消後題庫包裡沒有的版本就不能再勾
+  if (await p2.isChecked("#ut-variant-backing")) await p2.uncheck("#ut-variant-backing");
+  assert.ok(await p2.isDisabled("#ut-variant-backing"), "backing is still absent");
+
+  // 音檔不見了（匯入中斷、瀏覽器清掉部分資料）：那個版本不列出；連原曲都沒有的歌整首不列出
+  var dropClip = function (key) {
+    return p2.evaluate(function (k) {
+      return new Promise(function (resolve, reject) {
+        var open = indexedDB.open("pritest-utau-pack");
+        open.onsuccess = function () {
+          var tx = open.result.transaction("clips", "readwrite");
+          tx.objectStore("clips").delete(k);
+          tx.oncomplete = function () { open.result.close(); resolve(); };
+          tx.onerror = function () { reject(tx.error); };
+        };
+        open.onerror = function () { reject(open.error); };
+      });
+    }, key);
+  };
+  await dropClip("clips/bbb/vocal.m4a");
+  var lemon = await variantsOf("ja:Lemon");
+  assert.ok(lemon.indexOf("vocal") < 0 && lemon.indexOf("instrumental") >= 0, "missing clip is not listed");
+  await dropClip("clips/bbb/original.m4a");
+  assert.strictEqual(await variantsOf("ja:Lemon"), null, "a song without its original is not drawn");
   await ctx.close();
 
   assert.deepStrictEqual(errors, []);

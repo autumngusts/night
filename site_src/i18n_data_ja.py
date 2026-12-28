@@ -2391,6 +2391,7 @@ STRINGS_JA: dict[str, str] = {
     "ut_hist_hint": "ヒント使用",
     "ut_ai_credit": "AI合成歌声：Ria／狸安、綺萱（DiffSinger）",
     "ut_vv_credit": "AI合成歌声：VOICEVOX:玄野武宏、VOICEVOX:四国めたん",
+    "ut_backing_credit": "音源分離：UVR",
     "ut_acap_bbox_credit": "ボイパ音源：unfa（CC0）",
     "ut_acap_bass_credit": "AI合成歌声：VOICEVOX:青山龍星／ボイパ音源：unfa（CC0）",
     "ut_acap_full_credit": "AI合成歌声：VOICEVOX:青山龍星、VOICEVOX:玄野武宏、VOICEVOX:春日部つむぎ、VOICEVOX:四国めたん／ボイパ音源：unfa（CC0）",
