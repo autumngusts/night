@@ -66,14 +66,15 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.ok(peak <= 0.31, "連續換曲時音量突然變大：" + peak);
 
   // 開關：關掉就停、重新載入仍記得；再開就繼續
-  await tap("#ys-bgm");
-  assert.strictEqual(await page.getAttribute("#ys-bgm", "aria-pressed"), "false");
+  await tap("#ys-corner-set"); await tap("#ys-set-bgm");   // 2026-12-28：♪ 移到「設定」裡
+  assert.strictEqual(await page.getAttribute("#ys-set-bgm", "aria-pressed"), "false");
   assert.strictEqual((await dbg()).playing, null);
   await page.reload();
   await page.mouse.click(5, 5);
   assert.strictEqual((await dbg()).ctx, null, "關掉音樂時不下載、不播放");
-  assert.strictEqual(await page.getAttribute("#ys-bgm", "aria-pressed"), "false", "開關要記住");
-  await page.click("#ys-bgm");
+  await page.click("#ys-corner-set");
+  assert.strictEqual(await page.getAttribute("#ys-set-bgm", "aria-pressed"), "false", "開關要記住");
+  await page.click("#ys-set-bgm"); await page.click("#ys-sheet-close");
   await playing("jade");
 
   // 音檔：循環區間在檔案內，而且接縫兩邊是同一段聲音（整體偏移 0～50ms 都要成立）

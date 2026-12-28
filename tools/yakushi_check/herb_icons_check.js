@@ -67,11 +67,11 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("[data-ys-look]");
   assert.strictEqual(await count("#ys-specimen-card .ys-herb-big:not(.ys-herb-dim) img"), 1, "看完的標本有大圖"); await shot("specimen");
 
-  // 藥箱、調製、方劑冊：拿在手上的一律有顏色；方劑沒有圖
+  // 藥箱、調製、方劑冊：拿在手上的一律有顏色
   await boot({ time: 24 * 12 + 3, outArea: "", satchel: { bohe: 1, gancao: 2, fm_mint_tea: 1 }, formulas: { fm_mint_tea: true }, herbsSeen: {} });
   var held = await page.evaluate(function () { return Object.keys(window.PriTestYakushi._debugState().satchel).filter(function (k) { return k.indexOf("fm_") !== 0; }).length; });   // 通關獎勵也會放進藥箱
-  assert.ok(held >= 2);
-  await tap("#ys-open-satchel"); assert.strictEqual(await icons("#ys-satchel", held, "藥箱"), 0); await shot("satchel"); await tap("#ys-satchel-close");
+  assert.ok(held >= 2);   // 2026-12-28：方劑圖到了，藥箱裡的 fm_mint_tea 也有小圖（舊值只算藥材）
+  await tap("#ys-open-satchel"); assert.strictEqual(await icons("#ys-satchel", held + 1, "藥箱"), 0); await shot("satchel"); await tap("#ys-satchel-close");
   await tap('[data-ys-mplace="dorm"]'); await tap("#ys-place-brew");
   assert.strictEqual(await icons("#ys-brew .ys-tags", held, "調製"), 0); await shot("brew"); await tap("#ys-brew-close"); await tap("#ys-day-close");
   await tap("#ys-open-codex"); await tap('[data-ys-codex-tab="formula"]');
@@ -85,7 +85,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
 
   // 花街的人偶
   await boot({ time: 24 * 12, outArea: "huajie" }); await shot("map_huajie");
-  assert.ok(await count('.ys-npc-sprite') >= 2, "花街有人偶"); // 2026-12-28：市井人物的人偶還沒畫，所以只要求「有圖的人都用人偶」（舊值：一個文字圓圈都沒有）
+  assert.ok(await count('.ys-npc-sprite') >= 2, "花街有人偶");
+  assert.strictEqual(await count(".ys-npc:not(.ys-npc-sprite)"), 0, "一個文字圓圈都沒有");   // v2.122.0：市井人物的人偶也到齊了
   var noArt = await page.evaluate(function () { return [].filter.call(document.querySelectorAll(".ys-npc:not(.ys-npc-sprite)"), function (e) { return window.PriTestYakushiArt.sprites.indexOf("sprite_" + e.getAttribute("data-ys-npc")) >= 0; }).length; });
   assert.strictEqual(noArt, 0, "有人偶圖的人都不是文字圓圈");
 

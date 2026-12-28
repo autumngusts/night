@@ -888,7 +888,7 @@
     var on = fullOn();
     var run = ctxRun();
     return '<span class="ys-corner">' + cornerBtn("log", "") + cornerBtn("book", "") + (run ? cornerBtn("hint", Hint.available(state, run) ? " ys-ready" : "") : ui.screen === "event" && ui.event ? cornerBtn("hint", Events.left(state, ui.event) ? "" : " ys-ready") : "") +
-      '<button type="button" class="ys-full-btn ys-bgm-btn" id="ys-bgm" data-ys-bgm="1" aria-pressed="' + Bgm.isOn() + '" aria-label="' + esc(t("ys_bgm")) + '" title="' + esc(t("ys_bgm")) + '">♪</button>' +
+      cornerBtn("set", "") +
       '<button type="button" class="ys-full-btn" id="ys-full" data-ys-full="icon" aria-pressed="' + on + '" aria-label="' + esc(t("ys_full_on")) + '" title="' + esc(t(on ? "ys_full_off" : "ys_full_on")) + '">' + (on ? "✕" : "⛶") + "</button></span>";
   }
   function cornerBtn(kind, cls) {
@@ -949,7 +949,7 @@
   }
   // ===== 隨時能打開的一頁：文本回顧、藥材圖鑑、提示（2026-12-23）=====
   // 和確認框一樣直接疊在 #ys-app 上，不重繪底下的畫面（render 有副作用），關掉就回到原處
-  var SHEETS = { log: sheetLog, book: sheetBook, hint: sheetHint, guide: sheetGuide }, sheetBack = null;
+  var SHEETS = { log: sheetLog, book: sheetBook, hint: sheetHint, guide: sheetGuide, set: sheetSet }, sheetBack = null;
   // 目前在辦哪一案：劇情與辦案的畫面看 ui.caseId，地圖上看日曆進行中的案件；標題、圖鑑大全等沒有
   function ctxRun() {
     var s = ui.screen, run = null;
@@ -974,7 +974,7 @@
     var b = document.getElementById("ys-sheet-body");
     if (!b || !SHEETS[ui.sheet]) return;
     // 重畫後焦點留在剛按的那一顆（鍵盤操作不用從頭 Tab）
-    var a = b.contains(document.activeElement) ? document.activeElement : null, key = a && ["data-ys-cat", "data-ys-log", "data-ys-book-turn", "data-ys-book-herb"].filter(function (k) { return a.hasAttribute(k); })[0], val = key && a.getAttribute(key);
+    var a = b.contains(document.activeElement) ? document.activeElement : null, key = a && ["data-ys-set", "data-ys-cat", "data-ys-log", "data-ys-book-turn", "data-ys-book-herb"].filter(function (k) { return a.hasAttribute(k); })[0], val = key && a.getAttribute(key);
     b.innerHTML = SHEETS[ui.sheet]();
     if (a) { var same = key && b.querySelector("[" + key + '="' + val + '"]'); (same || b).focus({ preventScroll: true }); }
     b.scrollTop = ui.sheet === "log" && ui.logTab !== "cards" ? b.scrollHeight : 0;   // 回顧從最新的一段看起
@@ -990,6 +990,7 @@
     if (!el) { if (e.target && e.target.id === "ys-sheet") closeSheet(); return; }
     var d = el.dataset;
     if (el.id === "ys-sheet-close") closeSheet();
+    else if (d.ysSet) { if (d.ysSet === "bgm") Bgm.setOn(!Bgm.isOn()); else setView(d.ysSet, !view[d.ysSet]); drawSheet(); }
     else if (d.ysLog) { ui.logTab = d.ysLog; drawSheet(); }
     else if (d.ysHintMore) {
       var run = ctxRun(); if (!run) return;
@@ -1035,6 +1036,26 @@
     var x = Herbs.get(id); if (!x) return;
     ui.bookHerb = id;
     if (!ui.bookQ || !Herbs.search(ui.bookQ.trim()).some(function (h) { return h.id === id; })) { ui.bookQ = ""; ui.bookCat = x.cat; }
+  }
+
+  // ===== 設定（2026-12-28）=====
+  // grid：位置方格線（地圖的地點框、場景上滑過調查點的框）；spots：探索圓點（調查點的圓圈與文字）。預設都不顯示，但一樣點得到。
+  // 只換 #ys-app 的 class，不重繪底下的畫面；和音樂一樣記在這台裝置上，不放進遊戲存檔
+  function sheetSet() {
+    return [["grid", view.grid], ["spots", view.spots], ["bgm", Bgm.isOn()]].map(function (x) {
+      return '<div class="ys-set-row"><button type="button" class="ys-btn" id="ys-set-' + x[0] + '" data-ys-set="' + x[0] + '" aria-pressed="' + x[1] + '">' +
+        esc(t(x[1] ? "ys_set_on" : "ys_set_off", { name: t("ys_set_" + x[0]) })) + '</button><p class="ys-note">' + esc(t("ys_set_" + x[0] + "_note")) + "</p></div>";
+    }).join("");
+  }
+  function setView(k, on) {
+    view[k] = on;
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch (e) { /* 只是記不住 */ }
+    applyView();
+  }
+  function applyView() {
+    appEl.classList.toggle("ys-show-grid", view.grid || EDIT);
+    appEl.classList.toggle("ys-show-spots", view.spots || EDIT);
+    syncHotAria();
   }
 
   function sheetLog() {
@@ -1168,6 +1189,7 @@
     // 焦點回到整個畫面，不放在按鈕上：連按 Enter 關掉教學時，不會接著按到「嚐」「接觸」（qa 2026-12-28）
     if (back) { back.setAttribute("tabindex", "-1"); back.focus({ preventScroll: true }); }
   }
+  function guideText(id, step) { return t(Guide.textKey(id, step) + (id === "inv" && step === "spots" && !view.spots && !EDIT ? "_plain" : "")); }
   function drawCoach() {
     var box = document.getElementById("ys-coach"), st = coach.steps[coach.i], last = coach.i === coach.steps.length - 1;
     if (box) box.parentNode.removeChild(box);
@@ -1175,7 +1197,7 @@
     box.id = "ys-coach"; box.className = "ys-coach";
     box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "ys-coach-title"); box.setAttribute("aria-describedby", "ys-coach-text");
     box.innerHTML = '<div id="ys-coach-ring" class="ys-coach-ring" aria-hidden="true"></div><div id="ys-coach-box" class="ys-panel ys-coach-box"><p id="ys-coach-title" class="ys-coach-title">' +
-      esc(t("ys_guide_" + coach.id)) + ' <small class="ys-small">' + (coach.i + 1) + "／" + coach.steps.length + '</small></p><p id="ys-coach-text" class="ys-coach-text">' + esc(t(Guide.textKey(coach.id, st[0]))) + '</p><div class="ys-row">' +
+      esc(t("ys_guide_" + coach.id)) + ' <small class="ys-small">' + (coach.i + 1) + "／" + coach.steps.length + '</small></p><p id="ys-coach-text" class="ys-coach-text">' + esc(guideText(coach.id, st[0])) + '</p><div class="ys-row">' +
       '<button type="button" class="ys-btn ys-btn-main" id="ys-coach-next">' + esc(t(last ? "ys_guide_done" : "ys_guide_next")) + "</button>" +
       (last ? "" : '<button type="button" class="ys-btn" id="ys-coach-skip">' + esc(t("ys_guide_skip")) + "</button>") +
       (Guide.isOff(state) ? "" : '<button type="button" class="ys-btn ys-btn-quiet" id="ys-coach-off">' + esc(t("ys_guide_off")) + "</button>") + "</div></div>";
@@ -1219,7 +1241,7 @@
       '<button type="button" class="ys-btn" id="ys-guide-auto" aria-pressed="' + !Guide.isOff(state) + '">' + esc(t(Guide.isOff(state) ? "ys_guide_auto_off" : "ys_guide_auto_on")) + "</button></div>";
     Guide.TOPICS.forEach(function (x) {
       h += '<details class="ys-guide-topic"' + (x.id === id ? " open" : "") + "><summary>" + esc(t("ys_guide_" + x.id)) + "</summary><ol>" +
-        x.steps.map(function (s) { return "<li>" + esc(t(Guide.textKey(x.id, s[0]))) + "</li>"; }).join("") + "</ol></details>";
+        x.steps.map(function (s) { return "<li>" + esc(guideText(x.id, s[0])) + "</li>"; }).join("") + "</ol></details>";
     });
     return h;
   }
@@ -1265,22 +1287,29 @@
   // 「背景：key」→ static/images/yakushi/scenes/<key>.webp；沒有插圖時顯示水墨底色與場所名。
   // 網址加 ?ysedit=1：顯示格線與調查點 id，在場景上拖曳會顯示可貼進劇本的「位置：」。
   var EDIT = /[?&]ysedit=1\b/.test(location.search);
+  var VIEW_KEY = "pritest-yakushi-view", view = loadView();   // 設定：方格線、探索圓點（見 sheetSet）
+  function loadView() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem(VIEW_KEY)); } catch (e) { /* 壞掉就用預設 */ }
+    return { grid: isObj(v) && v.grid === true, spots: isObj(v) && v.spots === true };
+  }
   var SCENE_BASE = "../static/images/yakushi/scenes/";
   function spotState(run, sp) { return run.done[sp.id] ? "done" : Core.spotOpen(run, sp, state) ? "open" : "locked"; }
   // 手機寬時圖下另有文字清單（.ys-spots-narrow）：圖上的記號對讀屏軟體與 Tab 隱藏，免得同一個點念兩次
-  function narrowView() { return !EDIT && !!(window.matchMedia && window.matchMedia("(max-width: 480px)").matches); }
-  // 轉向、縮放跨過斷點時不重繪（render 有副作用），只切換圖上熱點的 aria-hidden／tabindex
+  // 探索圓點關著時清單也不顯示，圖上的按鈕就要留給讀屏軟體與 Tab
+  function narrowView() { return !EDIT && view.spots && !!(window.matchMedia && window.matchMedia("(max-width: 480px)").matches); }
+  // 轉向、縮放跨過斷點、改設定時不重繪（render 有副作用），只切換圖上熱點的 aria-hidden／tabindex
+  function syncHotAria() {
+    var list = document.querySelectorAll("#ys-scene .ys-hot:not([disabled])"), narrow = narrowView();
+    for (var i = 0; i < list.length; i++) {
+      if (narrow) { list[i].setAttribute("aria-hidden", "true"); list[i].setAttribute("tabindex", "-1"); }
+      else { list[i].removeAttribute("aria-hidden"); list[i].removeAttribute("tabindex"); }
+    }
+  }
   (function () {
     var mq = !EDIT && window.matchMedia ? window.matchMedia("(max-width: 480px)") : null;
     if (!mq) return;
-    function sync() {
-      var list = document.querySelectorAll("#ys-scene .ys-hot:not([disabled])");
-      for (var i = 0; i < list.length; i++) {
-        if (mq.matches) { list[i].setAttribute("aria-hidden", "true"); list[i].setAttribute("tabindex", "-1"); }
-        else { list[i].removeAttribute("aria-hidden"); list[i].removeAttribute("tabindex"); }
-      }
-    }
-    if (mq.addEventListener) mq.addEventListener("change", sync); else if (mq.addListener) mq.addListener(sync);
+    if (mq.addEventListener) mq.addEventListener("change", syncHotAria); else if (mq.addListener) mq.addListener(syncHotAria);
   })();
   function hotspotHtml(run, sp, narrow) {
     var st = spotState(run, sp), p = sp.pos;
@@ -2076,7 +2105,6 @@
   function onClick(e) {
     var el = e.target && e.target.closest ? e.target.closest("button, [data-ys-act], [data-ys-card]") : null;
     if (el && el.hasAttribute("data-ys-full")) { autoFull = false; setFull(!fullOn()); return; }
-    if (el && el.hasAttribute("data-ys-bgm")) { Bgm.setOn(!Bgm.isOn()); el.setAttribute("aria-pressed", String(Bgm.isOn())); return; }   // 不重繪（同全畫面）
     if (autoFull && fullOn() && !fsElement()) autoFsTry();   // 瀏覽器只准在使用者操作中進全畫面
     if (ask) {
       if (el && el.id === "ys-ask-yes") { var yes = ask.yes; closeAsk(); yes(); }
@@ -2356,6 +2384,7 @@
   function boot() {
     appEl = document.getElementById("ys-app");
     if (!appEl) return;
+    applyView();
     appEl.addEventListener("click", onClick);
     document.addEventListener("fullscreenchange", onFsChange);
     document.addEventListener("webkitfullscreenchange", onFsChange);

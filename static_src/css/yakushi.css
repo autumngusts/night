@@ -104,7 +104,7 @@
   background: rgba(244,236,216,.85); color: #2b2420; border-radius: 3px; }
 .ys-hot-done { opacity: .5; }
 .ys-hot-done .ys-hot-mark { background: var(--ys-gold); box-shadow: none; }
-.ys-hot-locked { cursor: default; opacity: .45; }
+.ys-hot-locked { cursor: default; opacity: .45; pointer-events: none; }   /* 還鎖著的不擋點擊：疊在別的調查點上時（印匣底下的夾層），先點得到下面那個 */
 .ys-hot-locked .ys-hot-mark { background: transparent; color: var(--ys-ink); border: 1px dashed var(--ys-ink); box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
   .ys-hot-open .ys-hot-mark { animation: ys-hot-pulse 2.4s ease-in-out infinite; }
@@ -309,7 +309,6 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
 .ys-corner { position: absolute; z-index: 6; left: 6px; top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
 .ys-corner .ys-full-btn { position: relative; left: auto; right: auto; top: auto; bottom: auto; }   /* relative：未讀數要貼在按鈕上 */
 .ys-corner-btn { font-size: .86rem; }
-.ys-bgm-btn[aria-pressed="false"] { opacity: .55; text-decoration: line-through; }
 .ys-corner-btn.ys-ready { border-color: #ecd08c; color: #ecd08c; }
 .ys-hud .ys-corner { position: static; flex: none; justify-content: flex-end; }
 .ys-hud .ys-goal { margin: 2px 0 0; font-size: .86rem; line-height: 1.45; color: #ecd08c; }
@@ -455,3 +454,12 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
   .ys-walker-sprite .ys-sprite { --ys-sf: 25px; }
   .ys-stage #ys-story { min-height: 4.4em; }
 }
+/* ===== 設定（2026-12-28）：位置方格線、探索圓點預設不顯示，仍然點得到；用鍵盤移到時才有框 ===== */
+#ys-app:not(.ys-show-grid) .ys-mplace:not(:focus-visible) { background: transparent; border-color: transparent; box-shadow: none; }
+#ys-app:not(.ys-show-grid) .ys-hot:not(:focus-visible) { background: transparent; border-color: transparent; }
+#ys-app:not(.ys-show-grid) .ys-mplace.ys-on .ys-mplace-name { color: #f4ecd8; background: var(--ys-red); }   /* 沒有框時，用地名的底色表示選中 */
+#ys-app:not(.ys-show-grid) .ys-mplace.ys-on .ys-mark { color: inherit; }
+#ys-app:not(.ys-show-spots) .ys-hot-mark, #ys-app:not(.ys-show-spots) .ys-hot-label, #ys-app:not(.ys-show-spots) .ys-spots-narrow { display: none; }
+.ys-set-row { margin: 0 0 12px; }
+.ys-set-row .ys-btn { width: 100%; text-align: left; }
+.ys-set-row .ys-note { margin: 4px 2px 0; }
