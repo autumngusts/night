@@ -78,3 +78,17 @@ negative: lantern, food, bowl, armor, spear, straw hat, key ring, zipper, button
 1. `site_src/yakushi_story/case4.txt` 的配角宣告加上【人物 gengfu】，名字寫「更夫」（調查點 `gar_guard` 的名稱「問值夜的藥圃更夫」就會對到他）。
 2. 拿掉 `static_src/yakushi.js` 的 `SPOT_SPRITE`（人偶代替）與 `tools/yakushi_check/play_check.js` 裡 `gar_guard` 的例外。
 3. 重新建置，跑 `play_check.js` 與 `script_check.py`，看晚香園夜景的大立繪與小立繪。
+
+## 8. 交圖紀錄
+
+**2026-12-28（v2.124.0）**　`portraits/case4_gengfu.webp`（640×935、63 KB、透明背景）
+
+- 構圖：和 `case4_linclerk`、`case5_laochen` 一樣取到大腿的半身，頭頂離上緣 14 px。
+- 一手撓後腦勺、一手拿小木梆；灰藍舊棉袍、交領裹緊、袖和下擺縫補丁；淺色粗布腰帶掛**一把**銅鑰匙；壓歪的深灰藍舊布帽，露出睡亂的花白頭髮；短鬍碴；眼皮重、眉毛抬起、嘴微張。
+- 和老陳頭分開：沒有大鬍子、沒有一串鑰匙、不是深褐長袍；和柏老、趙老伯、宮門守衛也都分得開。
+- 沒有燈籠、食物、文字；頭旁的「睡意泡泡」符號已擦掉。
+- 縮到高 100 px、下半身淡出、變暗後還認得出灰藍棉袍與撓頭的姿勢；圓形頭像頭上沒有留空。
+- 去背後花白頭髮的細毛大致保留，不需要另外加 `overrides.json`。
+- 對照頁在 repo 外：`D:\txtToImg\更夫\成品\index.html`。
+
+**留給程式端**：照 §7 在 `case4.txt` 宣告【人物 gengfu】、拿掉 `SPOT_SPRITE` 與 `play_check.js` 的例外。
