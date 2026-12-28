@@ -14,7 +14,7 @@
 | 序章～案 6 | 場景（含暮、夜）、配角立繪、劇本用到的表情全部都有 |
 | 地圖與 12 個地點 | 全部都有（含暮、夜） |
 
-> **v2.118.0 起，下面缺的圖全部只要照檔名放進 `static_src/images/yakushi/` 的資料夾、重新建置就會出現，不用再改程式或劇本。** 檢查：`node tools/yakushi_check/art_slots_check.js`。**2026-12-28 全部收齊**（案 6 的 25 張、`yakushi_art_batch_2027.md` 的 45 張、市井人物 14 張，共 84 張），1.2～1.4 是當時的清單，留作紀錄。
+> **v2.118.0 起，下面缺的圖全部只要照檔名放進 `static_src/images/yakushi/` 的資料夾、重新建置就會出現，不用再改程式或劇本。** 檢查：`node tools/yakushi_check/art_slots_check.js`。**2026-12-28 全部收齊**（案 6 的 25 張、`yakushi_art_batch_2027.md` 的 45 張、市井人物 14 張，共 84 張），1.2～1.4 是當時的清單，留作紀錄。之後追加 1 張：案 4 的更夫立繪（`docs/yakushi_art_watchman.md`，要先接上劇本才會出現）。
 
 ### 1.2 必要（要求書已寫好）
 
