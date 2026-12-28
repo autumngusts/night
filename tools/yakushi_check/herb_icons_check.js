@@ -87,6 +87,18 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await boot({ time: 24 * 12, outArea: "huajie" }); await shot("map_huajie");
   assert.ok(await count('.ys-npc-sprite') >= 2, "花街有人偶"); assert.strictEqual(await count(".ys-npc:not(.ys-npc-sprite)"), 0, "沒有文字圓圈了");
 
+  // 南市的委託板（2026-12-28）：夏天有一件當季、一件平常的；帶著東西就能交
+  await boot({ time: 9 * 12, outArea: "city", satchel: { bohe: 2, gancao: 2, aiye: 2, fuling: 1, fm_mung_soup: 1, fm_porridge: 1, fm_mint_tea: 1 }, requests: {}, reqDay: {} });
+  await tap('[data-ys-mplace="nanshi"]');
+  assert.strictEqual(await count("#ys-board [data-ys-req-id]"), 2);
+  var rq = await page.evaluate(function () {
+    return Array.prototype.map.call(document.querySelectorAll("#ys-board [data-ys-req-id]"), function (e) { return window.PriTestYakushiItems.request(e.getAttribute("data-ys-req-id")); });
+  });
+  assert.deepStrictEqual(rq.map(function (r) { return r.needs.only || 0; }), [2, 0]);
+  await shot("nanshi_board");
+  assert.ok(await page.evaluate(function () { return document.documentElement.scrollWidth <= innerWidth; }), "不能超出畫面");
+  await tap('[data-ys-req="' + rq[0].id + '"]'); await skip();
+  assert.strictEqual(await page.evaluate(function (id) { return window.PriTestYakushi._debugState().requests[id]; }, rq[0].id), 1);
   assert.deepStrictEqual(errors, []);
   await browser.close(); console.log("herb_icons_check: ok");
 })().catch(function (e) { console.error(e); process.exit(1); });

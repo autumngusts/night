@@ -131,6 +131,54 @@ test("毒草、礦石不賣、不能採，日課和獎勵也只給「見識」",
   assert.deepStrictEqual(bad, []);
 });
 
+// 2026-12-28：委託要的藥材，在它出現的期間要買得到或採得到（日課、獎勵是碰運氣的，不算）
+var Items = require(path.join(SRC, "yakushi_items.js"));
+test("委託：約 80 件；需要的藥材在出現的期間拿得到", function () {
+  var W = MapRules.getWorld(), last = Core.volumeAt(9999).id, bad = [];
+  function has(h, v) {
+    return Object.keys(W.gather).some(function (p) { return (W.gather[p][v] || []).indexOf(h) >= 0; }) ||
+      Object.keys(W.market).some(function (p) { return (W.market[p][v] || []).some(function (x) { return x.id === h; }); });
+  }
+  function dug(day, p) {
+    var s = Core.newSave(); s.time = (day - 1) * Core.HOURS_PER_DAY;
+    if (MapRules.areaOf(p) !== MapRules.homeArea()) { s.outing = day; s.outArea = MapRules.areaOf(p); }
+    return Items.gather(s, p).id;
+  }
+  assert.ok(W.requests.length >= 79);
+  W.requests.forEach(function (r) {
+    var herbs = r.item.kind === "herb" ? [r.item.id] : W.formulas.filter(function (f) { return f.id === r.item.id; })[0].herbs;
+    var from = r.needs.only || r.needs.vol || 1, to = r.needs.only || last;
+    // 只限一卷的：市集買得到，或採得到的天數不少於需要的個數（採藥一天一味，依日期固定）
+    if (r.needs.only) herbs.forEach(function (h) {
+      var buy = Object.keys(W.market).some(function (p) { return (W.market[p][from] || []).some(function (x) { return x.id === h; }); }), days = 0;
+      for (var d = 1; d < 60 && !buy; d++) if (Core.volumeAt(d).id === from && Object.keys(W.gather).some(function (p) { return dug(d, p) === h; })) days++;
+      if (!buy && days < (r.item.kind === "herb" ? r.item.n : 1)) bad.push(r.id + " " + h + " 只採得到 " + days);
+    });
+    herbs.forEach(function (h) { var ok = false; for (var v = from; v <= to; v++) ok = ok || has(h, v); if (!ok) bad.push(r.id + " " + h); });
+  });
+  assert.deepStrictEqual(bad, []);
+});
+test("委託：只限某一卷的，那一卷裡至少有一天看得到", function () {
+  var W = MapRules.getWorld(), s = Core.newSave(), seen = {};
+  Core.CASE_ORDER.forEach(function (c) { s.cases[c] = { cleared: true }; });
+  for (var d = 1; d <= 60; d++) {
+    s.time = (d - 1) * Core.HOURS_PER_DAY;
+    W.places.forEach(function (p) {
+      var out = MapRules.areaOf(p.id) !== MapRules.homeArea();
+      s.outing = out ? d : 0; s.outArea = out ? MapRules.areaOf(p.id) : "";
+      Items.requestsAt(s, p.id).forEach(function (r) { seen[r.id] = 1; });
+    });
+  }
+  assert.deepStrictEqual(W.requests.filter(function (r) { return r.needs.only && !seen[r.id]; }).map(function (r) { return r.id; }), []);
+});
+test("日課：五種各 24 題以上，標題不重複", function () {
+  var seen = {};
+  Chores.getChores().types.forEach(function (ty) {
+    assert.ok(ty.questions.length >= 24, ty.id);
+    ty.questions.forEach(function (q) { assert.ok(!seen[q.title], q.title); seen[q.title] = true; });
+  });
+});
+
 // 每段「信賴 N」的對白、人物頁、支線條件都要到得了：把全作給這個人的信賴加總（qa 2026-12-22）
 test("信賴：每個人物的「信賴 N」都達得到", function () {
   var W = MapRules.getWorld(), sum = {}, bad = [];

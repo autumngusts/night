@@ -521,6 +521,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await page.evaluate(function () {
     var s = window.PriTestYakushiCore.newSave();
     s.time = 0; s.satchel = { bohe: 1, gancao: 2 };
+    // 委託變多以後（2026-12-28）當天貼哪兩件不固定：其他的先記成做過，只留值夜的茶
+    window.PriTestYakushiItems.requests().forEach(function (r) { if (r.id !== "rq_night_tea") s.requests[r.id] = 1; });
     localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
   });
   await page.reload();

@@ -133,6 +133,7 @@
     var n = r.needs || {};
     if (n.day && today(save) < n.day) return false;
     if (n.vol && volNow(save) < n.vol) return false;
+    if (n.only && volNow(save) !== n.only) return false;   // 只在那一卷（季節）出現
     return (n.cleared || []).every(function (c) { return cleared(save, c); });
   }
   function reqDoneCount(save, id) { var d = obj(save, "requests"); return own(d, id) ? d[id] : 0; }
@@ -145,9 +146,14 @@
     });
     var out = pool;
     if (pool.length > REQUESTS_PER_BOARD) {
-      var start = (day * 3 + seed(placeId)) % pool.length;
-      out = [];
-      for (var i = 0; i < REQUESTS_PER_BOARD; i++) out.push(pool[(start + i) % pool.length]);
+      // 一天往後移 REQUESTS_PER_BOARD 件，每一件都輪得到。有當季限定的：一件當季、一件平常，過了季節才不會多半沒看到
+      var sd = seed(placeId), n = REQUESTS_PER_BOARD;
+      var only = pool.filter(function (r) { return !!(r.needs && r.needs.only); }), rest = pool.filter(function (r) { return only.indexOf(r) < 0; });
+      if (only.length && rest.length) out = [only[(day + sd) % only.length], rest[(day + sd) % rest.length]];
+      else {
+        out = [];
+        for (var i = 0; i < n; i++) out.push(pool[(day * n + sd + i) % pool.length]);
+      }
     }
     return out.filter(function (r) { return rd[r.id] !== day; });
   }

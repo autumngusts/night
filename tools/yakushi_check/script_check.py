@@ -920,7 +920,7 @@ def _items_world(map_text=ITEM_MAP, formula=FORMULA_OK, request=REQUEST_OK, code
     herbs = ys.load_herb_names()
     fms = yi.parse_formulas([("formula/f.txt", formula)], herbs)
     yi.parse_items(w, map_text, fms, [("request/r.txt", request)], [("codex/c.txt", codex)], {"types": []},
-                   ys.load_cast(), herbs, {"t1"})
+                   ys.load_cast(), herbs, {"t1"}, 4)
     return w
 
 
@@ -974,6 +974,7 @@ ITEM_BAD = [
     ("委託的方劑不存在", "request", "需要：方劑 薄荷甘草茶", "需要：方劑 仙丹", "仙丹"),
     ("委託的信賴對象不存在", "request", "信賴 xiaoman 1", "信賴 nobody 1", "nobody"),
     ("委託的條件寫錯", "request", "條件：日 2、卷 1、通關 t1", "條件：月 2", "條件"),
+    ("委託只限的卷不存在", "request", "條件：日 2、卷 1、通關 t1", "條件：只限卷 5", "永遠不會出現"),
     ("委託沒有委託完成", "request", "【委託完成 rq_herb】\n旁白：收下了。\n", "", "【委託完成 rq_herb】"),
     ("委託完成沒有對應", "request", "旁白：收下了。\n", "旁白：收下了。\n\n【委託完成 rq_zz】\n旁白：咦。\n", "rq_zz"),
     ("風物 id 沒用 cu_ 開頭", "codex", "【風物 cu_a】", "【風物 a】", "cu_"),

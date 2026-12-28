@@ -163,12 +163,19 @@ def parse_map_items(world: dict, text: str, name: str, herbs: dict[str, str]) ->
 
 # ---- 委託 ----
 
-def _req_needs(b: dict, value: str, line: int, case_ids: set[str]) -> dict:
+def _req_needs(b: dict, value: str, line: int, case_ids: set[str], first: int = 1, volumes: int | None = None) -> dict:
+    """first：這個地點從第幾卷開放；volumes：最後一卷。"""
     out = {"day": 0, "vol": 0, "cleared": []}
     for part in _parts(value):
         m = re.fullmatch(r"(日|卷)\s*(\d+)", part)
         if m and int(m.group(2)) >= 1:
             out["day" if m.group(1) == "日" else "vol"] = int(m.group(2))
+            continue
+        m = re.fullmatch(r"只限卷\s*(\d+)", part)
+        if m and int(m.group(1)) >= 1:
+            if int(m.group(1)) < first or (volumes and int(m.group(1)) > volumes):
+                raise _err(b, f"「只限卷 {m.group(1)}」永遠不會出現：這個地點從卷 {first} 開放" + (f"，最後一卷是 {volumes}" if volumes else ""), line)
+            out["only"] = int(m.group(1))   # 只在那一卷（季節）出現（2026-12-28）
             continue
         m = re.fullmatch(r"通關\s*([a-z0-9_]+)", part)
         if m:
@@ -176,7 +183,7 @@ def _req_needs(b: dict, value: str, line: int, case_ids: set[str]) -> dict:
                 raise _err(b, f"「條件」的案件 {m.group(1)} 不存在", line)
             out["cleared"].append(m.group(1))
             continue
-        raise _err(b, f"「條件」只能寫：日 N、卷 N、通關 案件id（用「、」分隔）：{part}", line)
+        raise _err(b, f"「條件」只能寫：日 N、卷 N、只限卷 N、通關 案件id（用「、」分隔）：{part}", line)
     return out
 
 
@@ -220,7 +227,8 @@ def rewards(b: dict, value: str, line: int, herbs: dict[str, str], people: set[s
 
 
 def parse_requests(world: dict, files: list[tuple[str, str]], cast: dict[str, str], herbs: dict[str, str],
-                   formulas: list[dict], case_ids: set[str]) -> list[dict]:
+                   formulas: list[dict], case_ids: set[str], volumes: int | None = None) -> list[dict]:
+    opened = {p["id"]: p.get("open", 1) for p in world["places"]}
     boards = {p["id"] for p in world["places"] if "board" in p["facilities"]}
     people = set(world["people"])
     out: list[dict] = []
@@ -258,7 +266,7 @@ def parse_requests(world: dict, files: list[tuple[str, str]], cast: dict[str, st
                 rep = True
             out.append({
                 "id": b["id"], "title": b["title"], "place": place,
-                "needs": _req_needs(b, *f["條件"], case_ids) if "條件" in f else {"day": 0, "vol": 0, "cleared": []},
+                "needs": _req_needs(b, *f["條件"], case_ids, opened.get(place, 1), volumes) if "條件" in f else {"day": 0, "vol": 0, "cleared": []},
                 "item": _req_item(b, *f["需要"], herbs, formulas),
                 "gives": rewards(b, *f["獎勵"], herbs, people), "repeat": rep,
                 "ask": [_say(s, cast, b, ln) for s, ln in b["body"]], "done": None, "_b": b,
@@ -345,7 +353,7 @@ def parse_items(world: dict, map_text: str, formulas: list[dict], req_files: lis
                 if bad:
                     raise ScriptError(f"{WORLD_FILE}: 【{kind} {pid}】寫了卷{'、卷'.join(bad)}，日曆只有 {volumes} 卷")
     world["formulas"] = formulas
-    world["requests"] = parse_requests(world, req_files, cast, herbs, formulas, case_ids)
+    world["requests"] = parse_requests(world, req_files, cast, herbs, formulas, case_ids, volumes)
     ids = {
         "chore": {q["id"] for t in daily.get("types", []) for q in t["questions"]},
         "quest": {q["id"] for p in world["people"].values() for q in p.get("quests", [])},

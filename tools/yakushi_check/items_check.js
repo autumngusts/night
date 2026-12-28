@@ -136,6 +136,22 @@ test("委託板：條件、每板最多 2 件、交付扣物品給獎勵、不�
   var ids = I.requestsAt(s, "a").map(function (x) { return x.id; });
   assert.strictEqual(ids.length, 2); assert.ok(ids.indexOf("rq_2") >= 0 && ids.indexOf("rq_3") >= 0);
 });
+test("委託板：只限卷 N 的過了那一卷就不再出現；當季的每天有一件；平常的每一件都輪得到（2026-12-28）", function () {
+  var W = MapR.getWorld(), old = W.requests, s = fresh(), seen = {}, i;
+  function rq(id, needs) { return { id: id, title: id, place: "a", needs: needs, item: { kind: "herb", id: "gancao", n: 1 }, gives: [], lines: L(id), done: L(id) }; }
+  W.requests = [];
+  for (i = 0; i < 12; i++) W.requests.push(rq("rq_n" + i, { day: 0, vol: 0, cleared: [] }));
+  for (i = 0; i < 12; i++) { s.time = i * 12; I.requestsAt(s, "a").forEach(function (r) { seen[r.id] = 1; }); }
+  assert.strictEqual(Object.keys(seen).length, 12, "件數是 3 的倍數時也都要輪到");
+  W.requests.push(rq("rq_o1", { day: 0, vol: 0, only: 1, cleared: [] }), rq("rq_o2", { day: 0, vol: 0, only: 2, cleared: [] }));
+  s.time = 0;
+  var ids = I.requestsAt(s, "a").map(function (r) { return r.id; });
+  assert.strictEqual(ids.length, 2); assert.ok(ids.indexOf("rq_o1") >= 0 && ids.indexOf("rq_o2") < 0, ids.join());
+  s.time = 10 * 12;
+  ids = I.requestsAt(s, "a").map(function (r) { return r.id; });
+  assert.ok(ids.indexOf("rq_o2") >= 0 && ids.indexOf("rq_o1") < 0, ids.join());
+  W.requests = old;
+});
 test("委託板：可重複的當天做完就收起來，隔天再出現；方劑也能交", function () {
   var s = fresh(); s.time = 2 * 12; s.satchel = { fm_tea: 1 };
   var r = I.deliverRequest(s, "a", "rq_2");
