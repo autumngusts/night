@@ -1311,6 +1311,18 @@
     if (!mq) return;
     if (mq.addEventListener) mq.addEventListener("change", syncHotAria); else if (mq.addListener) mq.addListener(syncHotAria);
   })();
+  // 問話的對象站在場景上（2026-12-28）：框裡放小立繪，沒有圓點也看得到人。還沒發現的人不畫；正在說話的人已經有大立繪，不重複畫
+  // 沒有立繪的路人用地圖人偶代替
+  var SPOT_SPRITE = { gar_guard: "sprite_w_old" };   // 案 4 的更夫
+  function spotFigure(run, sp) {
+    if (sp.kind !== "talk") return "";
+    var def = Core.getCase(run.caseId), light = caseLight(run), cls = "ys-hot-fig" + (light === "night" || light === "dusk" ? " ys-fig-" + light : "");
+    var src = portraitOf(spotPerson(def, sp.id), def), cut = src && Cutout.peek(src);
+    if (src && ui.spotId === sp.id && !ui.cardsOpen) return "";
+    if (src) return '<img class="' + cls + (cut ? " ys-ready" : "") + '" ' + (cut ? 'src="' + esc(cut) + '"' : 'data-ys-cut="' + esc(src) + '"') + ' alt="" decoding="async">';
+    var key = hasOwn(SPOT_SPRITE, sp.id) ? SPOT_SPRITE[sp.id] : "";
+    return key && Art.sprites.indexOf(key) >= 0 ? '<span class="' + cls + ' ys-fig-sprite ys-ready" style="background-image:url(' + ART_BASE + "sprites/" + key + '.webp)"></span>' : "";
+  }
   function hotspotHtml(run, sp, narrow) {
     var st = spotState(run, sp), p = sp.pos;
     // 靠下緣、右緣的熱點改從下、右定位：手機上熱點有最小尺寸（44px），從上、左長出去會超出畫面被切掉
@@ -1319,7 +1331,7 @@
     var mark = st === "locked" ? "？" : sp.kind === "talk" ? "問" : "看";
     var label = st === "locked" ? t("ys_spot_locked") : sp.label;
     return '<button type="button" class="ys-hot ys-hot-' + st + " ys-hot-" + esc(sp.kind) + '" data-ys-spot="' + esc(sp.id) + '" style="' + style + '"' +
-      (st === "locked" ? " disabled" : "") + (narrow && st !== "locked" ? ' aria-hidden="true" tabindex="-1"' : "") + ' aria-label="' + esc(label) + '"><span class="ys-hot-mark">' + mark +
+      (st === "locked" ? " disabled" : "") + (narrow && st !== "locked" ? ' aria-hidden="true" tabindex="-1"' : "") + ' aria-label="' + esc(label) + '">' + (st === "locked" ? "" : spotFigure(run, sp)) + '<span class="ys-hot-mark">' + mark +
       '</span><span class="ys-hot-label">' + esc(label) + (EDIT ? " <code>" + esc(sp.id) + "</code>" : "") + "</span></button>";
   }
   function sceneHtml(run, place) {

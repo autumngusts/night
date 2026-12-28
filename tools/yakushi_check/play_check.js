@@ -145,10 +145,19 @@ async function every(browser, name, vp) {
           var r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, e = document.elementFromPoint(x, y), h = e && e.closest("[data-ys-spot]");
           return { x: x, y: y, on: h ? h.getAttribute("data-ys-spot") : e && (e.id || e.className) };
         }, sp.id);
+        if (sp.kind === "talk") {   // 沒有圓點也看得到人：框裡要有小立繪，載得到、有大小
+          var fig = await page.evaluate(async function (id) {
+            var f = document.querySelector('[data-ys-spot="' + id + '"] .ys-hot-fig'); if (!f) return "沒有小立繪";
+            for (var i = 0; i < 100 && !f.classList.contains("ys-ready"); i++) await new Promise(function (r) { setTimeout(r, 20); });
+            var b = f.getBoundingClientRect(); return !f.classList.contains("ys-ready") ? "小立繪沒載好" : b.width < 15 || b.height < 20 ? "小立繪太小" : "";
+          }, sp.id);
+          if (fig) errors.push(def.id + "/" + sp.id + " " + fig);
+        }
         if (p.on !== sp.id) { errors.push(def.id + "/" + sp.id + " 點不到：" + p.on); continue; }
         await page.mouse.click(p.x, p.y); await skip(); n++;
         if (!(await count("#ys-spot-text"))) errors.push(def.id + "/" + sp.id + " 沒有反應");
         if (sp.kind === "talk" && sp.id !== "gar_guard" && !(await count(".ys-stage-actor"))) errors.push(def.id + "/" + sp.id + " 沒有立繪");
+        if (sp.kind === "talk" && (await count('[data-ys-spot="' + sp.id + '"] .ys-hot-fig')) !== (sp.id === "gar_guard" ? 1 : 0)) errors.push(def.id + "/" + sp.id + " 說話時的小立繪不對（有大立繪就不畫，更夫沒有大立繪所以留著）");
       }
     }
   }
