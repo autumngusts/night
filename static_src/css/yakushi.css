@@ -108,7 +108,6 @@
   -webkit-mask-image: linear-gradient(#000 58%, transparent 97%); mask-image: linear-gradient(#000 58%, transparent 97%); }
 .ys-hot-fig.ys-ready { opacity: 1; }
 .ys-fig-dusk { filter: brightness(.9); } .ys-fig-night { filter: brightness(.72); }
-.ys-fig-sprite { width: auto; aspect-ratio: 4 / 5; left: 50%; transform: translateX(-50%); background-repeat: no-repeat; background-size: auto 100%; -webkit-mask-image: none; mask-image: none; }
 .ys-hot-mark, .ys-hot-label { position: relative; z-index: 1; }
 .ys-hot-done .ys-hot-mark { background: var(--ys-gold); box-shadow: none; }
 .ys-hot-locked { cursor: default; opacity: .45; pointer-events: none; }   /* 還鎖著的不擋點擊：疊在別的調查點上時（印匣底下的夾層），先點得到下面那個 */

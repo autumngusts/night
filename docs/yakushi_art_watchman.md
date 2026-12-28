@@ -1,6 +1,7 @@
 # 少女藥師的獨語：美術需求表（案 4 的更夫）
 
 > 版本：v1（2026-12-28，遊戲 v2.123.1）。對象：美術。共通規格：`docs/yakushi_art_brief.md` §5。
+> **2026-12-28（v2.124.1）已交圖並接上**，以下是當時的需求，留作紀錄。
 > 全遊戲可以問話的人物裡，**只有更夫沒有立繪**。現在用路人的 Q 版人偶 `sprite_w_old` 代替，和旁邊的人畫風不同；問話時畫面上也沒有大立繪。
 
 ## 0. 總表：必要 1 張
@@ -91,4 +92,4 @@ negative: lantern, food, bowl, armor, spear, straw hat, key ring, zipper, button
 - 去背後花白頭髮的細毛大致保留，不需要另外加 `overrides.json`。
 - 對照頁在 repo 外：`D:\txtToImg\更夫\成品\index.html`。
 
-**留給程式端**：照 §7 在 `case4.txt` 宣告【人物 gengfu】、拿掉 `SPOT_SPRITE` 與 `play_check.js` 的例外。
+**程式端（v2.124.1）已照 §7 接上**：`case4.txt` 宣告【人物 gengfu】，拿掉 `SPOT_SPRITE` 與 `play_check.js` 的例外。

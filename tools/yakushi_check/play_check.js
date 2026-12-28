@@ -112,7 +112,6 @@ async function every(browser, name, vp) {
     localStorage.setItem("pritest-yakushi-save", JSON.stringify(s));
   });
   await page.reload();
-  // gar_guard（案 4 的更夫）是沒有名字的路人，劇本沒有宣告人物，本來就沒有立繪
   var defs = await page.evaluate(function () { var C = window.PriTestYakushiCore; return C.CASE_ORDER.map(function (id) { var d = C.getCase(id); return { id: id, places: d.places.map(function (p) { return { id: p.id, spots: p.spots.map(function (x) { return { id: x.id, kind: x.kind }; }) }; }) }; }); });
   for (var def of defs) {
     await page.reload(); await tap('[data-ys-case="' + def.id + '"]');
@@ -156,8 +155,8 @@ async function every(browser, name, vp) {
         if (p.on !== sp.id) { errors.push(def.id + "/" + sp.id + " 點不到：" + p.on); continue; }
         await page.mouse.click(p.x, p.y); await skip(); n++;
         if (!(await count("#ys-spot-text"))) errors.push(def.id + "/" + sp.id + " 沒有反應");
-        if (sp.kind === "talk" && sp.id !== "gar_guard" && !(await count(".ys-stage-actor"))) errors.push(def.id + "/" + sp.id + " 沒有立繪");
-        if (sp.kind === "talk" && (await count('[data-ys-spot="' + sp.id + '"] .ys-hot-fig')) !== (sp.id === "gar_guard" ? 1 : 0)) errors.push(def.id + "/" + sp.id + " 說話時的小立繪不對（有大立繪就不畫，更夫沒有大立繪所以留著）");
+        if (sp.kind === "talk" && !(await count(".ys-stage-actor"))) errors.push(def.id + "/" + sp.id + " 沒有立繪");
+        if (sp.kind === "talk" && (await count('[data-ys-spot="' + sp.id + '"] .ys-hot-fig')) !== 0) errors.push(def.id + "/" + sp.id + " 說話時的小立繪不對（有大立繪就不畫）");
       }
     }
   }

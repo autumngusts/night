@@ -1312,16 +1312,13 @@
     if (mq.addEventListener) mq.addEventListener("change", syncHotAria); else if (mq.addListener) mq.addListener(syncHotAria);
   })();
   // 問話的對象站在場景上（2026-12-28）：框裡放小立繪，沒有圓點也看得到人。還沒發現的人不畫；正在說話的人已經有大立繪，不重複畫
-  // 沒有立繪的路人用地圖人偶代替
-  var SPOT_SPRITE = { gar_guard: "sprite_w_old" };   // 案 4 的更夫
   function spotFigure(run, sp) {
     if (sp.kind !== "talk") return "";
     var def = Core.getCase(run.caseId), light = caseLight(run), cls = "ys-hot-fig" + (light === "night" || light === "dusk" ? " ys-fig-" + light : "");
     var src = portraitOf(spotPerson(def, sp.id), def), cut = src && Cutout.peek(src);
     if (src && ui.spotId === sp.id && !ui.cardsOpen) return "";
     if (src) return '<img class="' + cls + (cut ? " ys-ready" : "") + '" ' + (cut ? 'src="' + esc(cut) + '"' : 'data-ys-cut="' + esc(src) + '"') + ' alt="" decoding="async">';
-    var key = hasOwn(SPOT_SPRITE, sp.id) ? SPOT_SPRITE[sp.id] : "";
-    return key && Art.sprites.indexOf(key) >= 0 ? '<span class="' + cls + ' ys-fig-sprite ys-ready" style="background-image:url(' + ART_BASE + "sprites/" + key + '.webp)"></span>' : "";
+    return "";
   }
   function hotspotHtml(run, sp, narrow) {
     var st = spotState(run, sp), p = sp.pos;
