@@ -193,11 +193,46 @@ assert.strictEqual(Core.useInfoHint(s, "lyrics"), s, "unknown hint kind is ignor
 s = Core.useInfoHint(s, "decade");
 s = Core.useInfoHint(s, "artist");
 assert.deepStrictEqual(s.current.info, { decade: true, artist: true });
+// 2026-12-30 新增的提示：分類、作品名（只有歌單有登記出處的歌）、歌名（字數 → 逐字）
+assert.strictEqual(Core.useInfoHint(s, "decade"), s, "a used hint cannot be used again");
+assert.strictEqual(Core.infoHintAvailable(s, "work"), false, "no source work registered for ja:P");
+assert.strictEqual(Core.useInfoHint(s, "work"), s, "work hint ignored when the song has none");
+s = Core.useInfoHint(s, "category");
+s = Core.useInfoHint(s, "title");
+assert.strictEqual(Core.infoHintAvailable(s, "title"), false, "one-letter title: only the length is shown");
+assert.strictEqual(Core.useInfoHint(s, "title"), s);
+assert.deepStrictEqual(s.current.info, { decade: true, artist: true, category: true, title: 1 });
 var grpBefore = JSON.parse(JSON.stringify(s.scores));
 s = Core.settle(s, { aiCorrect: true, correctIds: ["p1", "p3"] }, r);
 var grpHist = s.history[s.history.length - 1];
 assert.deepStrictEqual(grpHist.picked, ["vocal", "speed", "rhythm"], "history keeps the picked versions");
-assert.deepStrictEqual(grpHist.info, { decade: true, artist: true }, "history keeps the hints");
+assert.deepStrictEqual(grpHist.info, { decade: true, artist: true, category: true, title: 1 }, "history keeps the hints");
+
+// 歌名遮罩：空白與標點照原樣、長音「ー」算字；最多亮到剩 1 個字
+assert.strictEqual(Core.titleMask("ブルーバード", 0), "○○○○○○");
+assert.strictEqual(Core.titleMask("ブルーバード", 2), "ブル○○○○");
+assert.strictEqual(Core.titleMask("ウィーアー!", 1), "ウ○○○○!");
+assert.strictEqual(Core.titleMask("Love so sweet", 3), "Lov○ ○○ ○○○○○");
+assert.strictEqual(Core.titleLetterCount("DAN DAN 心魅かれてく"), 12);
+assert.strictEqual(Core.titleHintMax("紅蓮華"), 3, "length + 2 letters, the last one stays hidden");
+assert.strictEqual(Core.titleHintMax("炎"), 1);
+assert.strictEqual(Core.titleMask("\uD842\uDFB7野家", 1), "\uD842\uDFB7○○", "surrogate pairs count as one letter");
+var titleCfg = Object.assign({}, pickCfg, { categories: ["anime"],
+  packSongs: [{ id: "ja:紅蓮華", t: "紅蓮華", a: "LiSA", y: 2019, r: "ja", c: "anime", variants: ["original", "vocal"] }] });
+var ts = Core.createGame(titleCfg, r);
+assert.strictEqual(Core.infoHintAvailable(ts, "work"), true, "anime song has a source work");
+ts = Core.useInfoHint(ts, "work");
+assert.strictEqual(ts.current.info.work, true);
+ts = Core.useInfoHint(Core.useInfoHint(Core.useInfoHint(Core.useInfoHint(ts, "title"), "title"), "title"), "title");
+assert.strictEqual(ts.current.info.title, 3, "title hint stops before the whole title is shown");
+assert.strictEqual(Core.titleMask("紅蓮華", ts.current.info.title - 1), "紅蓮○");
+
+// 作品名：動漫／影視歌全部都有登記，而且登記的 id 都在歌單裡
+Object.keys(Songs.works).forEach(function (id) { assert.ok(Songs.byId(id), "work registered for unknown song " + id); });
+Songs.songs.forEach(function (song) {
+  if (song.c === "anime" || song.c === "screen") assert.ok(Songs.work(song.id), "missing source work: " + song.id);
+});
+assert.strictEqual(Songs.text(Songs.work("ja:紅蓮華"), "zh"), "鬼滅之刃");
 assert.strictEqual(grpHist.aiCorrect, false, "no AI bonus without a quizmaster");
 assert.deepStrictEqual(grpHist.deltas, { p1: pickCfg.scoreTable[2], p2: 0, p3: pickCfg.scoreTable[2] },
   "each correct guesser gets table[k]; hints do not change scoring");

@@ -4,7 +4,7 @@
 載入順序：yakushi_herbs.js（registry）→ yakushi_herbs_*.js（6 類藥材、藥性與用途 basics）→ yakushi_herb_notes.js（卯卯的手記）→ yakushi_herb_art.js（圖卡小圖）→ yakushi_cast.js（人物）
 → yakushi_core.js（規則）→ yakushi_map.js（地圖規則）→ yakushi_chores.js（日課規則）→ yakushi_bonds.js（支線規則）→ yakushi_items.js（採藥、調製、委託）→ yakushi_events.js（小事件）→ yakushi_scenes.js（幕間）→ yakushi_hint.js（提示）→ yakushi_guide.js（畫面教學）→ yakushi_log.js（文本回顧）→ yakushi_bgm.js（背景音樂）→ yakushi_case_*.js（案件，由劇本檔產生）
 → yakushi_calendar.js（日曆）→ yakushi_world.js（地圖、人物）→ yakushi_daily.js（日課題）→ yakushi_art.js（插圖清單）→ yakushi.js（畫面、存檔）。
-2026-11-24 依使用者需求新增；放在首頁「付款」分頁（page_shell(paid=True)）。
+2026-11-24 依使用者需求新增；原放首頁「付款」分頁，2026-12-30 使用者指定移到「1.5j」，頁面不再要求密碼。
 """
 
 from __future__ import annotations
@@ -55,7 +55,6 @@ def build_yakushi_html() -> str:
     </div>
 """
     return page_shell(
-        paid=True,
         title="少女藥師的獨語",
         body=body,
         static_prefix="../static/",

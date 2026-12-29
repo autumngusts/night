@@ -1,6 +1,6 @@
 // 我不會唱歌（utau）UI。規則全部在 utau_core.js，這裡只負責畫面、輸入、存讀檔與播放。
 // 題目遮蔽（ui.revealed）刻意不存進 state：重新整理後回到遮蔽畫面，避免其他人看到題目。
-// 進階模式：全體一起猜（沒有出題者），每題由大家挑最多 3 種版本來聽，可公開年代／歌手當提示。
+// 進階模式：全體一起猜（沒有出題者），每題由大家挑最多 3 種版本來聽，可公開年代／歌手／分類／作品名／歌名（字數→逐字）當提示。
 //   音檔從 utau_pack.js（IndexedDB 題庫包）取出。iOS 只允許在點擊當下呼叫 play()，
 //   所以每輪一開始就先把音檔放進 <audio>（prepareAudio），按鈕只做同步的 play()。
 // 夢想模式：YouTube IFrame Player API。render() 會清空 #ut-app，iframe 一被移動就會重新載入，
@@ -606,17 +606,35 @@
     // python-audio-separator（MIT）要求標示 UVR
     if (cur.variant === "backing") panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_backing_credit") }));
 
-    // 提示：公開年代或歌手
+    // 提示：年代／歌手／分類（動漫或流行等）／作品名／歌名（字數 → 一次多一個字）
     if (song && !ui.revealed) {
       var hintRow = el("div", { class: "ut-actions", id: "ut-info-hints" });
-      hintRow.appendChild(info.decade
-        ? el("span", { class: "ut-style-badge", id: "ut-info-decade", text: t("ut_info_decade", { d: Songs.decadeOf(song) }) })
-        : el("button", { type: "button", id: "ut-btn-info-decade", text: t("ut_btn_info_decade"),
-          onclick: function () { state = Core.useInfoHint(state, "decade"); save(); render(); } }));
-      hintRow.appendChild(info.artist
-        ? el("span", { class: "ut-style-badge", id: "ut-info-artist", text: t("ut_info_artist", { name: song.a }) })
-        : el("button", { type: "button", id: "ut-btn-info-artist", text: t("ut_btn_info_artist"),
-          onclick: function () { state = Core.useInfoHint(state, "artist"); save(); render(); } }));
+      var useInfo = function (kind) {
+        return function () { state = Core.useInfoHint(state, kind); save(); render(); };
+      };
+      var category = Songs.category(song.c);
+      var work = Songs.work(song.id);
+      var infoText = {
+        decade: function () { return t("ut_info_decade", { d: Songs.decadeOf(song) }); },
+        artist: function () { return t("ut_info_artist", { name: song.a }); },
+        category: function () { return t("ut_info_category", { name: category ? lt(category.name) : song.c }); },
+        work: function () { return t("ut_info_work", { name: lt(work) }); }
+      };
+      ["decade", "artist", "category", "work"].forEach(function (kind) {
+        if (kind === "work" && !work) return;
+        hintRow.appendChild(info[kind]
+          ? el("span", { class: "ut-style-badge", id: "ut-info-" + kind, text: infoText[kind]() })
+          : el("button", { type: "button", id: "ut-btn-info-" + kind, text: t("ut_btn_info_" + kind), onclick: useInfo(kind) }));
+      });
+      var titleSteps = Number(info.title) || 0;
+      if (titleSteps > 0) {
+        hintRow.appendChild(el("span", { class: "ut-style-badge ut-title-mask", id: "ut-info-title",
+          text: t("ut_info_title", { mask: Core.titleMask(song.t, titleSteps - 1), n: Core.titleLetterCount(song.t) }) }));
+      }
+      if (Core.infoHintAvailable(state, "title")) {
+        hintRow.appendChild(el("button", { type: "button", id: "ut-btn-info-title",
+          text: t(titleSteps > 0 ? "ut_btn_info_title_more" : "ut_btn_info_title"), onclick: useInfo("title") }));
+      }
       panel.appendChild(hintRow);
     }
 

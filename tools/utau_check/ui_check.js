@@ -262,6 +262,18 @@ function makeExtraPack() {
   assert.ok((await page.textContent("#ut-info-decade")).indexOf("2010") >= 0);
   await page.click("#ut-btn-info-artist");
   assert.ok((await page.textContent("#ut-info-artist")).indexOf("LiSA") >= 0);
+  // 2026-12-30 新增：分類、作品名、歌名（字數 → 逐字，最後一個字不公開）
+  await page.click("#ut-btn-info-category");
+  assert.ok((await page.textContent("#ut-info-category")).indexOf("動漫") >= 0);
+  await page.click("#ut-btn-info-work");
+  assert.ok((await page.textContent("#ut-info-work")).indexOf("鬼滅之刃") >= 0);
+  await page.click("#ut-btn-info-title");
+  assert.ok((await page.textContent("#ut-info-title")).indexOf("○○○（3 字）") >= 0, "first press shows only the length");
+  await page.click("#ut-btn-info-title");
+  assert.ok((await page.textContent("#ut-info-title")).indexOf("紅○○") >= 0);
+  await page.click("#ut-btn-info-title");
+  assert.ok((await page.textContent("#ut-info-title")).indexOf("紅蓮○") >= 0);
+  assert.strictEqual(await page.locator("#ut-btn-info-title").count(), 0, "the last letter is never given away");
   assert.strictEqual(await page.locator("#ut-song-card").count(), 0, "answer hidden before reveal");
   await page.click("#ut-btn-reveal");
   assert.strictEqual(await page.textContent(".ut-song-title"), "紅蓮華");
@@ -272,7 +284,7 @@ function makeExtraPack() {
   await page.click("#ut-btn-settle");
   s = await debugState(page);
   assert.deepStrictEqual(s.history[0].deltas, { p1: 3, p2: 0, p3: 3 });
-  assert.ok((await page.textContent("#ut-last-round")).indexOf("年代、歌手") >= 0, "history shows the info hints");
+  assert.ok((await page.textContent("#ut-last-round")).indexOf("年代、歌手、分類、作品名、歌名") >= 0, "history shows the info hints");
   assert.ok((await page.textContent("#ut-last-round")).indexOf("紅蓮華") >= 0, "answer shown after scoring");
   await page.waitForSelector("#ut-btn-play-answer:not([disabled])");
   // 讀回存在 IndexedDB 的音檔內容，確認是對的那一段

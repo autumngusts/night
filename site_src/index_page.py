@@ -33,7 +33,7 @@ _TAB_SCRIPT = """    <script>
         tabs[k].addEventListener("click", function () {
           var id = this.getAttribute("data-tab");
           if (this.hasAttribute("data-paid") && !this.classList.contains("is-active") && !payUnlocked()) {
-            var input = window.prompt(window.I18N.t("home_pay_prompt"));
+            var input = window.prompt(window.I18N.t(this.getAttribute("data-prompt") || "home_pay_prompt"));
             if (input === null) return;
             if (input !== PAY_PASSWORD) { window.alert(window.I18N.t("home_pay_wrong")); return; }
             try { localStorage.setItem(PAY_KEY, "1"); } catch (e) {}
@@ -65,9 +65,10 @@ def _tab_button(tab: dict) -> str:
         if "label_key" in tab
         else f'>{tab["label"]}'
     )
+    prompt = f' data-prompt="{tab["prompt_key"]}"' if tab.get("prompt_key") else ""
     return (
         f'      <button type="button" class="home-tab" role="tab" aria-selected="false" '
-        f'data-tab="{tab["id"]}"{" data-paid" if tab.get("paid") else ""} {label}</button>'
+        f'data-tab="{tab["id"]}"{" data-paid" if tab.get("paid") else ""}{prompt} {label}</button>'
     )
 
 

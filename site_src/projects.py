@@ -236,7 +236,7 @@ PROJECTS = [
         "href": "yakushi/index.html",
         "name_key": "project_yakushi_name",
         "desc_key": "project_yakushi_desc",
-        # 使用者指定 2026-11-24：放「付款」分頁
+        # 使用者指定 2026-11-24：放「付款」分頁；2026-12-30 移到「1.5j」
     },
     {
         "id": "chie",
@@ -254,10 +254,14 @@ PROJECT_TABS = [
     {"id": "v1_0", "label": "v1.0", "projects": ("toushou", "saigo", "dejavu", "katana", "gousei", "yellow", "mahou")},
     {"id": "v1_0j", "label": "v1.0j", "projects": ("utau",)},
     {"id": "v1_5", "label": "v1.5", "projects": ("yukimura", "reiwa", "jomon", "starv", "wanren", "jikan", "denshi")},
-    {"id": "v1_5j", "label": "1.5j", "projects": ("chie",)},
+    # 使用者指定 2026-12-30：少女藥師（yakushi）從「付款」移到 1.5j
+    {"id": "v1_5j", "label": "1.5j", "projects": ("chie", "yakushi")},
     {"id": "v2_0", "label": "v2.0", "projects": ("sennyu", "ennichi")},
-    {"id": "test", "label_key": "home_tab_test", "projects": ("izakaya", "yoi", "champ", "tour", "shutter", "nest", "maou", "isle", "phone")},
+    {"id": "test", "label_key": "home_tab_test", "projects": ("izakaya", "yoi", "champ")},
     # 使用者指定 2026-11-20：11-12 之後新完成的遊戲放「付款」分頁，輸入 nightnight 才顯示（遊戲頁本身也會要求，見 layout.page_shell(paid=True)）
-    {"id": "pay", "label_key": "home_tab_pay", "paid": True, "projects": ("tama", "kyuka", "shedan", "atelier", "inusnow", "yakushi")},
-    {"id": "abandoned", "label_key": "home_tab_abandoned", "projects": ("fist", "zombie", "natsu")},
+    {"id": "pay", "label_key": "home_tab_pay", "paid": True, "projects": ("tama", "kyuka", "shedan", "atelier", "inusnow")},
+    # 使用者指定 2026-12-30：簡介寫「【18 禁】」的遊戲集中到「秘密」分頁，同樣輸入 nightnight 才顯示（解鎖狀態與付款分頁共用）
+    {"id": "secret", "label_key": "home_tab_secret", "paid": True, "prompt_key": "home_secret_prompt",
+     "projects": ("tour", "shutter", "nest", "maou", "isle", "phone", "natsu")},
+    {"id": "abandoned", "label_key": "home_tab_abandoned", "projects": ("fist", "zombie")},
 ]

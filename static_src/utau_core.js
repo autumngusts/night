@@ -10,7 +10,9 @@
 // 進階模式（使用者指定，2026-10-18）：不輪流出題，全體一起猜。
 //   ・沒有出題者：答對人數 k 以全體玩家計，每位答對者各得 scoreTable[k]；全部答錯沒有人得分；沒有 AI 加分。
 //   ・聽法由大家挑：這首歌有、且設定有勾選的版本中，每題最多挑 MAX_PICKS 種來聽（重播已挑過的不另計）。
-//   ・提示：可公開「年代」或「歌手」（INFO_HINTS）。和伴奏提示一樣不影響計分，只在紀錄標示。
+//   ・提示：可公開「年代」「歌手」「分類（動漫或流行等）」「作品名」「歌名」（INFO_HINTS）。和伴奏提示一樣不影響計分，只在紀錄標示。
+//     2026-12-30 使用者指定：每題可以打開很多種提示。「歌名」提示可連按：第 1 次顯示字數（○○○），之後每按一次多亮一個字，
+//     最多亮到只剩 1 個字沒公開（一個字的歌名只會顯示字數）。info.title 記按了幾次。「作品名」只有歌單有登記出處的歌才有。
 // 提示（使用者指定，2026-10-17）：有提示音檔的版本（中文歌聲 → 加上伴奏），本輪播放滿 HINT_PLAYS 次後才能使用；
 //   使用提示不影響計分，只在紀錄中標示。
 (function () {
@@ -20,7 +22,9 @@
 
   var HINT_PLAYS = 5;
   var MAX_PICKS = 3;
-  var INFO_HINTS = ["decade", "artist"];
+  var INFO_HINTS = ["decade", "artist", "category", "work", "title"];
+  // 歌名提示中照原樣顯示、不算一個字的符號（空白與標點）
+  var TITLE_KEEP = /[\s\u3000・!！?？、。,，.．\-－～〜~…()（）\[\]「」『』&＆×\/／'"’:：;；☆★♪#°]/;
 
   function rand(rng) { return rng ? rng() : Math.random(); }
 
@@ -279,12 +283,50 @@
     return s;
   }
 
-  // 公開年代或歌手
+  // 歌名切成一個個字（ES5：手動處理代理對）
+  function titleChars(title) {
+    return String(title || "").match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+  }
+
+  // 歌名中要藏起來的字數（不含空白與標點）
+  function titleLetterCount(title) {
+    return titleChars(title).filter(function (ch) { return !TITLE_KEEP.test(ch); }).length;
+  }
+
+  // 「歌名」提示最多能按幾次：1（字數）＋最多亮到只剩 1 個字
+  function titleHintMax(title) {
+    return 1 + Math.max(0, titleLetterCount(title) - 1);
+  }
+
+  // 歌名遮罩：前 revealed 個字公開，其餘以 ○ 代替；空白與標點照原樣
+  function titleMask(title, revealed) {
+    var n = 0;
+    return titleChars(title).map(function (ch) {
+      if (TITLE_KEEP.test(ch)) return ch;
+      n++;
+      return n <= revealed ? ch : "○";
+    }).join("");
+  }
+
+  // 這一題能不能（再）使用某種提示
+  function infoHintAvailable(state, kind) {
+    var cur = state.current;
+    if (INFO_HINTS.indexOf(kind) < 0 || !cur || !cur.songId) return false;
+    var song = findPackSong(state.config, cur.songId);
+    if (!song) return false;
+    var info = cur.info || {};
+    if (kind === "title") return (Number(info.title) || 0) < titleHintMax(song.t);
+    if (info[kind]) return false;
+    if (kind === "work") return !!(Songs && Songs.work && Songs.work(song.id));
+    return true;
+  }
+
+  // 公開一種提示（年代／歌手／分類／作品名；歌名每次多公開一步）
   function useInfoHint(state, kind) {
-    if (INFO_HINTS.indexOf(kind) < 0 || !state.current || !state.current.songId) return state;
+    if (!infoHintAvailable(state, kind)) return state;
     var s = clone(state);
     s.current.info = s.current.info || {};
-    s.current.info[kind] = true;
+    s.current.info[kind] = kind === "title" ? (Number(s.current.info.title) || 0) + 1 : true;
     return s;
   }
 
@@ -350,6 +392,11 @@
     picksLeft: picksLeft,
     pickVariant: pickVariant,
     useInfoHint: useInfoHint,
+    infoHintAvailable: infoHintAvailable,
+    titleChars: titleChars,
+    titleLetterCount: titleLetterCount,
+    titleHintMax: titleHintMax,
+    titleMask: titleMask,
     songPool: songPool,
     findPackSong: findPackSong,
     setDream: setDream,

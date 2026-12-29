@@ -186,7 +186,7 @@ characters/index.html?game=<id>
 
 ## 4.3.1 「付款」分頁的遊戲（2026-11-20 起）
 
-tama、kyuka、shedan、atelier、inusnow、yakushi 在首頁的「付款」分頁，頁面本身也會先用 `window.prompt` 問密碼
+tama、kyuka、shedan、atelier、inusnow 在首頁的「付款」分頁，頁面本身也會先用 `window.prompt` 問密碼
 （`nightnight`，`site_src/layout.py` 的 `PAY_PASSWORD`），答錯或沒處理 dialog 就會被導回首頁。
 Playwright 測試在開頁前先寫入解鎖旗標：
 
@@ -195,6 +195,9 @@ await page.addInitScript(function () { localStorage.setItem("pritest-pay-unlocke
 ```
 
 新遊戲要放進付款分頁時：`projects.py` 的 `pay` 分頁加入 id，頁面的 `page_shell(...)` 加上 `paid=True`。
+
+yakushi 於 2026-12-30 移到「1.5j」分頁，頁面不再問密碼。
+同日新增「秘密」分頁（簡介寫【18 禁】的 tour、shutter、nest、maou、isle、phone、natsu）：只有首頁分頁要輸入 `nightnight`（與付款分頁共用解鎖旗標），遊戲頁本身沒有加 `paid=True`，仍各自有 18+ 確認畫面。
 
 ## 4.4 不要手工建立不完整 state
 
