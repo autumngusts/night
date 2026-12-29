@@ -35,7 +35,9 @@ function crc32(buf) {
   for (var i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
-function storedZip(files) {
+function u64(buf, value, at) { buf.writeUInt32LE(value % 4294967296, at); buf.writeUInt32LE(Math.floor(value / 4294967296), at + 4); }
+// zip64＝true：模擬 Python zipfile 超過 2GB 的輸出（位置欄填 0xFFFFFFFF、真值放 ZIP64 extra；EOCD 也改由 ZIP64 EOCD 記錄）
+function storedZip(files, zip64) {
   var locals = [];
   var centrals = [];
   var offset = 0;
@@ -49,19 +51,37 @@ function storedZip(files) {
     lh.writeUInt16LE(name.length, 26);
     locals.push(lh, name, data);
     var ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x800, 8);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(zip64 ? 45 : 20, 4); ch.writeUInt16LE(zip64 ? 45 : 20, 6); ch.writeUInt16LE(0x800, 8);
     ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24);
-    ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(offset, 42);
-    centrals.push(ch, name);
+    ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(zip64 ? 0xffffffff : offset, 42);
+    if (zip64) {
+      var extra = Buffer.alloc(12);
+      extra.writeUInt16LE(0x0001, 0); extra.writeUInt16LE(8, 2); u64(extra, offset, 4);
+      ch.writeUInt16LE(extra.length, 30);
+      centrals.push(ch, name, extra);
+    } else {
+      centrals.push(ch, name);
+    }
     offset += 30 + name.length + data.length;
   });
   var cd = Buffer.concat(centrals);
   var end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
-  return Buffer.concat(locals.concat([cd, end]));
+  end.writeUInt32LE(0x06054b50, 0);
+  if (!zip64) {
+    end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+    end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat(locals.concat([cd, end]));
+  }
+  end.writeUInt16LE(0xffff, 8); end.writeUInt16LE(0xffff, 10);
+  end.writeUInt32LE(0xffffffff, 12); end.writeUInt32LE(0xffffffff, 16);
+  var rec = Buffer.alloc(56);
+  rec.writeUInt32LE(0x06064b50, 0); u64(rec, 44, 4); rec.writeUInt16LE(45, 12); rec.writeUInt16LE(45, 14);
+  u64(rec, files.length, 24); u64(rec, files.length, 32); u64(rec, cd.length, 40); u64(rec, offset, 48);
+  var loc = Buffer.alloc(20);
+  loc.writeUInt32LE(0x07064b50, 0); u64(loc, offset + cd.length, 8); loc.writeUInt32LE(1, 16);
+  return Buffer.concat(locals.concat([cd, rec, loc, end]));
 }
-function makeTestPack() {
+function makeTestPack(zip64) {
   var variants = ["original", "instrumental", "vocal", "other", "guitar", "speed", "chip", "vocal_rev", "rhythm", "reverse",
     "zh_read", "zh_sing", "zh_sing_inst", "ja_sing", "ja_sing_inst", "acap_full", "acap_bass", "acap_bbox"];  // zh_read：舊包才有，遊戲要忽略
   var songs = [
@@ -80,8 +100,8 @@ function makeTestPack() {
   });
   var manifest = { format: "pritest-utau-pack", version: 1, clipSeconds: 15, songs: songs };
   files.unshift({ name: "manifest.json", data: Buffer.from(JSON.stringify(manifest), "utf8") });
-  var file = path.join(os.tmpdir(), "utau_test_pack.zip");
-  fs.writeFileSync(file, storedZip(files));
+  var file = path.join(os.tmpdir(), zip64 ? "utau_test_pack_zip64.zip" : "utau_test_pack.zip");
+  fs.writeFileSync(file, storedZip(files, zip64));
   return file;
 }
 
@@ -102,6 +122,7 @@ function makeExtraPack() {
 (async function main() {
   var packFile = makeTestPack();
   var extraFile = makeExtraPack();
+  var zip64File = makeTestPack(true);
   var browser = await chromium.launch();
   var page = await browser.newPage();
   var errors = [];
@@ -457,6 +478,26 @@ function makeExtraPack() {
   assert.ok(lemon.indexOf("vocal") < 0 && lemon.indexOf("instrumental") >= 0, "missing clip is not listed");
   await dropClip("clips/bbb/original.m4a");
   assert.strictEqual(await variantsOf("ja:Lemon"), null, "a song without its original is not drawn");
+
+  // ================= ZIP64：超過 2GB 的整包（Python 的 ZIP64_LIMIT）要能匯入（2026-12-29 修正「無效題庫包」） =================
+  await p2.click("#ut-btn-pack-clear");
+  await p2.click("#ut-btn-pack-clear");
+  await p2.waitForFunction(function () { return document.getElementById("ut-pack-status").textContent.indexOf("0") >= 0; });
+  await p2.setInputFiles("#ut-pack-file", []);
+  await p2.setInputFiles("#ut-pack-file", zip64File);
+  await p2.waitForFunction(function () {
+    var m = document.getElementById("ut-pack-msg");
+    return m && (m.textContent.indexOf("已匯入 2") >= 0 || m.textContent.indexOf("有效") >= 0);
+  });
+  assert.ok((await p2.textContent("#ut-pack-msg")).indexOf("已匯入 2") >= 0, "zip64 pack imports");
+  assert.ok((await variantsOf("ja:Lemon")).indexOf("vocal") >= 0, "zip64 pack lists every variant");
+  var zip64Clip = await p2.evaluate(function () {
+    return window.PriTestUtauPack.list().then(function (l) {
+      var song = l.filter(function (x) { return x.id === "ja:Lemon"; })[0];
+      return window.PriTestUtauPack.getClip(song, "acap_bbox").then(function (b) { return b.text(); });
+    });
+  });
+  assert.strictEqual(zip64Clip, "fake-audio-bbb-acap_bbox", "zip64 offsets point at the right clip");
   await ctx.close();
 
   assert.deepStrictEqual(errors, []);

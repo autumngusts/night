@@ -57,32 +57,77 @@
     return new TextDecoder("utf-8").decode(bytes);
   }
 
-  // 回傳 { name: { offset, size } }（offset 是資料本體在檔案中的位置）
-  function readZipIndex(file) {
+  // 64 位元整數（little-endian）；題庫包遠小於 2^53，用 Number 不會失準
+  function getUint64(view, offset) {
+    return view.getUint32(offset, true) + view.getUint32(offset + 4, true) * 4294967296;
+  }
+
+  var MAX32 = 0xffffffff;
+
+  // 找出中央目錄：一般 zip 讀 EOCD；筆數或位置填了上限值時改讀 ZIP64 EOCD（超過 4GB 的包）
+  function readCentralInfo(file) {
     var tailSize = Math.min(file.size, 65557);
-    return readBytes(file.slice(file.size - tailSize)).then(function (tail) {
+    var tailStart = file.size - tailSize;
+    return readBytes(file.slice(tailStart)).then(function (tail) {
       var eocd = -1;
       for (var i = tail.byteLength - 22; i >= 0; i--) {
         if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
       }
       if (eocd < 0) throw new Error("ut_err_pack_format");
-      var count = tail.getUint16(eocd + 10, true);
-      var cdSize = tail.getUint32(eocd + 12, true);
-      var cdOffset = tail.getUint32(eocd + 16, true);
-      return readBytes(file.slice(cdOffset, cdOffset + cdSize)).then(function (cd) {
+      var info = {
+        count: tail.getUint16(eocd + 10, true),
+        size: tail.getUint32(eocd + 12, true),
+        offset: tail.getUint32(eocd + 16, true)
+      };
+      var locator = eocd - 20;
+      var needs64 = info.count === 0xffff || info.size === MAX32 || info.offset === MAX32;
+      if (!needs64 || locator < 0 || tail.getUint32(locator, true) !== 0x07064b50) return info;
+      var recordAt = getUint64(tail, locator + 8);
+      return readBytes(file.slice(recordAt, recordAt + 56)).then(function (rec) {
+        if (rec.getUint32(0, true) !== 0x06064b50) throw new Error("ut_err_pack_format");
+        return { count: getUint64(rec, 32), size: getUint64(rec, 40), offset: getUint64(rec, 48) };
+      });
+    });
+  }
+
+  // 回傳 { name: { offset, size } }（offset 是資料本體在檔案中的位置）
+  // 2026-12-29：超過 2GB 的包（Python zipfile 的 ZIP64_LIMIT）裡，位置在 2GB 之後的檔案，
+  // 中央目錄的位置欄填 0xFFFFFFFF、真正的值放在 ZIP64 extra（0x0001）；不讀的話整包會被判成無效
+  function readZipIndex(file) {
+    return readCentralInfo(file).then(function (info) {
+      return readBytes(file.slice(info.offset, info.offset + info.size)).then(function (cd) {
         var entries = [];
         var p = 0;
-        for (var n = 0; n < count; n++) {
+        for (var n = 0; n < info.count; n++) {
           if (cd.getUint32(p, true) !== 0x02014b50) throw new Error("ut_err_pack_format");
           var method = cd.getUint16(p + 10, true);
-          var size = cd.getUint32(p + 20, true);
+          var csize = cd.getUint32(p + 20, true);
+          var usize = cd.getUint32(p + 24, true);
           var nameLen = cd.getUint16(p + 28, true);
           var extraLen = cd.getUint16(p + 30, true);
           var commentLen = cd.getUint16(p + 32, true);
           var local = cd.getUint32(p + 42, true);
           var name = decodeName(cd, p + 46, nameLen);
+          if (usize === MAX32 || csize === MAX32 || local === MAX32) {
+            // ZIP64 extra：依序只放「填了上限值」的欄位（原始大小 → 壓縮後大小 → 本地檔頭位置）
+            var q = p + 46 + nameLen;
+            var end = q + extraLen;
+            while (q + 4 <= end) {
+              var id = cd.getUint16(q, true);
+              var len = cd.getUint16(q + 2, true);
+              if (id === 0x0001) {
+                var r = q + 4;
+                if (usize === MAX32) { usize = getUint64(cd, r); r += 8; }
+                if (csize === MAX32) { csize = getUint64(cd, r); r += 8; }
+                if (local === MAX32) { local = getUint64(cd, r); r += 8; }
+                break;
+              }
+              q += 4 + len;
+            }
+            if (csize === MAX32 || local === MAX32) throw new Error("ut_err_pack_format");
+          }
           if (method !== 0) throw new Error("ut_err_pack_compressed");
-          entries.push({ name: name, size: size, local: local });
+          entries.push({ name: name, size: csize, local: local });
           p += 46 + nameLen + extraLen + commentLen;
         }
         // 本地檔頭的檔名／extra 長度可能與中央目錄不同，要逐一讀
