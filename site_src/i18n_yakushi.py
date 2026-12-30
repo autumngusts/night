@@ -58,6 +58,7 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_q_submit", "這樣對得上"),
     ("ys_q_clear", "重選"),
     ("ys_q_miss", "……好像不是這樣。"),
+    ("ys_q_crossed", "{name}（確定不是）"),
     ("ys_q_gain", "得到推論：{name}"),
     ("ys_q_gain_card", "得到：{name}"),
     ("ys_press_to", "對「{name}」出示卡片追問："),

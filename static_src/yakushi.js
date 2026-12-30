@@ -1522,6 +1522,11 @@
         }
         h += '</div><p class="ys-note">' + esc(t("ys_q_pick", { n: cur.slots })) + '</p><div class="ys-tabs">';
         run.cards.forEach(function (c) {
+          if (cur.crossed.indexOf(c) >= 0) {   // 答錯過、確定不是的卡：劃叉、不能選
+            h += '<button type="button" class="ys-btn ys-board-card ys-q-crossed" disabled aria-label="' + esc(t("ys_q_crossed", { name: cardName(def, c) })) + '">' +
+              '<span class="ys-q-x" aria-hidden="true">✕</span>' + esc(cardName(def, c)) + "</button>";
+            return;
+          }
           h += '<button type="button" class="ys-btn ys-board-card' + (ui.qPick.indexOf(c) >= 0 ? " ys-selected" : "") + '" data-ys-q-card="' + esc(c) + '">' + esc(cardName(def, c)) + "</button>";
         });
         h += '</div><p id="ys-q-feedback" class="ys-spot-text">' + (ui.qFeedback ? (speakerName(ui.qFeedback) ? "<b>" + esc(speakerName(ui.qFeedback)) + "</b>　" : "") + esc(ui.qFeedback.text) : "") + "</p>" +
@@ -1541,7 +1546,7 @@
     }
     if (d.ysQCard) {
       var cur = Core.puzzleList(run).filter(function (q) { return q.id === ui.q; })[0];
-      if (!cur || cur.solved) return true;
+      if (!cur || cur.solved || cur.crossed.indexOf(d.ysQCard) >= 0) return true;
       var i = ui.qPick.indexOf(d.ysQCard);
       if (i >= 0) ui.qPick.splice(i, 1); else if (ui.qPick.length < cur.slots) ui.qPick.push(d.ysQCard);
       ui.qFeedback = null; render(); return true;
@@ -2085,14 +2090,14 @@
     showAsk(t("ys_restart_confirm"), function () { restartNow(id); });
   }
   function restartNow(id) {
-    var old = state.cases[id] && state.cases[id].run, seen = !!(old && old.hintSeen === true);
+    var old = state.cases[id] && state.cases[id].run, seen = !!(old && old.hintSeen === true), qx = old && old.qx ? JSON.parse(JSON.stringify(old.qx)) : null;
     ui.caseId = id; clearSpot(); ui.cardsOpen = false; ui.hoursOutShown = false;
     resetNotesUi();
     resetLabUi();
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
     beginCase(id);
-    var run = state.cases[id] && state.cases[id].run;   // 重新調查還在同一章：看過提示的「！」標記保留到結案
-    if (seen && run && run.phase !== "done") { run.hintSeen = true; save(); }
+    var run = state.cases[id] && state.cases[id].run;   // 重新調查還在同一章：看過提示的「！」標記、疑點劃叉保留到結案
+    if (run && run.phase !== "done" && (seen || qx)) { if (seen) run.hintSeen = true; if (qx) run.qx = qx; save(); }
   }
   // 時辰用完、手上的卡還不夠結案、而且還有路可查：卯卯覺得自己看得不夠仔細，追加 Core.EXTRA_HOURS 時辰回去調查。
   // 每次時辰用完都重新判斷（2026-12-30 使用者指定）。追加了就播自言自語並回傳 true。

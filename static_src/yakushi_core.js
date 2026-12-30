@@ -260,7 +260,7 @@
       caseId: caseId, hours: hours, stamina: START_STAMINA, trust: START_TRUST, place: def.startPlace,
       cards: (def.startCards || []).slice(), done: {}, identified: {}, tested: {}, patients: {},
       board: { who: null, what: null, how: null, why: null, deep: null },
-      solved: {}, qtries: {}, skits: {}, pressed: {},
+      solved: {}, qtries: {}, qx: {}, skits: {}, pressed: {},
       submits: 0, mispresent: 0, accuseFails: 0, accuseStep: 0, phase: "investigate", result: null,
       world: world, spent: 0, synced: 0, followed: {},
       // M3b：實際開始的日子（晚開始時，案件第 N 天從這天算）。回顧模式沿用上一次的，地圖上的日程覆寫才不會跳回日曆日
@@ -336,13 +336,15 @@
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
+  // 劃叉的卡一律排除正解：以後劇本改了正解，舊存檔劃叉過的卡也不會卡關
+  function crossedOf(run, q) { return (run.qx[q.id] || []).filter(function (c) { return q.answer.indexOf(c) < 0; }); }
   function puzzleVisible(run, q) { return (q.requires || []).every(function (c) { return has(run, c); }); }
   // puzzleList(run) → [{id, question, hint, slots, required, solved, tries, gives}]（只列已出現的）
   function puzzleList(run) {
     var def = getCase(run.caseId), req = def.requiredPuzzles || [];
     return (def.puzzles || []).filter(function (q) { return puzzleVisible(run, q); }).map(function (q) {
       return { id: q.id, question: q.question, hint: q.hint || "", slots: q.answer.length, required: req.indexOf(q.id) >= 0,
-        solved: !!run.solved[q.id], tries: run.qtries[q.id] || 0, answer: run.solved[q.id] ? q.answer.slice() : null, gives: q.gives.slice() };
+        solved: !!run.solved[q.id], tries: run.qtries[q.id] || 0, crossed: crossedOf(run, q), answer: run.solved[q.id] ? q.answer.slice() : null, gives: q.gives.slice() };
     });
   }
   function requiredLeft(run) {
@@ -357,13 +359,18 @@
     if (run.solved[qid]) return { error: "done" };
     if (!Array.isArray(cardIds) || cardIds.length !== q.answer.length) return { error: "count" };
     if (cardIds.some(function (c, i) { return !has(run, c) || cardIds.indexOf(c) !== i; })) return { error: "card" };
+    var crossed = crossedOf(run, q);
+    if (cardIds.some(function (c) { return crossed.indexOf(c) >= 0; })) return { error: "crossed" };
     if (sameSet(cardIds, q.answer)) {
       run.solved[qid] = true;
       q.gives.forEach(function (c) { addCard(run, c); });
       return { ok: true, hit: true, gives: q.gives.slice(), lines: q.lines || [] };
     }
     run.qtries[qid] = (run.qtries[qid] || 0) + 1;
-    return { ok: true, hit: false, miss: q.miss || null };
+    // 答錯時，選的卡裡不在正解中的「絕對不是」：記下來，之後劃叉、不能再選；選對的那張維持原樣，不洩漏答案（2026-12-30 使用者指定）
+    var wrong = cardIds.filter(function (c) { return q.answer.indexOf(c) < 0 && crossed.indexOf(c) < 0; });
+    run.qx[qid] = crossed.concat(wrong);
+    return { ok: true, hit: false, miss: q.miss || null, crossed: wrong };
   }
 
   // ---- 小劇場（§3.4）：條件成立就播一次。「查看 X 前」由 visit() 回傳，其餘由畫面在每次重繪前呼叫 takeSkits() ----
@@ -736,8 +743,12 @@
       if (typeof st.level !== "number" || !(st.level >= 0)) st.level = 0;
       st.cured = st.cured === true; st.lost = st.lost === true;
     });
-    ["solved", "qtries", "skits", "pressed", "followed"].forEach(function (k) {   // M1（followed 是 M3b） 以前的存檔沒有這些欄位
+    ["solved", "qtries", "qx", "skits", "pressed", "followed"].forEach(function (k) {   // qx：疑點答錯劃叉的卡（2026-12-30）   // M1（followed 是 M3b） 以前的存檔沒有這些欄位
       if (!run[k] || typeof run[k] !== "object" || Array.isArray(run[k])) run[k] = {};
+    });
+    Object.keys(run.qx).forEach(function (k) {
+      var q = findPuzzle(def, k);
+      run.qx[k] = q && Array.isArray(run.qx[k]) ? run.qx[k].filter(function (c, i, a) { return typeof c === "string" && a.indexOf(c) === i && q.answer.indexOf(c) < 0; }) : [];
     });
     run.world = run.world === true;                                  // M3a 以前的存檔沒有這些欄位
     if (typeof run.spent !== "number" || !(run.spent >= 0)) run.spent = 0;

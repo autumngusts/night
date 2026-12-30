@@ -477,6 +477,28 @@ var MCASE = Object.assign({}, TCASE, {
 Core.registerCase(MCASE);
 function m1Run() { var s = Core.newSave(); s.unlocked.push("case_m1"); return Core.startCase(s, "case_m1"); }
 
+test("疑點答錯：選的卡裡不在正解中的劃叉，選對的那張不劃（2026-12-30）", function () {
+  var run = m1Run();
+  Core.visit(run, "s_sick"); Core.visit(run, "s_talk"); Core.move(run, "p2"); Core.visit(run, "s_led");
+  var wrong = run.cards.filter(function (c) { return c !== "sym" && c !== "p_eu"; })[0];
+  assert.ok(wrong, "手上要有一張不是正解的卡");
+  var miss = Core.answerPuzzle(run, "q1", ["sym", wrong]);
+  assert.strictEqual(miss.hit, false);
+  assert.deepStrictEqual(miss.crossed, [wrong]);
+  assert.deepStrictEqual(Core.puzzleList(run)[0].crossed, [wrong], "只劃叉確定不是的，選對的 sym 不劃");
+  assert.strictEqual(Core.answerPuzzle(run, "q1", ["p_eu", wrong]).error, "crossed", "劃叉的卡不能再交");
+  assert.strictEqual(run.qtries.q1, 1, "被擋下的不算一次作答");
+  var copy = JSON.parse(JSON.stringify(run)); copy.qx.q1.push(wrong, 5); Core.normalizeRun(MCASE, copy);
+  assert.deepStrictEqual(copy.qx.q1, [wrong], "存檔正規化：去重、去掉不是字串的");
+  copy.qx.q1.push("sym"); Core.normalizeRun(MCASE, copy);
+  assert.deepStrictEqual(copy.qx.q1, [wrong], "劇本改了正解時，劃叉過的正解卡要拿掉，不能卡關");
+  run.qx.q1.push("p_eu");
+  assert.deepStrictEqual(Core.puzzleList(run)[0].crossed, [wrong], "顯示與作答也排除正解");
+  run.qx.q1.pop();
+  delete copy.qx; Core.normalizeRun(MCASE, copy); assert.deepStrictEqual(copy.qx, {}, "舊存檔沒有 qx");
+  assert.strictEqual(Core.answerPuzzle(run, "q1", ["sym", "p_eu"]).hit, true);
+});
+
 test("M1 疑點：出現條件、答錯不扣時辰、答對得推論卡並打開裡層調查點", function () {
   var run = m1Run();
   assert.deepStrictEqual(Core.puzzleList(run), [], "還沒有 sym 時不出現");

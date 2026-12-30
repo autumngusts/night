@@ -131,6 +131,12 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   });
   var fb = await page.textContent("#ys-q-feedback");
   assert.ok(missText && fb.indexOf(missText.replace(/^[（(]|[)）]$/g, "").slice(0, 6)) >= 0, "答錯要顯示劇本的答錯台詞：" + fb);
+  // 答錯後：選的卡裡確定不是的劃叉、不能選；選對的那張維持原樣（2026-12-30）
+  assert.strictEqual(await page.locator('.ys-q-crossed').count(), 1, "只劃叉一張");
+  assert.ok((await page.textContent(".ys-q-crossed")).indexOf("✕") >= 0);
+  assert.strictEqual(await page.locator('[data-ys-q-card="inf_stew"]').count(), 0, "inf_stew 不能再選");
+  assert.strictEqual(await page.locator('[data-ys-q-card="ev_ledger"]').count(), 1, "選對的 ev_ledger 不劃叉");
+  assert.deepStrictEqual((await run()).qx.q_cheap, ["inf_stew"]);
   await tap('[data-ys-q-card="ev_ledger"]'); await tap('[data-ys-q-card="ev_tuber"]');
   await tap("#ys-q-submit");
   await tap("#ys-story-skip");

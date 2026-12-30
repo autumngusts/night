@@ -477,3 +477,7 @@ html:has(#ys-app.ys-full) { overflow: hidden; }
 .ys-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 @keyframes ys-bang-pop { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 @media (prefers-reduced-motion: reduce) { .ys-hot .ys-bang { animation: none; } }
+/* 疑點答錯過、確定不是的卡：劃叉、不能選（2026-12-30 使用者指定） */
+.ys-board-card.ys-q-crossed { opacity: .55; text-decoration: line-through; text-decoration-color: var(--ys-red); cursor: not-allowed; }
+.ys-q-x { display: inline-block; margin-right: .3em; font-weight: bold; color: var(--ys-red); text-decoration: none; }
+@media (prefers-color-scheme: dark) { .ys-q-x { color: #e0706a; } .ys-board-card.ys-q-crossed { text-decoration-color: #e0706a; } }
