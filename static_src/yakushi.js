@@ -237,7 +237,7 @@
     return '<div class="ys-clock-bar"><span id="ys-clock">' + esc(clockText(state.time)) + "</span>" +
       (dl ? '<span id="ys-deadline">' + esc(t("ys_deadline", { day: dl.day, slot: t("ys_slot_" + dl.slot) })) + "</span>" : "") + "</div>";
   }
-  // 休息／睡覺把案件的期限用完時，提示「時辰到了」；還缺線索又查得到時，回案件會追加時辰（openCase → extendIfShort），改說會再多查
+  // 休息／睡覺把案件的期限用完時，提示「時辰到了」；還缺線索又查得到時，回案件會問要不要追加時辰（openCase → extendIfShort），改說可以追加
   function dayNoteAfter(key) {
     var ar = Core.activeRun(state);
     if (!(ar && ar.phase === "board" && ar.hours === 0)) return t(key);
@@ -931,17 +931,20 @@
   // ===== 畫面內的確認框（2026-12-22）=====
   // 不用 window.confirm：瀏覽器的對話框會退出全畫面。直接加在 #ys-app 上，不重繪
   var ask = null;
-  function showAsk(text, yes) {
+  // opts：{ yesKey, noKey, no }。no 在按「取消」、點背景、按 Esc 時呼叫
+  function showAsk(text, yes, opts) {
+    opts = opts || {};
     closeAsk();
-    ask = { yes: yes, back: document.activeElement };
+    ask = { yes: yes, no: opts.no || null, back: document.activeElement };
     var box = document.createElement("div");
     box.id = "ys-ask"; box.className = "ys-ask";
     box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "ys-ask-text");
-    box.innerHTML = '<div class="ys-panel ys-ask-box"><p id="ys-ask-text">' + esc(text) + '</p><div class="ys-row"><button type="button" class="ys-btn" id="ys-ask-no">' + esc(t("ys_ask_no")) +
-      '</button><button type="button" class="ys-btn ys-btn-main" id="ys-ask-yes">' + esc(t("ys_ask_yes")) + "</button></div></div>";
+    box.innerHTML = '<div class="ys-panel ys-ask-box"><p id="ys-ask-text">' + esc(text) + '</p><div class="ys-row"><button type="button" class="ys-btn" id="ys-ask-no">' + esc(t(opts.noKey || "ys_ask_no")) +
+      '</button><button type="button" class="ys-btn ys-btn-main" id="ys-ask-yes">' + esc(t(opts.yesKey || "ys_ask_yes")) + "</button></div></div>";
     appEl.appendChild(box);
     document.getElementById("ys-ask-no").focus();
   }
+  function askNo() { var no = ask && ask.no; closeAsk(); if (no) no(); }
   function closeAsk() {
     var box = document.getElementById("ys-ask"), a = ask;
     ask = null;
@@ -1130,6 +1133,7 @@
       }
       case "wait": return [pre, t("ys_hint_wait", { place: place })];
       case "restart": return ["", t("ys_board_short_out")];
+      case "extend": return ["", t("ys_board_short_extend")];
       default: return ["", t("ys_hint_" + st.type)];   // board、submit
     }
   }
@@ -1254,7 +1258,7 @@
   function onKey(e) {
     var isEsc = e.key === "Escape" || e.keyCode === 27;
     if (ask) {
-      if (isEsc) { e.preventDefault(); closeAsk(); }
+      if (isEsc) { e.preventDefault(); askNo(); }
       else if (e.key === "Tab") {
         e.preventDefault();
         document.getElementById(document.activeElement && document.activeElement.id === "ys-ask-no" ? "ys-ask-yes" : "ys-ask-no").focus();
@@ -1522,12 +1526,10 @@
         }
         h += '</div><p class="ys-note">' + esc(t("ys_q_pick", { n: cur.slots })) + '</p><div class="ys-tabs">';
         run.cards.forEach(function (c) {
-          if (cur.crossed.indexOf(c) >= 0) {   // 答錯過、確定不是的卡：劃叉、不能選
-            h += '<button type="button" class="ys-btn ys-board-card ys-q-crossed" disabled aria-label="' + esc(t("ys_q_crossed", { name: cardName(def, c) })) + '">' +
-              '<span class="ys-q-x" aria-hidden="true">✕</span>' + esc(cardName(def, c)) + "</button>";
-            return;
-          }
-          h += '<button type="button" class="ys-btn ys-board-card' + (ui.qPick.indexOf(c) >= 0 ? " ys-selected" : "") + '" data-ys-q-card="' + esc(c) + '">' + esc(cardName(def, c)) + "</button>";
+          // 答錯過、確定不是的卡：劃叉變淡，讓人第一眼不想按；仍然可以選（2026-12-30 使用者指定）
+          var x = cur.crossed.indexOf(c) >= 0;
+          h += '<button type="button" class="ys-btn ys-board-card' + (x ? " ys-q-crossed" : "") + (ui.qPick.indexOf(c) >= 0 ? " ys-selected" : "") + '" data-ys-q-card="' + esc(c) + '"' +
+            (x ? ' aria-label="' + esc(t("ys_q_crossed", { name: cardName(def, c) })) + '"' : "") + ">" + (x ? '<span class="ys-q-x" aria-hidden="true">✕</span>' : "") + esc(cardName(def, c)) + "</button>";
         });
         h += '</div><p id="ys-q-feedback" class="ys-spot-text">' + (ui.qFeedback ? (speakerName(ui.qFeedback) ? "<b>" + esc(speakerName(ui.qFeedback)) + "</b>　" : "") + esc(ui.qFeedback.text) : "") + "</p>" +
           '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" id="ys-q-submit"' + (ui.qPick.length === cur.slots ? "" : " disabled") + ">" + esc(t("ys_q_submit")) + "</button>" +
@@ -1546,7 +1548,7 @@
     }
     if (d.ysQCard) {
       var cur = Core.puzzleList(run).filter(function (q) { return q.id === ui.q; })[0];
-      if (!cur || cur.solved || cur.crossed.indexOf(d.ysQCard) >= 0) return true;
+      if (!cur || cur.solved) return true;
       var i = ui.qPick.indexOf(d.ysQCard);
       if (i >= 0) ui.qPick.splice(i, 1); else if (ui.qPick.length < cur.slots) ui.qPick.push(d.ysQCard);
       ui.qFeedback = null; render(); return true;
@@ -1587,7 +1589,7 @@
   function boardShortHtml(run) {
     if (run.phase === "board" && run.hours > 0 && !run.submits) return "";
     if (!Core.boardShort(run)) return "";
-    return '<p id="ys-board-short" class="ys-note ys-board-short">' + esc(t(!(run.hours > 0) ? "ys_board_short_out" : run.phase === "accuse" ? "ys_accuse_short_back" : "ys_board_short_back")) + "</p>";
+    return '<p id="ys-board-short" class="ys-note ys-board-short">' + esc(t(!(run.hours > 0) ? (canExtend(run) ? "ys_board_short_extend" : "ys_board_short_out") : run.phase === "accuse" ? "ys_accuse_short_back" : "ys_board_short_back")) + "</p>";
   }
   function screenBoard() {
     var run = curRun(), def = curDef();
@@ -1603,6 +1605,7 @@
     });
     var side = '<button type="button" class="ys-btn ys-btn-main" id="ys-submit">' + esc(t("ys_submit")) + "</button>" +
       (run.phase === "board" && run.hours > 0 ? smallBtn("ys-board-back", "ys_board_back") : "") +
+      (canExtend(run) ? smallBtn("ys-extend", "ys_extend_btn") : "") +
       notesBtn(run, def) + smallBtn("ys-restart", "ys_restart", false, true) + smallBtn("ys-back-title", "ys_back_title", false, true);
     return workHtml({ kind: "board", run: run, hud: hoursBar(run), face: maomaoFace(["think"]), over: h + "</div></div>", side: side });
   }
@@ -2099,17 +2102,27 @@
     var run = state.cases[id] && state.cases[id].run;   // 重新調查還在同一章：看過提示的「！」標記、疑點劃叉保留到結案
     if (run && run.phase !== "done" && (seen || qx)) { if (seen) run.hintSeen = true; if (qx) run.qx = qx; save(); }
   }
-  // 時辰用完、手上的卡還不夠結案、而且還有路可查：卯卯覺得自己看得不夠仔細，追加 Core.EXTRA_HOURS 時辰回去調查。
-  // 每次時辰用完都重新判斷（2026-12-30 使用者指定）。追加了就播自言自語並回傳 true。
+  // 時辰用完、手上的卡還不夠結案、而且還有路可查：問玩家要不要追加 Core.EXTRA_HOURS 時辰（評價會下降）。
+  // 每次時辰用完都重新判斷（2026-12-30 使用者指定）。問了就回傳 true；同意才由 doExtend 播自言自語並回到調查。
+  // 時辰用完時先問玩家要不要追加（評價會下降，2026-12-30 使用者指定）；不要就進推理板，推理板上還有「追加時辰」鍵。
+  function canExtend(run) { return !!run && run.phase === "board" && run.hours === 0 && Hint.canRecover(state, run); }
+  function askExtend(run, back) {
+    showAsk(t("ys_extend_ask", { n: Core.EXTRA_HOURS }), function () { doExtend(run, back); },
+      { yesKey: "ys_extend_yes", noKey: "ys_extend_no", no: function () { ui.screen = "board"; render(); } });
+  }
   function extendIfShort(run) {
-    if (!run || run.phase !== "board" || run.hours !== 0 || !Hint.canRecover(state, run)) return false;
-    if (!Core.extendTime(run).ok) return false;
+    if (!canExtend(run)) return false;
+    ui.hoursOutShown = true;   // 不要的話之後不再自動問
+    askExtend(run, ui.screen === "lab" ? "lab" : "investigate");
+    return true;
+  }
+  function doExtend(run, back) {
+    if (!canExtend(run) || !Core.extendTime(run).ok) { render(); return; }
+    ui.hoursOutShown = false;   // 回到調查：下次用完再問
     var line = { who: "maomao", text: t("ys_hours_extend_" + (((run.extended || 1) - 1) % 3 + 1), { n: Core.EXTRA_HOURS }) };
     logAdd(run, t("ys_log_hours_extend"), [line]);
     save();
-    var back = ui.screen === "lab" ? "lab" : "investigate";
     playLines([line], function () { ui.screen = back; render(); }, "", false, true, false);
-    return true;
   }
   // 工作台行動用掉最後一個時辰：先讓玩家看到結果，再顯示「時辰到了」
   function labLastHour(run, text) {
@@ -2165,7 +2178,7 @@
     if (autoFull && fullOn() && !fsElement()) autoFsTry();   // 瀏覽器只准在使用者操作中進全畫面
     if (ask) {
       if (el && el.id === "ys-ask-yes") { var yes = ask.yes; closeAsk(); yes(); }
-      else if ((el && el.id === "ys-ask-no") || (e.target && e.target.id === "ys-ask")) closeAsk();
+      else if ((el && el.id === "ys-ask-no") || (e.target && e.target.id === "ys-ask")) askNo();
       return;
     }
     if (coach && e.target && e.target.closest && e.target.closest("#ys-coach")) { coachClick(e.target.closest("#ys-coach button")); return; }
@@ -2309,6 +2322,7 @@
       case "ys-cards-btn": ui.cardsOpen = !ui.cardsOpen; ui.placesOpen = false; render(); break;
       case "ys-cards-close": ui.cardsOpen = false; render(); break;
       case "ys-places-btn": ui.placesOpen = !ui.placesOpen; render(); break;
+      case "ys-extend": if (canExtend(run)) askExtend(run, "investigate"); break;
       case "ys-board-back":
         if (run && Core.backToInvestigate(run).ok) {
           ui.screen = "investigate"; ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.hoursOutShown = false; done();

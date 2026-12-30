@@ -486,8 +486,10 @@ test("疑點答錯：選的卡裡不在正解中的劃叉，選對的那張不�
   assert.strictEqual(miss.hit, false);
   assert.deepStrictEqual(miss.crossed, [wrong]);
   assert.deepStrictEqual(Core.puzzleList(run)[0].crossed, [wrong], "只劃叉確定不是的，選對的 sym 不劃");
-  assert.strictEqual(Core.answerPuzzle(run, "q1", ["p_eu", wrong]).error, "crossed", "劃叉的卡不能再交");
-  assert.strictEqual(run.qtries.q1, 1, "被擋下的不算一次作答");
+  // 劃叉的卡仍可選、可交（只是畫面上變淡），答錯照樣算一次，不重複記
+  var again = Core.answerPuzzle(run, "q1", ["p_eu", wrong]);
+  assert.strictEqual(again.hit, false); assert.deepStrictEqual(again.crossed, []);
+  assert.strictEqual(run.qtries.q1, 2); assert.deepStrictEqual(run.qx.q1, [wrong]);
   var copy = JSON.parse(JSON.stringify(run)); copy.qx.q1.push(wrong, 5); Core.normalizeRun(MCASE, copy);
   assert.deepStrictEqual(copy.qx.q1, [wrong], "存檔正規化：去重、去掉不是字串的");
   copy.qx.q1.push("sym"); Core.normalizeRun(MCASE, copy);
@@ -778,7 +780,7 @@ test("指認中缺反駁的卡：時辰還有剩就能回去調查、不多算�
     assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.submits, 0); assert.strictEqual(r.trust, 3);
   } finally { last.accepts = old; }
 });
-test("時辰用完追加：只在被強制送進推理板時，改回調查＋EXTRA_HOURS，追加的時辰不算評價加分", function () {
+test("時辰用完追加：只在被強制送進推理板時，改回調查＋EXTRA_HOURS；每追加一次評價扣 1 分、也不算剩餘時辰加分", function () {
   var r = start8(Core.newSave(), "case0");
   assert.deepStrictEqual(Core.extendTime(r), { error: "phase" }, "調查中不能追加");
   r.phase = "board"; r.hours = 2;
@@ -789,9 +791,11 @@ test("時辰用完追加：只在被強制送進推理板時，改回調查＋EX
   assert.ok(res.ok); assert.strictEqual(res.hours, Core.EXTRA_HOURS);
   assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 3); assert.strictEqual(r.extended, 1); assert.strictEqual(r.returned, true);
   r.hours = 0; r.phase = "board"; assert.ok(Core.extendTime(r).ok); assert.strictEqual(r.extended, 2, "每次用完都可以再判斷追加");
-  r.submits = 2; r.mispresent = 0; r.accuseFails = 0; r.hours = 3;
-  assert.strictEqual(Core.rating(r), "A", "追加過就沒有剩餘時辰加分（提交 2 次＝9 分是 A；有加分才是 10 分 S）");
-  delete r.extended; assert.strictEqual(Core.rating(r), "S");
+  r.submits = 1; r.mispresent = 0; r.accuseFails = 0; r.hours = 3;
+  // 2026-12-30 使用者指定「追加會降低評價」：舊規格只拿不到加分，現在每次再扣 1 分（10 − 2 = 8 → A）
+  assert.strictEqual(Core.rating(r), "A", "追加 2 次：10 − 2 ＝ 8 分");
+  r.extended = 1; r.submits = 3; assert.strictEqual(Core.rating(r), "B", "追加 1 次＋多提交 2 次：10 − 2 − 1 ＝ 7 分");
+  delete r.extended; r.submits = 1; assert.strictEqual(Core.rating(r), "S");
 });
 test("bookRead：舊存檔沒有欄位、壞資料都能載入", function () {
   [undefined, null, [], "x"].forEach(function (v) {

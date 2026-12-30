@@ -134,8 +134,11 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   // 答錯後：選的卡裡確定不是的劃叉、不能選；選對的那張維持原樣（2026-12-30）
   assert.strictEqual(await page.locator('.ys-q-crossed').count(), 1, "只劃叉一張");
   assert.ok((await page.textContent(".ys-q-crossed")).indexOf("✕") >= 0);
-  assert.strictEqual(await page.locator('[data-ys-q-card="inf_stew"]').count(), 0, "inf_stew 不能再選");
-  assert.strictEqual(await page.locator('[data-ys-q-card="ev_ledger"]').count(), 1, "選對的 ev_ledger 不劃叉");
+  assert.strictEqual(await page.locator('[data-ys-q-card="inf_stew"].ys-q-crossed').count(), 1, "inf_stew 劃叉，但仍可選");
+  assert.strictEqual(await page.locator('[data-ys-q-card="ev_ledger"].ys-q-crossed').count(), 0, "選對的 ev_ledger 不劃叉");
+  await tap('[data-ys-q-card="inf_stew"]');
+  assert.strictEqual(await page.locator('[data-ys-q-card="inf_stew"].ys-selected').count(), 1, "劃叉的卡點得下去");
+  await tap('[data-ys-q-card="inf_stew"]');
   assert.deepStrictEqual((await run()).qx.q_cheap, ["inf_stew"]);
   await tap('[data-ys-q-card="ev_ledger"]'); await tap('[data-ys-q-card="ev_tuber"]');
   await tap("#ys-q-submit");
@@ -359,17 +362,26 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-spot="' + def1.spot + '"]');
   r = await run(); assert.strictEqual(r.hours, def1.hours - 1); assert.ok(r.cards.length > 0);
 
-  // 時辰用完但還缺關鍵線索、而且還查得到 → 卯卯自言自語，追加時辰繼續調查（2026-12-30 使用者指定，每次用完都判斷）
+  // 時辰用完但還缺關鍵線索、而且還查得到 → 先問要不要追加（評價會下降）；要 → 卯卯自言自語，追加時辰繼續調查（2026-12-30 使用者指定，每次用完都判斷）
   await page.evaluate(function () { var x = window.PriTestYakushi._debugRun(); x.hours = 1; });
   await tap('[data-ys-place="' + def1.other + '"]'); // 用掉最後一個時辰
+  assert.ok((await page.textContent("#ys-ask-text")).indexOf("評價會下降") >= 0, "先問要不要追加");
+  assert.strictEqual((await run()).extended || 0, 0, "還沒同意前不追加");
+  await tap("#ys-ask-yes");
   assert.ok((await page.textContent("#ys-story")).indexOf("看得不夠仔細") >= 0, "卯卯的自言自語");
   await tap("#ys-story-next");
   r = await run(); assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 3); assert.strictEqual(r.extended, 1);
   assert.strictEqual(await page.locator('[data-ys-place="' + def1.other + '"], [data-ys-spot]').count() > 0, true, "回到調查畫面");
   await page.evaluate(function () { var x = window.PriTestYakushi._debugRun(); x.hours = 1; });
-  await tap('[data-ys-place="' + def1.start + '"]');   // 再用完一次：再判斷一次
-  await tap("#ys-story-next");
-  r = await run(); assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.extended, 2, "每次用完都重新判斷");
+  await tap('[data-ys-place="' + def1.start + '"]');   // 再用完一次：再問一次；這次選「直接推理」
+  assert.strictEqual(await page.locator("#ys-ask").count(), 1, "每次用完都重新判斷");
+  await tap("#ys-ask-no");
+  r = await run(); assert.strictEqual(r.phase, "board"); assert.strictEqual(r.extended, 1, "不要就不追加");
+  assert.strictEqual(await page.locator("#ys-board").count(), 1, "不要就進推理板");
+  assert.ok((await page.textContent("#ys-board-short")).indexOf("追加時辰") >= 0);
+  await tap("#ys-extend");   // 推理板上改變主意
+  await tap("#ys-ask-yes"); await tap("#ys-story-next");
+  r = await run(); assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.extended, 2, "推理板上還能追加");
 
   // 卡住的推理板（時辰用完、缺的卡已經查不到）→ 重新調查此案
   await page.evaluate(function () { window.__ysRecover = window.PriTestYakushiHint.canRecover; window.PriTestYakushiHint.canRecover = function () { return false; }; });

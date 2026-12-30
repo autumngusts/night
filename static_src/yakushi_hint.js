@@ -100,7 +100,8 @@
     var steps = openSteps(save, run, def);
     if (run.phase !== "investigate") {
       // 時辰用完還能不能結案，和畫面用同一個判斷（boardShort）。必要疑點只擋「自願」進推理板，進來之後就不算缺口
-      if (!(run.hours > 0) && Core().boardShort(run)) return { type: "restart", key: "restart" };
+      // 還查得到（canRecover）就提示可以追加時辰；玩家可能先選了「直接推理」（2026-12-30）
+      if (!(run.hours > 0) && Core().boardShort(run)) return run.phase === "board" && canRecover(save, run) ? { type: "extend", key: "extend" } : { type: "restart", key: "restart" };
       steps = steps.filter(function (s) { return s.goal !== "puzzle"; });
     }
     if (run.phase === "accuse") {

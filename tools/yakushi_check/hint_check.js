@@ -74,7 +74,10 @@ test("推理板：缺卡時帶回調查；時辰用完就請玩家重新調查",
   var st = Hint.next(g.s, g.run);
   assert.strictEqual(st.back, true);
   g.run.hours = 0;
-  assert.strictEqual(Hint.next(g.s, g.run).type, "restart");
+  // 2026-12-30：時辰用完要先問要不要追加，玩家可能選「直接推理」停在這裡；還查得到時提示改成 extend（舊期望值 restart 已過時）
+  assert.strictEqual(Hint.canRecover(g.s, g.run), true);
+  assert.strictEqual(Hint.next(g.s, g.run).type, "extend");
+  g.run.phase = "accuse"; assert.strictEqual(Hint.next(g.s, g.run).type, "restart", "指認中不能追加");
 });
 test("時辰用完：還能結案就帶到結案，救不回來才重來（與 boardShort 一致）", function () {
   var seed = 11, short = 0, fine = 0;
@@ -88,7 +91,8 @@ test("時辰用完：還能結案就帶到結案，救不回來才重來（與 b
       g.run.hours = 0; g.run.phase = "board";
       var isShort = Core.boardShort(g.run), guard = 0;
       st = Hint.next(g.s, g.run);
-      assert.strictEqual(st.type === "restart", isShort, id + " " + st.key);
+      assert.strictEqual(st.type === "restart" || st.type === "extend", isShort, id + " " + st.key);
+      if (isShort) assert.strictEqual(st.type, Hint.canRecover(g.s, g.run) ? "extend" : "restart", id + " 查得到就提示追加");
       if (isShort) { short++; continue; }
       fine++;
       while (g.run.phase !== "done") { st = Hint.next(g.s, g.run); assert.ok(!st.back && ++guard < 30, id + " " + st.key); assert.ok(!follow(g, st).error, id + " " + st.key); }
@@ -103,9 +107,9 @@ test("時辰用完：還能結案就帶到結案，救不回來才重來（與 b
 test("剩下的時辰走不到時要提醒；從推理板回來提示維持開放；認錯不會開放", function () {
   var g = start("case0"), st = Hint.next(g.s, g.run);
   while (!st.place || st.place === g.run.place) { follow(g, st); st = Hint.next(g.s, g.run); }
-  // 2026-12-30：缺線索但查得到時，時辰用完會追加，所以提醒改成 extend（舊期望值 restart 已過時）
+  // 2026-12-30：缺線索但查得到時，時辰用完可以選擇追加，所以提醒改成 extend（舊期望值 restart 已過時）
   assert.ok(!st.tight); g.run.hours = 1; assert.strictEqual(Hint.next(g.s, g.run).tight, "extend");
-  // 照提醒做真的走得到：board＝用掉最後的時辰後能結案；extend＝用完會追加時辰回到調查；restart＝真的不夠
+  // 照提醒做真的走得到：board＝用掉最後的時辰後能結案；extend＝用完可以選擇追加時辰回到調查；restart＝真的不夠
   var got = { board: 0, extend: 0, restart: 0 };
   Core.CASE_ORDER.forEach(function (id) {
     [["sa_patients"], ["sa_well"], ["sa_auntliu"], []].forEach(function (drop) {

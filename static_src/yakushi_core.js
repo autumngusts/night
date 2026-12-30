@@ -360,7 +360,6 @@
     if (!Array.isArray(cardIds) || cardIds.length !== q.answer.length) return { error: "count" };
     if (cardIds.some(function (c, i) { return !has(run, c) || cardIds.indexOf(c) !== i; })) return { error: "card" };
     var crossed = crossedOf(run, q);
-    if (cardIds.some(function (c) { return crossed.indexOf(c) >= 0; })) return { error: "crossed" };
     if (sameSet(cardIds, q.answer)) {
       run.solved[qid] = true;
       q.gives.forEach(function (c) { addCard(run, c); });
@@ -569,7 +568,7 @@
   // extendTime(run) → {ok:true, hours} | {error:"phase"}
   //   時辰用完被強制送進推理板（phase "board"、hours 0）時，改回調查並追加 EXTRA_HOURS。
   //   要不要追加由呼叫端判斷（boardShort 且提示模組找得到還能做的步驟，見 PriTestYakushiHint.canRecover）。
-  //   追加過的案件 run.extended 記次數；評價的「剩餘時辰」加分不算追加來的時辰。
+  //   追加過的案件 run.extended 記次數；追加要玩家同意（2026-12-30），評價每追加一次扣 1 分，也不算「剩餘時辰」加分。
   function extendTime(run) {
     if (run.phase !== "board" || run.hours !== 0) return { error: "phase" };
     run.phase = "investigate";
@@ -607,7 +606,7 @@
     return { ok: true, hit: false, reply: null, done: false, reset: false, trust: run.trust };
   }
   function rating(run) {
-    var pts = 10 - Math.max(0, run.submits - 1) - run.mispresent - 2 * run.accuseFails + (run.hours >= 3 && !run.extended ? 1 : 0);
+    var pts = 10 - Math.max(0, run.submits - 1) - run.mispresent - 2 * run.accuseFails - (run.extended || 0) + (run.hours >= 3 && !run.extended ? 1 : 0);
     return pts >= 10 ? "S" : pts >= 8 ? "A" : pts >= 5 ? "B" : "C";
   }
   function deepOption(def, run) {
