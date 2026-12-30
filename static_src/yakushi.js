@@ -960,6 +960,9 @@
   }
   function openSheet(kind) {
     closeSheet(); closeAsk();
+    // 看過提示（提示已開放、這一案還沒結案）：之後到結案為止，調查場景上能查的地方都標「！」（2026-12-30 使用者指定）
+    var hr = kind === "hint" ? ctxRun() : null;
+    if (hr && hr.phase !== "done" && hr.hintSeen !== true && Hint.available(state, hr) && Hint.next(state, hr)) { hr.hintSeen = true; ui.hintMarkNew = true; save(); }
     ui.sheet = kind; sheetBack = document.activeElement && document.activeElement.id;
     if (kind === "log") ui.logTab = "";
     var box = document.createElement("div");
@@ -986,6 +989,7 @@
     if (!box) return;
     box.parentNode.removeChild(box);
     if (back && back.focus) back.focus();
+    if (ui.hintMarkNew) { ui.hintMarkNew = false; addHintMarks(); }   // 剛看過提示：關掉後馬上標上「！」
   }
   function sheetClick(e, el) {
     if (!el) { if (e.target && e.target.id === "ys-sheet") closeSheet(); return; }
@@ -1296,6 +1300,26 @@
   }
   var SCENE_BASE = "../static/images/yakushi/scenes/";
   function spotState(run, sp) { return run.done[sp.id] ? "done" : Core.spotOpen(run, sp, state) ? "open" : "locked"; }
+  // 看過提示之後（run.hintSeen）：還沒查、現在能查的地方標「！」，探索圓點關著也顯示；換地點的按鈕也標出還有沒查的地方
+  function hintMarks(run) { return !!run && run.hintSeen === true && run.phase !== "done"; }
+  function bangHtml(silent) {
+    return '<span class="ys-bang" aria-hidden="true">！</span>' + (silent ? "" : '<span class="ys-sr">' + esc(t("ys_spot_unchecked")) + "</span>");
+  }
+  // 疊層不可重繪底下的畫面（render 有副作用，例：小劇場），所以剛看過提示時直接在現有畫面上補「！」
+  function addHintMarks() {
+    var run = curRun(), def = run && Core.getCase(run.caseId);
+    if (!hintMarks(run) || !def || ui.screen !== "investigate") return;
+    function add(el) { if (el && !el.querySelector(".ys-bang")) { var hot = el.classList.contains("ys-hot"); el.insertAdjacentHTML(hot ? "afterbegin" : "beforeend", bangHtml(hot)); } }
+    Array.prototype.forEach.call(appEl.querySelectorAll("#ys-scene .ys-hot-open"), function (b) { b.classList.add("ys-hot-bang"); add(b); });
+    Array.prototype.forEach.call(appEl.querySelectorAll(".ys-spots .ys-spot:not(.ys-done):not([disabled])"), add);
+    def.places.forEach(function (p) {
+      if (placeHasOpen(run, p)) add(appEl.querySelector('.ys-places [data-ys-place="' + p.id + '"]'));
+    });
+    if (otherPlaceOpen(run, def)) add(document.getElementById("ys-places-btn"));
+  }
+  // 橫拿手機時地點清單收起來，只看得到「移動到…」：別的地點還有沒查的地方就標在它上面
+  function otherPlaceOpen(run, def) { return def.places.some(function (p) { return p.id !== run.place && placeHasOpen(run, p); }); }
+  function placeHasOpen(run, p) { return (p.spots || []).some(function (sp) { return spotState(run, sp) === "open"; }); }
   // 手機寬時圖下另有文字清單（.ys-spots-narrow）：圖上的記號對讀屏軟體與 Tab 隱藏，免得同一個點念兩次
   // 探索圓點關著時清單也不顯示，圖上的按鈕就要留給讀屏軟體與 Tab
   function narrowView() { return !EDIT && view.spots && !!(window.matchMedia && window.matchMedia("(max-width: 480px)").matches); }
@@ -1328,8 +1352,9 @@
       (p[1] + p[3] > 85 ? "bottom:" + (100 - p[1] - p[3]) + "%" : "top:" + p[1] + "%") + ";width:" + p[2] + "%;height:" + p[3] + "%";
     var mark = st === "locked" ? "？" : sp.kind === "talk" ? "問" : "看";
     var label = st === "locked" ? t("ys_spot_locked") : sp.label;
-    return '<button type="button" class="ys-hot ys-hot-' + st + " ys-hot-" + esc(sp.kind) + '" data-ys-spot="' + esc(sp.id) + '" style="' + style + '"' +
-      (st === "locked" ? " disabled" : "") + (narrow && st !== "locked" ? ' aria-hidden="true" tabindex="-1"' : "") + ' aria-label="' + esc(label) + '">' + (st === "locked" ? "" : spotFigure(run, sp)) + '<span class="ys-hot-mark">' + mark +
+    var bang = st === "open" && hintMarks(run);
+    return '<button type="button" class="ys-hot ys-hot-' + st + " ys-hot-" + esc(sp.kind) + (bang ? " ys-hot-bang" : "") + '" data-ys-spot="' + esc(sp.id) + '" style="' + style + '"' +
+      (st === "locked" ? " disabled" : "") + (narrow && st !== "locked" ? ' aria-hidden="true" tabindex="-1"' : "") + ' aria-label="' + esc(label) + '">' + (st === "locked" ? "" : spotFigure(run, sp)) + (bang ? bangHtml(true) : "") + '<span class="ys-hot-mark">' + mark +
       '</span><span class="ys-hot-label">' + esc(label) + (EDIT ? " <code>" + esc(sp.id) + "</code>" : "") + "</span></button>";
   }
   function sceneHtml(run, place) {
@@ -1361,7 +1386,7 @@
         open.forEach(function (sp) {
           var done = spotState(run, sp) === "done";
           h += '<button type="button" class="ys-btn ys-spot' + (done ? " ys-done" : "") + '" data-ys-spot="' + esc(sp.id) + '"><span class="ys-spot-mark ys-hot-' + esc(sp.kind) + '">' +
-            (sp.kind === "talk" ? "問" : "看") + "</span>" + esc(sp.kind === "talk" ? sp.label.replace(/^問/, "") : sp.label) + "</button>";
+            (sp.kind === "talk" ? "問" : "看") + "</span>" + esc(sp.kind === "talk" ? sp.label.replace(/^問/, "") : sp.label) + (!done && hintMarks(run) ? bangHtml() : "") + "</button>";
         });
         h += "</div>";
       }
@@ -1370,7 +1395,7 @@
       h += '<div class="ys-spots">';
       loose.forEach(function (sp) {
         var st = spotState(run, sp);
-        h += '<button type="button" class="ys-btn ys-spot' + (st === "done" ? " ys-done" : "") + '" data-ys-spot="' + esc(sp.id) + '"' + (st === "locked" ? " disabled" : "") + ">" + esc(sp.label) + "</button>";
+        h += '<button type="button" class="ys-btn ys-spot' + (st === "done" ? " ys-done" : "") + '" data-ys-spot="' + esc(sp.id) + '"' + (st === "locked" ? " disabled" : "") + ">" + esc(sp.label) + (st === "open" && hintMarks(run) ? bangHtml() : "") + "</button>";
       });
       h += "</div>";
     }
@@ -1434,10 +1459,10 @@
         pressHtml(run, def) + '<div class="ys-row"><button type="button" class="ys-btn ys-btn-quiet" id="ys-spot-close">' + esc(t("ys_close")) + "</button></div></div>";
     }
     over += spotListHtml(run, place);
-    side = '<button type="button" class="ys-btn ys-places-btn" id="ys-places-btn" aria-expanded="' + !!ui.placesOpen + '">' + esc(t("ys_move_to", { place: place ? place.name : "" })) + "</button>" +
+    side = '<button type="button" class="ys-btn ys-places-btn" id="ys-places-btn" aria-expanded="' + !!ui.placesOpen + '">' + esc(t("ys_move_to", { place: place ? place.name : "" })) + (hintMarks(run) && otherPlaceOpen(run, def) ? bangHtml() : "") + "</button>" +
       '<div class="ys-tabs ys-places' + (ui.placesOpen ? " ys-open" : "") + '">';
     def.places.forEach(function (p) {
-      side += '<button type="button" class="ys-tab' + (p.id === run.place ? " ys-on" : "") + '" data-ys-place="' + esc(p.id) + '">' + esc(p.name) + "</button>";
+      side += '<button type="button" class="ys-tab' + (p.id === run.place ? " ys-on" : "") + '" data-ys-place="' + esc(p.id) + '">' + esc(p.name) + (hintMarks(run) && placeHasOpen(run, p) ? bangHtml() : "") + "</button>";
     });
     side += '</div><button type="button" class="ys-btn" id="ys-cards-btn" aria-expanded="' + !!ui.cardsOpen + '">' + esc(t("ys_cards_n", { n: run.cards.length })) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-lab">' + esc(t("ys_lab")) + "</button>" + notesBtn(run, def) +
@@ -2060,11 +2085,14 @@
     showAsk(t("ys_restart_confirm"), function () { restartNow(id); });
   }
   function restartNow(id) {
+    var old = state.cases[id] && state.cases[id].run, seen = !!(old && old.hintSeen === true);
     ui.caseId = id; clearSpot(); ui.cardsOpen = false; ui.hoursOutShown = false;
     resetNotesUi();
     resetLabUi();
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
     beginCase(id);
+    var run = state.cases[id] && state.cases[id].run;   // 重新調查還在同一章：看過提示的「！」標記保留到結案
+    if (seen && run && run.phase !== "done") { run.hintSeen = true; save(); }
   }
   // 時辰用完、手上的卡還不夠結案、而且還有路可查：卯卯覺得自己看得不夠仔細，追加 Core.EXTRA_HOURS 時辰回去調查。
   // 每次時辰用完都重新判斷（2026-12-30 使用者指定）。追加了就播自言自語並回傳 true。

@@ -19,6 +19,7 @@ _ROWS: tuple[tuple[str, str], ...] = (
     ("ys_hours_extend_2", "還缺了什麼。就這樣交差，我自己都不服氣。（追加 {n} 時辰）"),
     ("ys_hours_extend_3", "嗯……漏看的地方還有。再跑一趟。（追加 {n} 時辰）"),
     ("ys_log_hours_extend", "追加時辰"),
+    ("ys_spot_unchecked", "（還沒查）"),
     ("ys_hours_out_extend", "案子的期限到了。不過手上的線索還不夠，回到案子時卯卯會再多查一下。"),
     ("ys_next", "下一句"),
     ("ys_skip", "略過"),

@@ -129,6 +129,8 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await count("#ys-log .ys-log-blk"), full, "上次通關的整章");
   await tap("#ys-sheet-close");
   // 疊層開關不重繪、不吃掉小劇場；Tab 圈在疊層內；換分類後焦點還在
+  // 第一次看提示會記下 hintSeen（之後標「！」，2026-12-30），這是預期的變化：先看過一次再比對
+  await tap("#ys-corner-hint"); await tap("#ys-sheet-close");
   var before = await page.evaluate(function () { window.__mark = document.querySelector("#ys-app .ys-play"); return JSON.stringify(window.PriTestYakushi._debugRun()); });
   for (var kind of ["log", "book", "hint"]) { await tap("#ys-corner-" + kind); await tap("#ys-sheet-close"); }
   assert.ok(await page.evaluate(function (b) { return window.__mark === document.querySelector("#ys-app .ys-play") && b === JSON.stringify(window.PriTestYakushi._debugRun()); }, before), "疊層不可重繪底下的畫面");
@@ -198,7 +200,10 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(await count("#ys-goal"), 0, "常駐的下一步只在序章");
   await tap("#ys-corner-hint");
   assert.strictEqual(await count("#ys-hint-locked"), 1);
-  await tap("#ys-sheet-close"); await tap("#ys-corner-log");
+  await tap("#ys-sheet-close");
+  assert.strictEqual(await count(".ys-bang"), 0, "提示還沒開放：打開也不算看過，不標「！」");
+  assert.notStrictEqual((await run()).hintSeen, true);
+  await tap("#ys-corner-log");
   assert.ok(await count("#ys-log .ys-log-blk") >= 2, "舊進度補得回開場與查過的地方");
   await tap('[data-ys-log="cards"]');
   assert.strictEqual(await count('#ys-log-cards [data-ys-card="sym_liang"]'), 1);
@@ -209,6 +214,23 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-corner-hint");
   assert.strictEqual(await count("#ys-hint"), 1);
   await tap("#ys-sheet-close");
+  // 看過提示：到結案為止，還沒查、能查的地方標「！」（探索圓點預設關著也要看得到）；查過的不標
+  assert.strictEqual((await run()).hintSeen, true);
+  assert.ok(await count("#ys-scene .ys-hot-bang .ys-bang") > 0, "場景上能查的地方有「！」");
+  assert.strictEqual(await count('[data-ys-spot="lh_bed"].ys-hot-bang'), 0, "查過的不標");
+  assert.ok(await page.locator("#ys-scene .ys-bang").first().isVisible(), "探索圓點關著也顯示");
+  assert.ok(await count(".ys-places .ys-bang") > 0, "換地點的按鈕標出還有沒查的地方");
+  assert.strictEqual(await count("#ys-places-btn .ys-bang"), 1, "地點清單收起來時（橫拿手機），「移動到…」也看得出來");
+  assert.ok((await text("#ys-places-btn")).indexOf("還沒查") >= 0, "讀屏軟體念得到");
+  var clipped = await page.evaluate(function () {
+    var sc = document.getElementById("ys-scene").getBoundingClientRect();
+    return Array.prototype.filter.call(document.querySelectorAll("#ys-scene .ys-bang"), function (b) {
+      var r = b.getBoundingClientRect(); return r.right > sc.right + 0.5 || r.top < sc.top - 0.5 || r.left < sc.left - 0.5;
+    }).length;
+  });
+  assert.strictEqual(clipped, 0, "「！」放在熱點框內側，不被場景切掉");
+  await page.reload(); await tap('[data-ys-case="case1"]'); await skip();
+  assert.ok(await count("#ys-scene .ys-bang") > 0, "記在進度裡，重新整理還在");
 
   // 版面：直向、橫向手機、桌機都不超出畫面，按鈕點得到
   for (var vp of [[375, 800], [320, 640], [740, 360], [1280, 800]]) {
