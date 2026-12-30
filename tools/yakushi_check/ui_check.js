@@ -272,7 +272,7 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
     var freeSpot = startPlace.spots.filter(function (s) { return !(s.requires && s.requires.length); })[0];
     return JSON.parse(JSON.stringify({ hours: window.PriTestYakushiCore.caseDays("case1") * window.PriTestYakushiCore.HOURS_PER_DAY,
       skits: d.skits || [], req: d.requiredPuzzles || [],
-      other: other.id, spot: freeSpot.id }));
+      other: other.id, start: d.startPlace, spot: freeSpot.id }));
   });
   async function enterCase1() {
     await tap("#ys-story-skip");
@@ -353,10 +353,24 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap('[data-ys-spot="' + def1.spot + '"]');
   r = await run(); assert.strictEqual(r.hours, def1.hours - 1); assert.ok(r.cards.length > 0);
 
-  // 卡住的推理板（例：時辰用完、手上沒卡）→ 重新調查此案
+  // 時辰用完但還缺關鍵線索、而且還查得到 → 卯卯自言自語，追加時辰繼續調查（2026-12-30 使用者指定，每次用完都判斷）
+  await page.evaluate(function () { var x = window.PriTestYakushi._debugRun(); x.hours = 1; });
+  await tap('[data-ys-place="' + def1.other + '"]'); // 用掉最後一個時辰
+  assert.ok((await page.textContent("#ys-story")).indexOf("看得不夠仔細") >= 0, "卯卯的自言自語");
+  await tap("#ys-story-next");
+  r = await run(); assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 3); assert.strictEqual(r.extended, 1);
+  assert.strictEqual(await page.locator('[data-ys-place="' + def1.other + '"], [data-ys-spot]').count() > 0, true, "回到調查畫面");
+  await page.evaluate(function () { var x = window.PriTestYakushi._debugRun(); x.hours = 1; });
+  await tap('[data-ys-place="' + def1.start + '"]');   // 再用完一次：再判斷一次
+  await tap("#ys-story-next");
+  r = await run(); assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.extended, 2, "每次用完都重新判斷");
+
+  // 卡住的推理板（時辰用完、缺的卡已經查不到）→ 重新調查此案
+  await page.evaluate(function () { window.__ysRecover = window.PriTestYakushiHint.canRecover; window.PriTestYakushiHint.canRecover = function () { return false; }; });
   await page.evaluate(function () { var x = window.PriTestYakushi._debugRun(); x.hours = 1; });
   await tap('[data-ys-place="' + def1.other + '"]'); // 用掉最後一個時辰 → 時辰到了 → 推理板
   await tap("#ys-story-next");
+  await page.evaluate(function () { window.PriTestYakushiHint.canRecover = window.__ysRecover; });
   r = await run(); assert.strictEqual(r.phase, "board"); assert.strictEqual(r.hours, 0);
   assert.strictEqual(await page.locator("#ys-board-back").count(), 0);
   assert.ok((await page.textContent("#ys-board-short")).indexOf("重新調查此案") >= 0, "時辰用完又缺關鍵的卡，要告訴玩家可以重新調查");

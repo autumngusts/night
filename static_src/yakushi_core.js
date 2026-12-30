@@ -9,6 +9,8 @@
   var START_STAMINA = 3;      // 體力：嚐 danger≥2 的藥材 -1，歸零強制休息
   var COLLAPSE_HOURS = 2;     // 體力歸零休息消耗的時辰
   var START_TRUST = 3;        // 指認時的信任
+  // 時辰用完時還缺關鍵線索、而且還有路可查：卯卯自己覺得看得不夠仔細，追加時辰繼續調查（2026-12-30 使用者指定，每次用完都重新判斷）
+  var EXTRA_HOURS = 3;
   var REMEDY_MAX_LEVEL = 3;   // 調藥錯誤惡化到這一級就被太醫接手
   var CASE_ORDER = ["case0", "case1", "case2", "case3", "case4", "case5", "case6"];
   var SLOTS = ["who", "what", "how", "why"];
@@ -557,6 +559,18 @@
     }
     return !SLOTS.every(function (s) { return ok(def.solution[s]); }) || !(def.rebuttals || []).every(function (r) { return r.accepts.some(ok); });
   }
+  // extendTime(run) → {ok:true, hours} | {error:"phase"}
+  //   時辰用完被強制送進推理板（phase "board"、hours 0）時，改回調查並追加 EXTRA_HOURS。
+  //   要不要追加由呼叫端判斷（boardShort 且提示模組找得到還能做的步驟，見 PriTestYakushiHint.canRecover）。
+  //   追加過的案件 run.extended 記次數；評價的「剩餘時辰」加分不算追加來的時辰。
+  function extendTime(run) {
+    if (run.phase !== "board" || run.hours !== 0) return { error: "phase" };
+    run.phase = "investigate";
+    run.hours = EXTRA_HOURS;
+    run.extended = (run.extended || 0) + 1;
+    run.returned = true;   // 提示維持開放
+    return { ok: true, hours: run.hours };
+  }
   function submit(run) {
     if (run.phase !== "board") return { error: "phase" };
     if (SLOTS.some(function (s) { return !run.board[s]; })) return { error: "empty" };
@@ -586,7 +600,7 @@
     return { ok: true, hit: false, reply: null, done: false, reset: false, trust: run.trust };
   }
   function rating(run) {
-    var pts = 10 - Math.max(0, run.submits - 1) - run.mispresent - 2 * run.accuseFails + (run.hours >= 3 ? 1 : 0);
+    var pts = 10 - Math.max(0, run.submits - 1) - run.mispresent - 2 * run.accuseFails + (run.hours >= 3 && !run.extended ? 1 : 0);
     return pts >= 10 ? "S" : pts >= 8 ? "A" : pts >= 5 ? "B" : "C";
   }
   function deepOption(def, run) {
@@ -727,6 +741,7 @@
     });
     run.world = run.world === true;                                  // M3a 以前的存檔沒有這些欄位
     if (typeof run.spent !== "number" || !(run.spent >= 0)) run.spent = 0;
+    if (run.extended !== undefined && !(typeof run.extended === "number" && run.extended >= 0 && isFinite(run.extended))) run.extended = 0;   // 時辰追加次數（2026-12-30）
     if (typeof run.synced !== "number" || !(run.synced >= 0) || run.synced > run.spent) run.synced = run.spent;
     if (typeof run.t0 !== "number" || !(run.t0 >= 0)) {   // M5e 以前的存檔
       // 日曆模式：記上的時辰都在 save.time 裡，開始時刻＝save.time－synced（qa 2026-12-17：午後開始的也對）
@@ -754,7 +769,7 @@
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
     canPress: canPress, press: press,
     evidenceTags: evidenceTags, testable: testable, candidates: candidates, identify: identify, runTest: runTest, giveRemedy: giveRemedy, remedyBox: remedyBox,
-    placeCard: placeCard, boardShort: boardShort, submit: submit, currentRebuttal: currentRebuttal, present: present,
+    placeCard: placeCard, boardShort: boardShort, extendTime: extendTime, EXTRA_HOURS: EXTRA_HOURS, submit: submit, currentRebuttal: currentRebuttal, present: present,
     rating: rating, deepOption: deepOption, finish: finish, takeAftermath: takeAftermath, backfill: backfill, runClock: runClock
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

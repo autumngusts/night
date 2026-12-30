@@ -756,6 +756,21 @@ test("指認中缺反駁的卡：時辰還有剩就能回去調查、不多算�
     assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.submits, 0); assert.strictEqual(r.trust, 3);
   } finally { last.accepts = old; }
 });
+test("時辰用完追加：只在被強制送進推理板時，改回調查＋EXTRA_HOURS，追加的時辰不算評價加分", function () {
+  var r = start8(Core.newSave(), "case0");
+  assert.deepStrictEqual(Core.extendTime(r), { error: "phase" }, "調查中不能追加");
+  r.phase = "board"; r.hours = 2;
+  assert.deepStrictEqual(Core.extendTime(r), { error: "phase" }, "自願進推理板（時辰有剩）不追加");
+  r.phase = "investigate"; r.hours = 1; Core.move(r, Core.getCase("case0").places.filter(function (p) { return p.id !== r.place; })[0].id);
+  assert.strictEqual(r.phase, "board"); assert.strictEqual(r.hours, 0);
+  var res = Core.extendTime(r);
+  assert.ok(res.ok); assert.strictEqual(res.hours, Core.EXTRA_HOURS);
+  assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, 3); assert.strictEqual(r.extended, 1); assert.strictEqual(r.returned, true);
+  r.hours = 0; r.phase = "board"; assert.ok(Core.extendTime(r).ok); assert.strictEqual(r.extended, 2, "每次用完都可以再判斷追加");
+  r.submits = 2; r.mispresent = 0; r.accuseFails = 0; r.hours = 3;
+  assert.strictEqual(Core.rating(r), "A", "追加過就沒有剩餘時辰加分（提交 2 次＝9 分是 A；有加分才是 10 分 S）");
+  delete r.extended; assert.strictEqual(Core.rating(r), "S");
+});
 test("bookRead：舊存檔沒有欄位、壞資料都能載入", function () {
   [undefined, null, [], "x"].forEach(function (v) {
     var raw = JSON.parse(JSON.stringify(Core.newSave())); if (v === undefined) delete raw.bookRead; else raw.bookRead = v;

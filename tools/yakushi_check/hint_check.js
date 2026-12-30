@@ -103,9 +103,10 @@ test("時辰用完：還能結案就帶到結案，救不回來才重來（與 b
 test("剩下的時辰走不到時要提醒；從推理板回來提示維持開放；認錯不會開放", function () {
   var g = start("case0"), st = Hint.next(g.s, g.run);
   while (!st.place || st.place === g.run.place) { follow(g, st); st = Hint.next(g.s, g.run); }
-  assert.ok(!st.tight); g.run.hours = 1; assert.strictEqual(Hint.next(g.s, g.run).tight, "restart");
-  // 照提醒做真的走得到：board＝用掉最後的時辰後能結案；restart＝真的不夠
-  var got = { board: 0, restart: 0 };
+  // 2026-12-30：缺線索但查得到時，時辰用完會追加，所以提醒改成 extend（舊期望值 restart 已過時）
+  assert.ok(!st.tight); g.run.hours = 1; assert.strictEqual(Hint.next(g.s, g.run).tight, "extend");
+  // 照提醒做真的走得到：board＝用掉最後的時辰後能結案；extend＝用完會追加時辰回到調查；restart＝真的不夠
+  var got = { board: 0, extend: 0, restart: 0 };
   Core.CASE_ORDER.forEach(function (id) {
     [["sa_patients"], ["sa_well"], ["sa_auntliu"], []].forEach(function (drop) {
       for (var k = 0; k < 40; k++) {
@@ -119,6 +120,7 @@ test("剩下的時辰走不到時要提醒；從推理板回來提示維持開�
         got[s2.tight]++;
         assert.ok(!Core.move(x.run, s2.place).error); assert.strictEqual(x.run.phase, "board");
         if (s2.tight === "restart") { assert.strictEqual(Hint.next(x.s, x.run).type, "restart", id); continue; }
+        if (s2.tight === "extend") { assert.ok(Hint.canRecover(x.s, x.run), id); assert.ok(Core.extendTime(x.run).ok, id); assert.strictEqual(x.run.phase, "investigate"); continue; }
         for (var m = 0; x.run.phase !== "done"; m++) { assert.ok(m < 30, id); assert.ok(!follow(x, Hint.next(x.s, x.run)).error, id); }
       }
     });
@@ -130,7 +132,7 @@ test("剩下的時辰走不到時要提醒；從推理板回來提示維持開�
   var t3 = Hint.next(b3.s, b3.run);
   assert.strictEqual(t3.tight, "board"); Core.move(b3.run, t3.place);
   for (var z = 0; b3.run.phase !== "done"; z++) { assert.ok(z < 30); assert.ok(!follow(b3, Hint.next(b3.s, b3.run)).error); }
-  assert.ok(got.restart > 5, JSON.stringify(got));
+  assert.ok(got.extend > 5, JSON.stringify(got));
   g = start("case1"); g.run.phase = "board"; g.run.place = g.def.startPlace;
   assert.ok(Core.backToInvestigate(g.run).ok); assert.strictEqual(Hint.available(g.s, g.run), true);
   g = start("case1"); g.run.cards.push("ev_fake_incense"); Core.identify(g.run, "ev_fake_incense", "chenxiang");
@@ -203,5 +205,41 @@ test("回顧：重看與接著播不重複、有上限、壞資料會濾掉", fu
   assert.strictEqual(Log.clean(q, true)[0].r, 1); assert.strictEqual(Log.clean(q)[0].r, undefined);
   assert.deepStrictEqual(Log.clean([null, 3, { l: 1 }, { h: 5, l: [{ t: "a" }, { t: 1 }, null] }]), [{ h: "", l: [{ t: "a" }] }]);
   assert.deepStrictEqual(Log.clean("x"), []);
+});
+test("時辰用完還缺線索：有路可查就能追加（canRecover），湊齊或查不到就不追加", function () {
+  Core.CASE_ORDER.forEach(function (id) {
+    var g = start(id);
+    assert.ok(Hint.canRecover(g.s, g.run), id + "：開場什麼都沒有，但都查得到");
+    // 照提示把卡湊齊：不再缺，不追加
+    for (var i = 0; i < 600 && Core.boardShort(g.run) && g.run.phase === "investigate"; i++) {
+      g.run.hours = 99;
+      var st = Hint.next(g.s, g.run);
+      assert.ok(st && st.type !== "wait", id + "：照提示應該一路做得下去");
+      follow(g, st);
+    }
+    assert.ok(!Core.boardShort(g.run), id + "：照提示湊得齊");
+    assert.ok(!Hint.canRecover(g.s, g.run), id + "：卡夠了不追加");
+  });
+  // 查不到：缺的正解卡沒有任何來源
+  var g2 = start("case0"), old = g2.def.solution.who;
+  g2.def.solution.who = "t_nowhere";
+  try {
+    g2.def.rebuttals.forEach(function (b) { Core.addCard(g2.run, b.accepts[0]); });
+    Core.SLOTS.forEach(function (k) { if (k !== "who") Core.addCard(g2.run, g2.def.solution[k]); });
+    assert.ok(Core.boardShort(g2.run));
+    assert.ok(!Hint.canRecover(g2.s, g2.run), "缺的卡哪裡都拿不到：不追加，照舊請玩家重新調查");
+  } finally { g2.def.solution.who = old; }
+  // 等信賴的調查點：案件中信賴不會變，不算有路
+  var g3 = start("case0"), d3 = g3.def, target = d3.solution.who, spot3 = null;
+  d3.places.forEach(function (p) { p.spots.forEach(function (sp) { if (sp.gives.indexOf(target) >= 0) spot3 = sp; }); });
+  if (spot3) {
+    var oldTrust = spot3.trust;
+    spot3.trust = { who: "nobody_x", n: 99 };
+    try {
+      d3.rebuttals.forEach(function (b) { Core.addCard(g3.run, b.accepts[0]); });
+      Core.SLOTS.forEach(function (k) { if (k !== "who") Core.addCard(g3.run, d3.solution[k]); });
+      assert.ok(!Hint.canRecover(g3.s, g3.run), "只剩信賴不足的調查點：不追加");
+    } finally { if (oldTrust === undefined) delete spot3.trust; else spot3.trust = oldTrust; }
+  }
 });
 console.log(passed + " passed");

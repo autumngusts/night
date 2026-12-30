@@ -237,10 +237,11 @@
     return '<div class="ys-clock-bar"><span id="ys-clock">' + esc(clockText(state.time)) + "</span>" +
       (dl ? '<span id="ys-deadline">' + esc(t("ys_deadline", { day: dl.day, slot: t("ys_slot_" + dl.slot) })) + "</span>" : "") + "</div>";
   }
-  // 休息／睡覺把案件的期限用完時，提示「時辰到了」（之後 openCase 直接進推理板，不會再提示）
+  // 休息／睡覺把案件的期限用完時，提示「時辰到了」；還缺線索又查得到時，回案件會追加時辰（openCase → extendIfShort），改說會再多查
   function dayNoteAfter(key) {
     var ar = Core.activeRun(state);
-    return t(key) + (ar && ar.phase === "board" && ar.hours === 0 ? " " + t("ys_hours_out") : "");
+    if (!(ar && ar.phase === "board" && ar.hours === 0)) return t(key);
+    return t(key) + " " + t(Hint.canRecover(state, ar) ? "ys_hours_out_extend" : "ys_hours_out");
   }
   // ===== 內廷地圖（M3b）=====
   // 人偶：先畫在上一次的位置，下一個影格再移到新位置，靠 CSS transition 補間；減少動態時直接放到新位置
@@ -1138,7 +1139,7 @@
     var tx = hintTexts(run, def, st), max = tx.length - 1, lv = Math.min(max, Math.max(1, Math.floor(Number(isObj(run.hints) && run.hints[st.key]) || 1)));
     var h = '<div id="ys-hint" data-ys-hint-key="' + esc(st.type) + '">' + (tx[0] ? '<p class="ys-note">' + esc(tx[0]) + "</p>" : "");
     for (var i = 1; i <= lv; i++) h += '<p class="ys-line ys-hint-line"><span class="ys-card-kind">' + esc(t("ys_hint_lv" + i)) + "</span>" + esc(tx[i]) + "</p>";
-    if (st.tight) h += '<p id="ys-hint-tight" class="ys-note">' + esc(t("ys_hint_tight_" + st.tight)) + "</p>";
+    if (st.tight) h += '<p id="ys-hint-tight" class="ys-note">' + esc(t("ys_hint_tight_" + st.tight, { n: Core.EXTRA_HOURS })) + "</p>";
     if (lv < max) h += '<div class="ys-row"><button type="button" class="ys-btn ys-btn-main" data-ys-hint-more="' + esc(st.key) + '">' + esc(t(lv === 1 ? "ys_hint_more" : "ys_hint_answer")) + "</button></div>";
     return h + '</div><p class="ys-note">' + esc(t("ys_hint_free")) + "</p>";
   }
@@ -1938,8 +1939,9 @@
     closeAsk(); closeSheet();
     Core.syncTime(state);   // 日期顯示不落後（M3a）
     var run = curRun();
-    // 調查中時辰用完 → 先顯示一句再切推理板
+    // 調查中時辰用完 → 還缺關鍵線索又有路可查就追加時辰（卯卯自言自語）；不然先顯示一句再切推理板
     if ((ui.screen === "investigate" || ui.screen === "lab") && run && run.phase === "board") {
+      if (run.hours === 0 && !ui.hoursOutShown && extendIfShort(run)) return;
       if (run.hours === 0 && !ui.hoursOutShown) {
         ui.hoursOutShown = true;
         playLines([{ who: null, text: t("ys_hours_out") }], function () { ui.screen = "board"; render(); }, "", false, true, false);
@@ -2035,6 +2037,7 @@
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
     if (run && run.phase === "done") { startEnding([]); return; }   // 結案中途離開：回來接著播
     if (run && run.phase !== "done") {
+      if (extendIfShort(run)) return;   // 時辰用完停在推理板的存檔（或追加前離開）：一樣判斷要不要追加
       ui.hoursOutShown = run.phase !== "investigate";   // 調查中讀檔：之後時辰用完仍要顯示提示
       ui.screen = run.phase === "investigate" ? "investigate" : "board";
       render(); return;
@@ -2062,6 +2065,18 @@
     resetLabUi();
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
     beginCase(id);
+  }
+  // 時辰用完、手上的卡還不夠結案、而且還有路可查：卯卯覺得自己看得不夠仔細，追加 Core.EXTRA_HOURS 時辰回去調查。
+  // 每次時辰用完都重新判斷（2026-12-30 使用者指定）。追加了就播自言自語並回傳 true。
+  function extendIfShort(run) {
+    if (!run || run.phase !== "board" || run.hours !== 0 || !Hint.canRecover(state, run)) return false;
+    if (!Core.extendTime(run).ok) return false;
+    var line = { who: "maomao", text: t("ys_hours_extend_" + (((run.extended || 1) - 1) % 3 + 1), { n: Core.EXTRA_HOURS }) };
+    logAdd(run, t("ys_log_hours_extend"), [line]);
+    save();
+    var back = ui.screen === "lab" ? "lab" : "investigate";
+    playLines([line], function () { ui.screen = back; render(); }, "", false, true, false);
+    return true;
   }
   // 工作台行動用掉最後一個時辰：先讓玩家看到結果，再顯示「時辰到了」
   function labLastHour(run, text) {

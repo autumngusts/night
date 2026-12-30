@@ -111,7 +111,7 @@
     if (steps.length) {
       var near = steps.filter(function (s) { return !placeOf(s) || placeOf(s) === run.place; })[0] || steps[0];
       // 剩下的時辰走過去就用完了：照樣指路，但要提醒。board＝卡已經夠結案；restart＝救不回來
-      if (placeOf(near) && placeOf(near) !== run.place && run.hours <= 1) near.tight = Core().boardShort(run) ? "restart" : "board";
+      if (placeOf(near) && placeOf(near) !== run.place && run.hours <= 1) near.tight = !Core().boardShort(run) ? "board" : canRecover(save, run) ? "extend" : "restart";
       if (run.phase === "investigate" || near.type === "puzzle") return near;
       near.back = true;   // 推理板、指認：要先回去調查
       return near;
@@ -139,7 +139,21 @@
     return !def.places.some(function (p) { return p.spots.some(function (s) { return !run.done[s.id] && Core().spotOpen(run, s, save); }); });
   }
 
-  var api = { FREE_CASE: FREE_CASE, next: next, available: available };
+  // canRecover(save, run) → bool：手上的卡不夠結案（boardShort），但缺的正解／反駁卡還找得到能做的一步。
+  //   時辰用完時用它決定要不要追加時辰（Core.extendTime）；找不到路就照舊進推理板、請玩家重新調查。
+  function canRecover(save, run) {
+    var def = run && Core().getCase(run.caseId);
+    if (!def || run.phase === "done" || !Core().boardShort(run)) return false;
+    function trustLocked(st) {   // 等信賴的調查點：案件中信賴不會變，等不到（時段、第幾天會隨時間打開，照樣算有路）
+      if (st.type !== "wait") return false;
+      var spot = null;
+      def.places.forEach(function (p) { p.spots.forEach(function (x) { if (x.id === st.spot) spot = x; }); });
+      return !!(spot && spot.trust && !Core().spotOpen(run, { requires: spot.requires, trust: spot.trust }, save));
+    }
+    return openSteps(save, run, def).some(function (s) { return (s.goal === "slot" || s.goal === "rebut") && !trustLocked(s); });
+  }
+
+  var api = { FREE_CASE: FREE_CASE, next: next, available: available, canRecover: canRecover };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PriTestYakushiHint = api;
 })();
