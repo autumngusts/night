@@ -260,7 +260,7 @@
       caseId: caseId, hours: hours, stamina: START_STAMINA, trust: START_TRUST, place: def.startPlace,
       cards: (def.startCards || []).slice(), done: {}, identified: {}, tested: {}, patients: {},
       board: { who: null, what: null, how: null, why: null, deep: null },
-      solved: {}, qtries: {}, qx: {}, skits: {}, pressed: {},
+      solved: {}, qtries: {}, qx: {}, amiss: {}, ahit: {}, skits: {}, pressed: {},
       submits: 0, mispresent: 0, accuseFails: 0, accuseStep: 0, phase: "investigate", result: null,
       world: world, spent: 0, synced: 0, followed: {},
       // M3b：實際開始的日子（晚開始時，案件第 N 天從這天算）。回顧模式沿用上一次的，地圖上的日程覆寫才不會跳回日曆日
@@ -590,14 +590,25 @@
     if (run.phase !== "accuse") return null;
     return getCase(run.caseId).rebuttals[run.accuseStep] || null;
   }
+  // 指認每一輪出示過的卡：錯的記 amiss[輪]、對的記 ahit[輪]。信任全失過一次後，畫面依此打 ✕／○（2026-12-30 使用者指定）
+  function accuseMarks(run) {
+    var r = currentRebuttal(run), k = String(run.accuseStep);
+    if (!r || !(run.accuseFails > 0 || run.accuseLost === true)) return { crossed: [], circled: null };   // accuseLost：重新調查前這章信任全失過
+    var hit = run.ahit[k];
+    return { crossed: (run.amiss[k] || []).filter(function (c) { return r.accepts.indexOf(c) < 0; }),
+      circled: typeof hit === "string" && r.accepts.indexOf(hit) >= 0 ? hit : null };
+  }
   function present(run, cardId) {
     var r = currentRebuttal(run);
     if (!r) return { error: "phase" };
+    var k = String(run.accuseStep);
     if (has(run, cardId) && r.accepts.indexOf(cardId) >= 0) {
+      run.ahit[k] = cardId;
       run.accuseStep += 1;
       if (run.accuseStep >= getCase(run.caseId).rebuttals.length) run.phase = "done";
       return { ok: true, hit: true, reply: r.reply, done: run.phase === "done", reset: false, trust: run.trust };
     }
+    if (has(run, cardId) && (run.amiss[k] || []).indexOf(cardId) < 0) run.amiss[k] = (run.amiss[k] || []).concat([cardId]);
     run.mispresent += 1; run.trust -= 1;
     if (run.trust <= 0) {
       run.accuseFails += 1; run.trust = START_TRUST; run.accuseStep = 0;
@@ -742,13 +753,18 @@
       if (typeof st.level !== "number" || !(st.level >= 0)) st.level = 0;
       st.cured = st.cured === true; st.lost = st.lost === true;
     });
-    ["solved", "qtries", "qx", "skits", "pressed", "followed"].forEach(function (k) {   // qx：疑點答錯劃叉的卡（2026-12-30）   // M1（followed 是 M3b） 以前的存檔沒有這些欄位
+    ["solved", "qtries", "qx", "amiss", "ahit", "skits", "pressed", "followed"].forEach(function (k) {   // qx：疑點答錯劃叉的卡（2026-12-30）   // M1（followed 是 M3b） 以前的存檔沒有這些欄位
       if (!run[k] || typeof run[k] !== "object" || Array.isArray(run[k])) run[k] = {};
     });
     Object.keys(run.qx).forEach(function (k) {
       var q = findPuzzle(def, k);
       run.qx[k] = q && Array.isArray(run.qx[k]) ? run.qx[k].filter(function (c, i, a) { return typeof c === "string" && a.indexOf(c) === i && q.answer.indexOf(c) < 0; }) : [];
     });
+    Object.keys(run.amiss).forEach(function (k) {   // 指認的 ✕／○（2026-12-30）
+      run.amiss[k] = Array.isArray(run.amiss[k]) ? run.amiss[k].filter(function (c, i, a) { return typeof c === "string" && a.indexOf(c) === i; }) : [];
+    });
+    Object.keys(run.ahit).forEach(function (k) { if (typeof run.ahit[k] !== "string") delete run.ahit[k]; });
+    if (run.accuseLost !== undefined) run.accuseLost = run.accuseLost === true;
     run.world = run.world === true;                                  // M3a 以前的存檔沒有這些欄位
     if (typeof run.spent !== "number" || !(run.spent >= 0)) run.spent = 0;
     if (run.extended !== undefined && !(typeof run.extended === "number" && run.extended >= 0 && isFinite(run.extended))) run.extended = 0;   // 時辰追加次數（2026-12-30）
@@ -774,7 +790,7 @@
     activeRun: activeRun, syncTime: syncTime, passTime: passTime, restSlot: restSlot, sleep: sleep,
     deadlineOf: deadlineOf, nextStory: nextStory,
     registerCase: registerCase, addCard: addCard, getCase: getCase, newSave: newSave, normalizeSave: normalizeSave,
-    startCase: startCase, normalizeRun: normalizeRun, skitDue: skitDue, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
+    startCase: startCase, normalizeRun: normalizeRun, accuseMarks: accuseMarks, skitDue: skitDue, cardInfo: cardInfo, spotOpen: spotOpen, move: move, visit: visit,
     toBoard: toBoard, backToInvestigate: backToInvestigate,
     puzzleList: puzzleList, requiredLeft: requiredLeft, answerPuzzle: answerPuzzle, takeSkits: takeSkits,
     canPress: canPress, press: press,

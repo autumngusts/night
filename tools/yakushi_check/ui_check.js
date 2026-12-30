@@ -250,7 +250,19 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   assert.strictEqual(r.phase, "accuse");
   await tap('[data-ys-present="sym_numb"]');
   r = await run(); assert.strictEqual(r.trust, 2);
+  assert.strictEqual(await page.locator("#ys-accuse .ys-q-crossed, #ys-accuse .ys-a-hit").count(), 0, "信任全失前不提示");
+  // 信任全失過一次：之前出示錯的打 ✕（仍可選）、出示對的打 ○（2026-12-30 使用者指定）
   await tap('[data-ys-present="re_tuber_look"]');
+  await tap('[data-ys-present="sym_numb"]'); await tap('[data-ys-present="tes_xiaoman"]');
+  r = await run(); assert.strictEqual(r.accuseFails, 1); assert.strictEqual(r.accuseStep, 0);
+  assert.ok((await page.textContent("#ys-accuse-reply")).indexOf("○") >= 0, "重來時說明 ✕／○");
+  assert.strictEqual(await page.locator('#ys-accuse [data-ys-present="sym_numb"].ys-q-crossed').count(), 1, "第 1 輪出示錯的打 ✕");
+  assert.strictEqual(await page.locator('#ys-accuse [data-ys-present="re_tuber_look"].ys-a-hit').count(), 1, "第 1 輪出示對的打 ○");
+  assert.ok((await page.textContent('[data-ys-present="re_tuber_look"]')).indexOf("○") >= 0);
+  await tap('[data-ys-present="re_tuber_look"]');
+  assert.strictEqual(await page.locator('#ys-accuse [data-ys-present="sym_numb"].ys-q-crossed').count(), 1, "第 2 輪也錯過 sym_numb");
+  assert.strictEqual(await page.locator('#ys-accuse [data-ys-present="tes_xiaoman"].ys-q-crossed').count(), 1);
+  assert.strictEqual(await page.locator("#ys-accuse .ys-a-hit").count(), 0, "第 2 輪還沒出示對過");
   await tap('[data-ys-present="ev_ledger"]');
   await tap("#ys-story-skip");
   var s = await st();
@@ -459,10 +471,18 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-day-close");
   assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("繼續") >= 0);
   assert.strictEqual(await page.locator('[data-ys-restart="case0"]').count(), 0, "已結案的案件不該有重新調查");
+  await page.evaluate(function () {   // 指認信任全失過：重新調查後 ✕／○ 保留到結案（2026-12-30），評價用的 accuseFails 不帶過去
+    var K = "pritest-yakushi-save", x = JSON.parse(localStorage.getItem(K)), c1 = x.cases.case1.run;
+    c1.accuseFails = 1; c1.amiss = { "0": ["zz_wrong"] }; c1.ahit = { "0": "zz_right" };
+    localStorage.setItem(K, JSON.stringify(x));
+  });
+  await page.reload();
   await tap('[data-ys-restart="case1"]'); await tap("#ys-ask-yes");
   await enterCase1();
   r = await run();
   assert.strictEqual(r.phase, "investigate"); assert.strictEqual(r.hours, await worldHours("case1")); assert.deepStrictEqual(r.cards, []);
+  assert.strictEqual(r.accuseLost, true); assert.strictEqual(r.accuseFails, 0);
+  assert.deepStrictEqual(r.amiss, { "0": ["zz_wrong"] }); assert.deepStrictEqual(r.ahit, { "0": "zz_right" });
   await solveRequired1();
   await tap("#ys-to-board");
   assert.strictEqual(await page.locator("#ys-ask").count(), 1, "整理推理要先問");

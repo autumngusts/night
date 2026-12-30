@@ -1614,8 +1614,12 @@
     var h = '<div id="ys-accuse" class="ys-panel"><h2 class="ys-sub">' + esc(t("ys_accuse")) + '</h2>' + boardShortHtml(run) + '<p id="ys-accuse-claim" class="ys-spot-text">' +
       (who ? "<b>" + esc(who) + "</b>　" : "") + esc(r ? r.claim : "") + '</p><p id="ys-trust" class="ys-note">' + esc(t("ys_trust", { n: run.trust })) +
       '</p><p id="ys-accuse-reply" class="ys-note">' + esc(ui.accuseReply) + '</p><h3 class="ys-sub">' + esc(t("ys_present")) + '</h3><div class="ys-tabs">';
+    var mk = Core.accuseMarks(run);   // 信任全失過一次：之前出示錯的打 ✕（仍可選）、出示對的打 ○
     run.cards.forEach(function (c) {
-      h += '<button type="button" class="ys-btn ys-board-card" data-ys-present="' + esc(c) + '">' + esc(cardName(def, c)) + "</button>";
+      var x = mk.crossed.indexOf(c) >= 0, o = mk.circled === c;
+      h += '<button type="button" class="ys-btn ys-board-card' + (x ? " ys-q-crossed" : "") + (o ? " ys-a-hit" : "") + '" data-ys-present="' + esc(c) + '"' +
+        (x ? ' aria-label="' + esc(t("ys_q_crossed", { name: cardName(def, c) })) + '"' : o ? ' aria-label="' + esc(t("ys_a_hit", { name: cardName(def, c) })) + '"' : "") + ">" +
+        (x ? '<span class="ys-q-x" aria-hidden="true">✕</span>' : o ? '<span class="ys-a-o" aria-hidden="true">○</span>' : "") + esc(cardName(def, c)) + "</button>";
     });
     h += "</div>";
     if (def.deep) {
@@ -2093,14 +2097,20 @@
     showAsk(t("ys_restart_confirm"), function () { restartNow(id); });
   }
   function restartNow(id) {
-    var old = state.cases[id] && state.cases[id].run, seen = !!(old && old.hintSeen === true), qx = old && old.qx ? JSON.parse(JSON.stringify(old.qx)) : null;
+    var old = state.cases[id] && state.cases[id].run, seen = !!(old && old.hintSeen === true), qx = old && old.qx ? JSON.parse(JSON.stringify(old.qx)) : null,
+      acc = old && (old.accuseFails > 0 || old.accuseLost === true) ? { amiss: JSON.parse(JSON.stringify(old.amiss || {})), ahit: JSON.parse(JSON.stringify(old.ahit || {})) } : null;
     ui.caseId = id; clearSpot(); ui.cardsOpen = false; ui.hoursOutShown = false;
     resetNotesUi();
     resetLabUi();
     ui.selCard = null; ui.boardFeedback = ""; ui.accuseReply = ""; ui.ending = null;
     beginCase(id);
     var run = state.cases[id] && state.cases[id].run;   // 重新調查還在同一章：看過提示的「！」標記、疑點劃叉保留到結案
-    if (run && run.phase !== "done" && (seen || qx)) { if (seen) run.hintSeen = true; if (qx) run.qx = qx; save(); }
+    // 指認的 ✕／○ 也保留（信任全失過才有）；accuseFails 不帶過去（評價照新的一輪算），改用 accuseLost 記住
+    if (run && run.phase !== "done" && (seen || qx || acc)) {
+      if (seen) run.hintSeen = true; if (qx) run.qx = qx;
+      if (acc) { run.amiss = acc.amiss; run.ahit = acc.ahit; run.accuseLost = true; }
+      save();
+    }
   }
   // 時辰用完、手上的卡還不夠結案、而且還有路可查：問玩家要不要追加 Core.EXTRA_HOURS 時辰（評價會下降）。
   // 每次時辰用完都重新判斷（2026-12-30 使用者指定）。問了就回傳 true；同意才由 doExtend 播自言自語並回到調查。

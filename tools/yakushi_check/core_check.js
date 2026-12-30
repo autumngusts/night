@@ -360,6 +360,29 @@ test("present：對了往下一輪；錯了扣信任；歸零重來", function (
   var done = Core.present(r, "ev_led");
   assert.strictEqual(done.done, true); assert.strictEqual(r.phase, "done");
 });
+test("指認 ✕／○：信任全失過一次後，之前出示錯的打 ✕、出示對的打 ○（2026-12-30）", function () {
+  var r = atAccuse();
+  Core.present(r, "ev_led");                       // 第 1 輪錯
+  assert.deepStrictEqual(Core.accuseMarks(r), { crossed: [], circled: null }, "信任全失前不提示");
+  Core.present(r, "herb:banxia");                  // 第 1 輪對
+  Core.present(r, "p_eu"); Core.present(r, "tes_eu");   // 第 2 輪錯 2 次 → 信任歸零
+  assert.strictEqual(r.accuseFails, 1); assert.strictEqual(r.accuseStep, 0);
+  assert.deepStrictEqual(Core.accuseMarks(r), { crossed: ["ev_led"], circled: "herb:banxia" }, "第 1 輪");
+  assert.strictEqual(Core.present(r, "ev_led").hit, false, "打 ✕ 的卡仍可出示，照樣算錯");
+  assert.deepStrictEqual(r.amiss["0"], ["ev_led"], "不重複記");
+  Core.present(r, "herb:banxia");
+  assert.deepStrictEqual(Core.accuseMarks(r), { crossed: ["p_eu", "tes_eu"], circled: null }, "第 2 輪還沒出示對過");
+  var copy = JSON.parse(JSON.stringify(r)); copy.amiss["1"].push("p_eu", 3); copy.ahit["9"] = 5; delete copy.ahit["0"];
+  copy.ahit["0"] = "herb:banxia"; Core.normalizeRun(Core.getCase(r.caseId), copy);
+  assert.deepStrictEqual(copy.amiss["1"], ["p_eu", "tes_eu"]); assert.strictEqual(copy.ahit["9"], undefined);
+  var fresh = atAccuse(); fresh.amiss = { "0": ["ev_led"] }; fresh.ahit = { "0": "herb:banxia" };
+  assert.deepStrictEqual(Core.accuseMarks(fresh).crossed, [], "沒全失過不提示");
+  fresh.accuseLost = true;   // 重新調查前全失過（restartNow 帶過來）
+  assert.deepStrictEqual(Core.accuseMarks(fresh), { crossed: ["ev_led"], circled: "herb:banxia" });
+  copy.accuseLost = "x"; Core.normalizeRun(Core.getCase(r.caseId), copy); assert.strictEqual(copy.accuseLost, false);
+  delete copy.amiss; delete copy.ahit; Core.normalizeRun(Core.getCase(r.caseId), copy);
+  assert.deepStrictEqual(copy.amiss, {}); assert.deepStrictEqual(copy.ahit, {});
+});
 test("rating：公式（暫定）", function () {
   var base = { submits: 1, mispresent: 0, accuseFails: 0, hours: 3 };
   assert.strictEqual(Core.rating(base), "S");
