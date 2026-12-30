@@ -2356,6 +2356,8 @@ STRINGS_JA: dict[str, str] = {
     "ut_cycle_left": "この周でまだ出題していない人：{n}人",
     "ut_btn_finish": "ゲーム終了",
     "ut_final_heading": "ゲーム終了（全{n}ラウンド）",
+    "ut_player_minus": "一人減らす",
+    "ut_player_plus": "一人増やす",
     "ut_winner": "優勝：{list}",
     "ut_btn_resume": "ゲームに戻る",
     "ut_btn_replay": "同じ設定でもう一回",

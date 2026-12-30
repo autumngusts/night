@@ -203,7 +203,7 @@
   }
 
   function checkbox(id, checked, label, onChange, disabled) {
-    return el("label", { class: "ut-check" + (disabled ? " ut-disabled" : "") }, [
+    return el("label", { class: "ut-check" + (checked ? " ut-on" : "") + (disabled ? " ut-disabled" : "") }, [
       el("input", { type: "checkbox", id: id, checked: checked, disabled: !!disabled, onchange: onChange }),
       label
     ]);
@@ -283,7 +283,7 @@
       fileInput
     ]));
     if (packSongs && packSongs.length) {
-      adv.appendChild(el("button", { type: "button", id: "ut-btn-pack-clear", disabled: ui.packBusy,
+      adv.appendChild(el("button", { type: "button", id: "ut-btn-pack-clear", class: "ut-ghost ut-danger ut-small", disabled: ui.packBusy,
         text: ui.clearConfirm ? t("ut_pack_clear_confirm") : t("ut_pack_clear"),
         onclick: function () {
           if (!ui.clearConfirm) { ui.clearConfirm = true; render(); return; }
@@ -295,7 +295,7 @@
     adv.appendChild(el("p", { class: "ut-muted", text: t("ut_pack_hint") }));
     if (!packSongs || !packSongs.length) return adv;
 
-    var regionRow = el("div", { class: "ut-field" }, [el("span", { class: "ut-label", text: t("ut_regions") })]);
+    var regionRow = el("div", { class: "ut-field ut-chips" }, [el("span", { class: "ut-label", text: t("ut_regions") })]);
     Songs.regions.forEach(function (r) {
       regionRow.appendChild(checkbox("ut-region-" + r.id, draft.regions.indexOf(r.id) >= 0,
         t("ut_with_count", { label: lt(r.name), n: countWith("regions", r.id) }), function () {
@@ -303,7 +303,7 @@
         }));
     });
     adv.appendChild(regionRow);
-    var decadeRow = el("div", { class: "ut-field" }, [el("span", { class: "ut-label", text: t("ut_decades") })]);
+    var decadeRow = el("div", { class: "ut-field ut-chips" }, [el("span", { class: "ut-label", text: t("ut_decades") })]);
     Songs.decades().forEach(function (d) {
       decadeRow.appendChild(checkbox("ut-decade-" + d, draft.decades.indexOf(d) >= 0,
         t("ut_with_count", { label: t("ut_decade", { d: d }), n: countWith("decades", d) }), function () {
@@ -311,7 +311,7 @@
         }));
     });
     adv.appendChild(decadeRow);
-    var catRow = el("div", { class: "ut-field" }, [el("span", { class: "ut-label", text: t("ut_categories") })]);
+    var catRow = el("div", { class: "ut-field ut-chips" }, [el("span", { class: "ut-label", text: t("ut_categories") })]);
     Songs.categories.forEach(function (c) {
       catRow.appendChild(checkbox("ut-cat-" + c.id, draft.categories.indexOf(c.id) >= 0,
         t("ut_with_count", { label: lt(c.name), n: countWith("categories", c.id) }), function () {
@@ -321,7 +321,7 @@
     adv.appendChild(catRow);
     // 難度：初級／中級／高級直接套用該級的全部版本；自訂才列出勾選框
     var level = ui.customVariants ? null : Songs.levelOf(draft.variants);
-    var levelRow = el("div", { class: "ut-field", id: "ut-level-row" }, [el("span", { class: "ut-label", text: t("ut_level") })]);
+    var levelRow = el("div", { class: "ut-field ut-segment", id: "ut-level-row" }, [el("span", { class: "ut-label", text: t("ut_level") })]);
     function levelButton(id, label, onclick) {
       var on = id === (level || "custom");
       return el("button", { type: "button", id: "ut-level-" + id, class: "ut-toggle" + (on ? " ut-on" : ""),
@@ -344,7 +344,7 @@
       adv.appendChild(el("p", { class: "ut-muted", id: "ut-level-desc", text: t("ut_variants") + " " +
         draft.variants.map(function (id) { return lt(Songs.variant(id).name); }).join(t("ut_list_sep")) }));
     }
-    var variantRow = el("div", { class: "ut-field" }, [el("span", { class: "ut-label", text: t("ut_variants") })]);
+    var variantRow = el("div", { class: "ut-field ut-chips" }, [el("span", { class: "ut-label", text: t("ut_variants") })]);
     // 題庫包裡一首都沒有的版本不能勾（已勾的仍可取消），避免只勾到沒有音檔的版本而沒有歌可出
     var inPack = {};
     packSongs.forEach(function (s) { (s.variants || []).forEach(function (v) { inPack[v] = true; }); });
@@ -384,22 +384,38 @@
     var box = el("div", { class: "ut-setup" });
 
     // 模式
-    var modePanel = el("div", { class: "ut-panel" }, [el("h2", { text: t("ut_mode") })]);
+    var modePanel = el("div", { class: "ut-panel ut-mode-panel" }, [el("h2", { text: t("ut_mode") })]);
     MODES.forEach(function (m) {
-      modePanel.appendChild(el("label", { class: "ut-radio" }, [
+      modePanel.appendChild(el("label", { class: "ut-radio ut-mode-card" + (draft.mode === m ? " ut-on" : "") }, [
         el("input", { type: "radio", name: "ut-mode", id: "ut-mode-" + m, value: m, checked: draft.mode === m,
           onchange: function () { draft.mode = m; fitScoreTable(draft); ui.error = ""; render(); } }),
-        el("strong", { text: t("ut_mode_" + m) }),
-        el("span", { class: "ut-muted", text: t("ut_mode_" + m + "_desc") })
+        el("span", { class: "ut-mode-text" }, [
+          el("strong", { text: t("ut_mode_" + m) }),
+          el("span", { class: "ut-muted", text: t("ut_mode_" + m + "_desc") })
+        ])
       ]));
     });
     box.appendChild(modePanel);
 
     // 玩家
     var playerPanel = el("div", { class: "ut-panel" }, [el("h2", { text: t("ut_players") })]);
+    var n = draft.names.length;
+    function step(d, id) {
+      setPlayerCount(draft.names.length + d);
+      render();
+      var again = document.getElementById(id);   // 重繪後焦點回到同一顆鈕，鍵盤可以連按
+      if (again && !again.disabled) again.focus();
+      else if (document.getElementById("ut-player-count")) document.getElementById("ut-player-count").focus();
+    }
     playerPanel.appendChild(el("div", { class: "ut-field" }, [
       el("label", { for: "ut-player-count", text: t("ut_player_count") }),
-      numberInput({ id: "ut-player-count", min: MIN_PLAYERS, max: MAX_PLAYERS }, draft.names.length, function () {}),
+      el("div", { class: "ut-stepper" }, [
+        el("button", { type: "button", id: "ut-player-minus", class: "ut-step-btn", text: "−", disabled: n <= MIN_PLAYERS,
+          "aria-label": t("ut_player_minus"), onclick: function () { step(-1, "ut-player-minus"); } }),
+        numberInput({ id: "ut-player-count", min: MIN_PLAYERS, max: MAX_PLAYERS, inputmode: "numeric" }, n, function () {}),
+        el("button", { type: "button", id: "ut-player-plus", class: "ut-step-btn", text: "+", disabled: n >= MAX_PLAYERS,
+          "aria-label": t("ut_player_plus"), onclick: function () { step(1, "ut-player-plus"); } })
+      ]),
       el("span", { class: "ut-muted", text: t("ut_player_count_range", { min: MIN_PLAYERS, max: MAX_PLAYERS }) })
     ]));
     playerPanel.querySelector("#ut-player-count").addEventListener("change", function (ev) {
@@ -409,7 +425,7 @@
     var list = el("ol", { class: "ut-name-list" });
     draft.names.forEach(function (name, i) {
       var input = el("input", { type: "text", class: "ut-name-input", "data-index": i, maxlength: 20,
-        placeholder: t("ut_player_default", { n: i + 1 }) });
+        placeholder: t("ut_player_default", { n: i + 1 }), "aria-label": t("ut_player_default", { n: i + 1 }) });
       input.value = name;
       input.addEventListener("input", function () { draft.names[i] = input.value; });
       list.appendChild(el("li", null, [input]));
@@ -435,23 +451,24 @@
       (function (k) {
         table.appendChild(el("tr", null, [
           el("th", { text: scoreRowLabel(k, guessers) }),
-          el("td", null, [numberInput({ class: "ut-score-input", "data-k": k }, draft.scoreTable[k], function (v) {
+          el("td", null, [numberInput({ class: "ut-score-input", "data-k": k, inputmode: "numeric", "aria-label": scoreRowLabel(k, guessers) }, draft.scoreTable[k], function (v) {
             draft.scoreTable[k] = v;
           })])
         ]));
       })(k);
     }
     scorePanel.appendChild(table);
-    scorePanel.appendChild(el("button", { type: "button", id: "ut-btn-score-default", text: t("ut_btn_score_default"),
+    scorePanel.appendChild(el("button", { type: "button", id: "ut-btn-score-default", class: "ut-ghost ut-small", text: t("ut_btn_score_default"),
       onclick: function () { draft.scoreTable = Core.defaultScoreTable(draft.names.length, draft.mode); render(); } }));
     box.appendChild(scorePanel);
 
     if (draft.mode === "advanced") box.appendChild(renderPackSetup());
     if (draft.mode === "dream") box.appendChild(renderDreamSetup());
 
-    box.appendChild(el("p", { class: "ut-error", text: ui.error }));
-    box.appendChild(el("div", { class: "ut-actions" }, [
-      el("button", { type: "button", id: "ut-btn-start", class: "ut-primary", text: t("ut_btn_start"),
+    // 錯誤訊息跟開始鍵一起固定在底部：在頁面中段按開始出錯時也看得到
+    box.appendChild(el("div", { class: "ut-actions ut-actions-main" }, [
+      el("p", { class: "ut-error", role: "alert", text: ui.error }),
+      el("button", { type: "button", id: "ut-btn-start", class: "ut-primary ut-wide", text: t("ut_btn_start"),
         onclick: function () {
           var config = draftConfig();
           var next;
@@ -855,10 +872,10 @@
     panel.appendChild(el("div", { class: "ut-actions" }, [
       el("button", { type: "button", id: "ut-btn-dream-play", class: "ut-primary", disabled: blocked,
         text: d.start === null ? t("ut_btn_play") : t("ut_btn_replay_clip"), onclick: function () { playDream(false); } }),
-      el("button", { type: "button", id: "ut-btn-dream-reroll", disabled: blocked,
+      el("button", { type: "button", id: "ut-btn-dream-reroll", class: "ut-ghost", disabled: blocked,
         text: t("ut_btn_reroll"), onclick: function () { playDream(true); } }),
-      el("button", { type: "button", id: "ut-btn-stop", text: t("ut_btn_stop"), onclick: function () { stopYt(); render(); } }),
-      el("button", { type: "button", id: "ut-btn-dream-reset", text: t("ut_btn_dream_reset"),
+      el("button", { type: "button", id: "ut-btn-stop", class: "ut-ghost", text: t("ut_btn_stop"), onclick: function () { stopYt(); render(); } }),
+      el("button", { type: "button", id: "ut-btn-dream-reset", class: "ut-ghost", text: t("ut_btn_dream_reset"),
         onclick: function () {
           stopYt();
           yt.error = null;
@@ -892,7 +909,7 @@
     }
 
     panel.appendChild(el("p", { class: "ut-label", text: t("ut_who_correct") }));
-    var row = el("div", { class: "ut-toggle-row" });
+    var row = el("div", { class: "ut-toggle-row ut-player-grid" });
     state.config.players.forEach(function (p) {
       if (p.id === cur.singerId) return;
       var on = !!ui.correct[p.id];
@@ -906,10 +923,10 @@
     var parts = state.config.players.filter(function (p) { return deltas[p.id] !== 0; }).map(function (p) {
       return p.name + " " + fmtDelta(deltas[p.id]);
     });
-    panel.appendChild(el("p", { id: "ut-preview", class: "ut-preview",
+    panel.appendChild(el("p", { id: "ut-preview", class: "ut-preview", "aria-live": "polite",
       text: t("ut_preview", { list: parts.length ? parts.join(t("ut_list_sep")) : t("ut_no_points") }) }));
 
-    panel.appendChild(el("button", { type: "button", id: "ut-btn-settle", class: "ut-primary", text: t("ut_btn_settle"),
+    panel.appendChild(el("button", { type: "button", id: "ut-btn-settle", class: "ut-primary ut-wide", text: t("ut_btn_settle"),
       onclick: function () { commit(Core.settle(state, { aiCorrect: ui.aiCorrect, correctIds: correctIds() })); } }));
     return panel;
   }
@@ -949,11 +966,11 @@
       var song = Core.findPackSong(state.config, h.songId);
       var has = !!(song && song.clips && song.clips.original);
       prepareAudio("answer", has ? song : null, "original");
-      answer = has ? el("button", { type: "button", id: "ut-btn-play-answer", disabled: !audio.urls.answer,
+      answer = has ? el("button", { type: "button", id: "ut-btn-play-answer", class: "ut-ghost", disabled: !audio.urls.answer,
         text: t("ut_btn_play_answer"), onclick: function () { playAudio("answer"); } }) : null;
     }
     if (state.config.mode === "dream" && h.dream && h.dream.videoId) {
-      answer = el("a", { id: "ut-answer-link", href: "https://www.youtube.com/watch?v=" + h.dream.videoId,
+      answer = el("a", { id: "ut-answer-link", class: "ut-ghost ut-link-btn", href: "https://www.youtube.com/watch?v=" + h.dream.videoId,
         target: "_blank", rel: "noopener", text: t("ut_open_youtube") });
     }
     return el("div", { class: "ut-panel ut-last", id: "ut-last-round" }, [
@@ -961,7 +978,7 @@
       el("p", { text: historyText(h) }),
       el("p", { class: "ut-preview", text: deltaText(h) }),
       answer ? el("div", { class: "ut-actions" }, [answer]) : null,
-      state.prev ? el("div", { class: "ut-actions" }, [el("button", { type: "button", id: "ut-btn-undo", text: t("ut_btn_undo"),
+      state.prev ? el("div", { class: "ut-actions" }, [el("button", { type: "button", id: "ut-btn-undo", class: "ut-ghost", text: t("ut_btn_undo"),
         onclick: function () { commit(Core.undo(state)); } })]) : null
     ]);
   }
@@ -972,13 +989,14 @@
       el("tr", null, [el("th", { text: t("ut_rank") }), el("th", { text: t("ut_name") }), el("th", { text: t("ut_score") })])
     ]);
     rows.forEach(function (r) {
-      table.appendChild(el("tr", { class: state.current && r.id === state.current.singerId && !state.finished ? "ut-current" : null }, [
-        el("td", { text: String(r.rank) }),
+      var cls = (state.current && r.id === state.current.singerId && !state.finished ? "ut-current " : "") + (r.rank <= 3 && r.score > 0 ? "ut-rank-" + r.rank : "");   // 還沒得分時大家同列第 1，不標獎牌色
+      table.appendChild(el("tr", { class: cls.trim() || null }, [
+        el("td", { class: "ut-rank-cell" }, [el("span", { class: "ut-rank-num", text: String(r.rank) })]),
         el("td", { text: r.name }),
         el("td", { class: "ut-score-cell", "data-player": r.id, text: String(r.score) })
       ]));
     });
-    return el("div", { class: "ut-panel" }, [el("h2", { text: t("ut_scoreboard") }), table]);
+    return el("div", { class: "ut-panel ut-board-panel" }, [el("h2", { text: t("ut_scoreboard") }), table]);
   }
 
   function renderHistory() {
@@ -987,13 +1005,13 @@
     state.history.slice().reverse().forEach(function (h) {
       list.appendChild(el("li", null, [historyText(h), el("br"), el("span", { class: "ut-muted", text: deltaText(h) })]));
     });
-    return el("details", { class: "ut-panel" }, [el("summary", { text: t("ut_history", { n: state.history.length }) }), list]);
+    return el("details", { class: "ut-panel ut-history-panel" }, [el("summary", { text: t("ut_history", { n: state.history.length }) }), list]);
   }
 
   function renderGame() {
     var cur = state.current;
     var box = el("div", { class: "ut-game" });
-    box.appendChild(el("div", { class: "ut-round-head" }, cur.singerId ? [
+    box.appendChild(el("div", { class: "ut-round-head" + (cur.singerId ? "" : " ut-round-group") }, cur.singerId ? [
       el("h2", { id: "ut-round-title", text: t("ut_round_title", { n: state.round, name: nameOf(cur.singerId) }) }),
       el("p", { class: "ut-muted", text: t("ut_cycle_left", { n: state.queue.length }) })
     ] : [
@@ -1003,7 +1021,7 @@
       if (node) box.appendChild(node);
     });
     box.appendChild(el("div", { class: "ut-actions" }, [
-      el("button", { type: "button", id: "ut-btn-finish", text: t("ut_btn_finish"),
+      el("button", { type: "button", id: "ut-btn-finish", class: "ut-ghost ut-danger", text: t("ut_btn_finish"),
         onclick: function () { commit(Core.finish(state)); } })
     ]));
     return box;
@@ -1016,17 +1034,19 @@
     var top = rows.filter(function (r) { return r.rank === 1; }).map(function (r) { return r.name; });
     var box = el("div", { class: "ut-final" }, [
       el("h2", { text: t("ut_final_heading", { n: state.history.length }) }),
-      el("p", { class: "ut-winner", id: "ut-winner", text: t("ut_winner", { list: top.join(t("ut_list_sep")) }) })
+      el("div", { class: "ut-winner-card" }, [
+        el("p", { class: "ut-winner", id: "ut-winner", text: t("ut_winner", { list: top.join(t("ut_list_sep")) }) })
+      ])
     ]);
     box.appendChild(renderScoreboard());
     var history = renderHistory();
     if (history) box.appendChild(history);
-    box.appendChild(el("div", { class: "ut-actions" }, [
-      el("button", { type: "button", id: "ut-btn-resume", text: t("ut_btn_resume"),
+    box.appendChild(el("div", { class: "ut-actions ut-final-actions" }, [
+      el("button", { type: "button", id: "ut-btn-resume", class: "ut-ghost", text: t("ut_btn_resume"),
         onclick: function () { var s = JSON.parse(JSON.stringify(state)); s.finished = false; commit(s); } }),
-      el("button", { type: "button", id: "ut-btn-replay", class: "ut-primary", text: t("ut_btn_replay"),
+      el("button", { type: "button", id: "ut-btn-replay", class: "ut-primary ut-wide", text: t("ut_btn_replay"),
         onclick: function () { commit(Core.createGame(state.config)); } }),
-      el("button", { type: "button", id: "ut-btn-back-setup", text: t("ut_btn_back_setup"),
+      el("button", { type: "button", id: "ut-btn-back-setup", class: "ut-ghost", text: t("ut_btn_back_setup"),
         onclick: function () { draft = null; commit(null); } })
     ]));
     return box;

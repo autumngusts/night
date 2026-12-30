@@ -722,8 +722,33 @@
       function () { ui.event = null; ui.screen = "day"; ui.dayNote = t("ys_event_done", { title: e.title }); render(); }, e.title, true);
   }
 
+  // 下一章（2026-12-30）：沒有進行中的案件時，第一個已解鎖、沒通關、沒開始的案件；它只能從內廷地圖開始，主畫面要明確指路
+  function nextChapter() {
+    if (Core.activeRun(state)) return null;
+    for (var i = 0; i < Core.CASE_ORDER.length; i++) {
+      var id = Core.CASE_ORDER[i], c = state.cases[id];
+      if (state.unlocked.indexOf(id) < 0 || (c && (c.cleared || c.run)) || !Core.getCase(id)) continue;
+      return id;
+    }
+    return null;
+  }
+  function nextChapterHtml(id) {
+    var def = Core.getCase(id), ce = Core.calendarEntry(id), cp = ce ? MapR.place(ce.place) : null;
+    var now = Core.clockOf(state.time).day, place = cp ? cp.name : "";
+    var how = !ce ? t("ys_next_chapter_how") : ce.day <= now ? t("ys_next_chapter_today", { place: place })
+      : t("ys_next_chapter_on", { day: ce.day, place: place });
+    // 一章都還沒通關（新存檔的序章）不叫「下一章」
+    var first = !Core.CASE_ORDER.some(function (c) { return !!(state.cases[c] && state.cases[c].cleared); });
+    var head = t(first ? "ys_first_chapter" : "ys_next_chapter", { title: def.title });
+    return '<section class="ys-next-chapter" id="ys-next-chapter" aria-label="' + esc(head) + '"><p class="ys-next-chapter-title">' +
+      esc(head) + '</p><p class="ys-next-chapter-how">' + esc(how) + "</p>" +
+      '<button type="button" class="ys-btn ys-btn-main ys-next-chapter-go" id="ys-next-go">' + esc(t("ys_next_chapter_go")) + "</button></section>";
+  }
+
   function screenTitle() {
-    var h = '<div class="ys-head"><h2 class="ys-title">' + esc(t("ys_title")) + "</h2></div>" + clockBar() + '<div class="ys-cases">';
+    var nx = nextChapter();
+    var h = '<div class="ys-head"><h2 class="ys-title">' + esc(t("ys_title")) + "</h2></div>" + clockBar() +
+      (nx ? nextChapterHtml(nx) : "") + '<div class="ys-cases">';
     Core.CASE_ORDER.forEach(function (id) {
       var def = Core.getCase(id);
       if (!def) return;
@@ -742,7 +767,7 @@
         (canRestart ? '<button type="button" class="ys-btn ys-btn-quiet ys-restart" data-ys-restart="' + esc(id) + '">' + esc(t("ys_restart")) + "</button>" : "") + "</div>";
     });
     h += '</div><div class="ys-row">' +
-      '<button type="button" class="ys-btn ys-btn-main" id="ys-open-day">' + esc(t("ys_day")) + "</button>" +
+      '<button type="button" class="ys-btn ys-btn-main' + (nx ? " ys-cta" : "") + '" id="ys-open-day">' + esc(t("ys_day")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-codex">' + esc(t("ys_codex")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-book">' + esc(t("ys_book")) + "</button>" +
       '<button type="button" class="ys-btn" id="ys-open-journal">' + esc(t("ys_journal")) + "</button>" +
@@ -2407,7 +2432,7 @@
             function () { ui.screen = "day"; ui.dayNote = dayNoteAfter("ys_npc_followed"); render(); });
         }
         break;
-      case "ys-open-day": ui.dayNote = ui.bootNote; ui.bootNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.pano = false; ui.parea = null; ui.screen = "day"; render(); break;
+      case "ys-next-go": case "ys-open-day": ui.dayNote = ui.bootNote; ui.bootNote = ""; ui.mplace = null; ui.npc = null; ui.npcNote = ""; ui.pano = false; ui.parea = null; ui.screen = "day"; render(); break;
       case "ys-place-gather": {
         var gr = ui.mplace ? Items.gather(state, ui.mplace) : { error: "none" };
         if (gr.ok) { ui.dayNote = t("ys_gathered", { name: herbName(gr.id) }) + (gr.stored ? "" : t("ys_satchel_full_note")); save(); }

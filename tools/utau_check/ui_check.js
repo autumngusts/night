@@ -141,6 +141,18 @@ function makeExtraPack() {
   await page.reload();
 
   // ================= 基本模式 =================
+  // 2026-12-30 人數的 −／＋：到上下限停用，名字欄跟著增減
+  await page.fill("#ut-player-count", "11");
+  await page.dispatchEvent("#ut-player-count", "change");
+  await page.click("#ut-player-plus");
+  assert.strictEqual(await page.locator(".ut-name-input").count(), 12);
+  assert.ok(await page.locator("#ut-player-plus").isDisabled(), "上限 12 時 ＋ 停用");
+  await page.fill("#ut-player-count", "3");
+  await page.dispatchEvent("#ut-player-count", "change");
+  await page.click("#ut-player-minus");
+  assert.strictEqual(await page.locator(".ut-name-input").count(), 2);
+  assert.ok(await page.locator("#ut-player-minus").isDisabled(), "下限 2 時 − 停用");
+  await page.click("#ut-player-plus");
   await page.fill("#ut-player-count", "3");
   await page.dispatchEvent("#ut-player-count", "change");
   assert.strictEqual(await page.locator(".ut-name-input").count(), 3);
@@ -186,8 +198,14 @@ function makeExtraPack() {
   await page.check("#ut-mode-advanced");
   await page.waitForSelector("#ut-pack-status");
   assert.ok((await page.textContent("#ut-pack-status")).indexOf("0") >= 0);
+  await page.evaluate(function () { window.scrollTo(0, 0); });
   await page.click("#ut-btn-start");
   assert.ok((await page.textContent(".ut-error")).length > 0, "cannot start without a pack");
+  // 開始鍵固定在底部：在頁面上方按開始出錯時，錯誤訊息也要在畫面內（跟開始鍵一起固定）
+  assert.ok(await page.evaluate(function () {
+    var r = document.querySelector(".ut-actions-main .ut-error").getBoundingClientRect();
+    return r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+  }), "錯誤訊息要在畫面內");
 
   await page.setInputFiles("#ut-pack-file", packFile);
   await page.waitForFunction(function () {

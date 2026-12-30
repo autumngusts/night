@@ -2356,6 +2356,8 @@ STRINGS_EN: dict[str, str] = {
     "ut_cycle_left": "{n} player(s) left in this cycle",
     "ut_btn_finish": "End game",
     "ut_final_heading": "Game over ({n} rounds)",
+    "ut_player_minus": "One fewer player",
+    "ut_player_plus": "One more player",
     "ut_winner": "Winner: {list}",
     "ut_btn_resume": "Back to game",
     "ut_btn_replay": "Play again (same settings)",

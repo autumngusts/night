@@ -23,6 +23,15 @@
 .ys-btn-main:disabled { background: var(--ys-line); color: var(--ys-ink); border-color: var(--ys-line); }
 .ys-case-name { font-size: 1.05rem; } .ys-case-sub { font-size: .8rem; opacity: .85; }
 .ys-btn-quiet { border-color: var(--ys-line); opacity: .8; }
+/* 主畫面的下一章指引（2026-12-30）：劇情只能從內廷地圖開始 */
+.ys-next-chapter { margin: 0 0 14px; padding: 12px 14px; border: 2px solid var(--ys-gold); border-left-width: 6px; border-radius: 4px;
+  background: rgba(184,137,47,.12); text-align: center; }
+.ys-next-chapter-title { margin: 0 0 4px; font-size: 1.1rem; font-weight: bold; }
+.ys-next-chapter-how { margin: 0 0 10px; line-height: 1.6; }
+.ys-next-chapter-go { min-width: 60%; font-size: 1.1rem; font-weight: bold; }
+.ys-cta, .ys-next-chapter-go { animation: ys-cta-glow 1.8s ease-in-out infinite; }
+@keyframes ys-cta-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(184,137,47,.0); } 50% { box-shadow: 0 0 0 5px rgba(184,137,47,.55); } }
+@media (prefers-reduced-motion: reduce) { .ys-cta, .ys-next-chapter-go { animation: none; box-shadow: 0 0 0 3px rgba(184,137,47,.55); } }
 .ys-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .ys-row .ys-btn { flex: 1 1 auto; }
 .ys-disclaimer { font-size: .75rem; opacity: .65; text-align: center; margin-top: 12px; }

@@ -271,6 +271,13 @@ _ROWS: tuple[tuple[str, str], ...] = (
     # M3b 地圖與人物
     ("ys_day_story_at", "今天，{place}那邊似乎有事。"),
     ("ys_case_on_day", "第 {day} 日・{place}"),
+    # 2026-12-30 主畫面的下一章指引
+    ("ys_next_chapter", "下一章《{title}》在內廷等著你"),
+    ("ys_first_chapter", "故事從內廷開始：《{title}》"),
+    ("ys_next_chapter_today", "劇情從內廷開始：按「前往內廷」，到〈{place}〉看看。"),
+    ("ys_next_chapter_on", "劇情從內廷開始：按「前往內廷」，第 {day} 日到〈{place}〉就會開始。"),
+    ("ys_next_chapter_how", "劇情從內廷開始：按「前往內廷」繼續。"),
+    ("ys_next_chapter_go", "前往內廷 ▶"),
     ("ys_npc_unknown", "？？？"),
     ("ys_npc_observe", "觀察"),
     ("ys_npc_contact", "接觸（1 時段）"),

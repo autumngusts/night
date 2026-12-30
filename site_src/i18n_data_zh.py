@@ -2363,6 +2363,8 @@ STRINGS_ZH: dict[str, str] = {
     "ut_cycle_left": "這一圈還有 {n} 人還沒出題",
     "ut_btn_finish": "結束遊戲",
     "ut_final_heading": "遊戲結束（共 {n} 輪）",
+    "ut_player_minus": "少一人",
+    "ut_player_plus": "多一人",
     "ut_winner": "優勝：{list}",
     "ut_btn_resume": "回到遊戲",
     "ut_btn_replay": "同設定再玩一局",

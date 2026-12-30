@@ -55,6 +55,9 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   // M3b：沒通關的案件不能從標題開始，要從內廷地圖的地點開始
   assert.strictEqual(await page.locator('[data-ys-case="case0"]').isDisabled(), true, "沒通關的案件不能從標題開始");
   assert.ok((await page.textContent('[data-ys-case="case0"]')).indexOf("第 1 日") >= 0, "標題要寫案件在第幾日發生");
+  // 2026-12-30：新存檔也指引從內廷開始，但序章不叫「下一章」
+  var firstTxt = await page.textContent("#ys-next-chapter");
+  assert.ok(firstTxt.indexOf("故事從內廷開始") >= 0 && firstTxt.indexOf("下一章") < 0, "新存檔的指引用詞：" + firstTxt);
   await tap("#ys-open-day");
   assert.strictEqual(await page.locator("#ys-scene.ys-map").count(), 1, "今日畫面要有內廷地圖");
   assert.strictEqual(await page.locator('[data-ys-mplace="dorm"] .ys-mark').count(), 1, "序章的地點要有「！」");
@@ -277,6 +280,14 @@ var BASE = (process.env.YAKUSHI_ROOT || "http://localhost:8974/") + "yakushi/ind
   await tap("#ys-ending-back");
   assert.strictEqual(await page.locator('[data-ys-case="case1"]').isDisabled(), true, "已解鎖但沒通關的案件要從地圖開始");
   assert.ok((await page.textContent('[data-ys-case="case1"]')).indexOf("第 3 日") >= 0);
+  // 2026-12-30：過完一章回主畫面，要明確指引下一章從「前往內廷」開始
+  var nextTxt = await page.textContent("#ys-next-chapter");
+  var t1 = await page.evaluate(function () { return window.PriTestYakushiCore.getCase("case1").title; });
+  assert.ok(nextTxt.indexOf(t1) >= 0 && nextTxt.indexOf("前往內廷") >= 0, "主畫面要指引下一章：" + nextTxt);
+  assert.strictEqual(await page.locator("#ys-open-day.ys-cta").count(), 1, "「前往內廷」要醒目");
+  await tap("#ys-next-go");
+  assert.strictEqual(await page.locator("#ys-scene.ys-map").count(), 1, "指引的按鈕要進內廷地圖");
+  await tap("#ys-day-close");
 
   await tap("#ys-open-journal");
   assert.ok((await page.textContent("#ys-journal")).length > 10);
