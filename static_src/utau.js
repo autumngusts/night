@@ -555,60 +555,71 @@
     var ready = !!audio.urls.main;
     var info = cur.info || {};
     var panel = el("div", { class: "ut-panel ut-topic", id: "ut-topic" }, [
-      el("p", { text: t("ut_group_hint", { n: Core.MAX_PICKS }) })
+      el("p", { class: "ut-muted ut-topic-lead", text: t("ut_group_hint", { n: Core.MAX_PICKS }) })
     ]);
+    // 2026-12-30 使用者指定（ui-ux-pro-max）：猜題面板分成「① 挑版本 → ② 聽 → ③ 提示」三區，
+    // 每區有標題；播放鍵是唯一的主要按鈕，提示用兩欄方塊（沒開＝虛線按鈕、開了＝答案方塊）。
+    function step(id, title, aside, children) {
+      var head = el("div", { class: "ut-step-head" }, [el("h3", { class: "ut-step-title", text: title })]);
+      if (aside) head.appendChild(aside);
+      return el("section", { class: "ut-step", id: id }, [head].concat(children));
+    }
 
-    // 挑版本：已挑的可以隨時切回來重聽；額度用完後沒挑過的版本停用
+    // ① 挑版本：已挑的可以隨時切回來重聽；額度用完後沒挑過的版本停用
     var left = Core.picksLeft(state);
-    var pickRow = el("div", { class: "ut-toggle-row", id: "ut-pick-row" });
+    var pickRow = el("div", { class: "ut-pick-grid", id: "ut-pick-row" });
     Core.pickableVariants(state).forEach(function (vid) {
       var v = Songs.variant(vid);
       var picked = cur.picked.indexOf(vid) >= 0;
-      var btn = el("button", { type: "button", class: "ut-toggle ut-pick" + (vid === cur.variant ? " ut-on" : ""),
+      var btn = el("button", { type: "button", class: "ut-pick" + (vid === cur.variant ? " ut-on" : "") + (picked ? " ut-picked" : ""),
         "data-variant": vid, disabled: !picked && left === 0, "aria-pressed": vid === cur.variant ? "true" : "false",
         text: (picked ? "♪ " : "") + (v ? lt(v.name) : vid),
         onclick: function () { state = Core.pickVariant(state, vid); save(); render(); } });
       if (v) btn.title = lt(v.desc);
       pickRow.appendChild(btn);
     });
-    panel.appendChild(pickRow);
-    panel.appendChild(el("p", { class: "ut-muted", id: "ut-picks-left", text: t("ut_picks_left", { n: left, max: Core.MAX_PICKS }) }));
+    panel.appendChild(step("ut-step-pick", t("ut_step_pick"),
+      el("span", { class: "ut-count" + (left === 0 ? " ut-count-out" : ""), id: "ut-picks-left", "aria-live": "polite", text: t("ut_picks_left", { n: left, max: Core.MAX_PICKS }) }),
+      [pickRow]));
 
+    // ② 聽：選中的版本、播放（主要動作）、伴奏提示、標示
     var variant = Songs.variant(cur.variant);
+    var listen = [];
     if (variant) {
-      panel.appendChild(el("div", { class: "ut-style-badge", id: "ut-variant-badge", text: lt(variant.name) }));
-      panel.appendChild(el("p", { class: "ut-style-desc", text: lt(variant.desc) }));
-      panel.appendChild(el("div", { class: "ut-actions" }, [
-        el("button", { type: "button", id: "ut-btn-play", class: "ut-primary", disabled: !ready,
+      listen.push(el("div", { class: "ut-now" }, [
+        el("div", { class: "ut-style-badge", id: "ut-variant-badge", text: lt(variant.name) }),
+        el("p", { class: "ut-style-desc", text: lt(variant.desc) })
+      ]));
+      listen.push(el("div", { class: "ut-play-row" }, [
+        el("button", { type: "button", id: "ut-btn-play", class: "ut-primary ut-play", disabled: !ready,
           text: ready ? t("ut_btn_play") : t("ut_loading"), onclick: function () {
             playAudio("main"); // 先同步 play()（iOS 只允許在點擊當下播放），再記錄次數
             state = Core.recordPlay(state);
             save();
             render();
           } }),
-        el("button", { type: "button", id: "ut-btn-stop", text: t("ut_btn_stop"), onclick: function () { audio.main.pause(); } })
+        el("button", { type: "button", id: "ut-btn-stop", class: "ut-stop", text: t("ut_btn_stop"), onclick: function () { audio.main.pause(); } })
       ]));
-    }
-    if (Core.hasHint(state)) {
-      var until = Core.playsUntilHint(state);
-      panel.appendChild(el("div", { class: "ut-actions" }, [
-        cur.hint
-          ? el("span", { class: "ut-style-badge", id: "ut-hint-on", text: t("ut_hint_on") })
-          : el("button", { type: "button", id: "ut-btn-hint", disabled: until > 0,
+      if (Core.hasHint(state)) {
+        var until = Core.playsUntilHint(state);
+        listen.push(cur.hint
+          ? el("div", { class: "ut-hint-state" }, [el("span", { class: "ut-style-badge ut-badge-soft", id: "ut-hint-on", text: t("ut_hint_on") })])
+          : el("button", { type: "button", id: "ut-btn-hint", class: "ut-hint-btn", disabled: until > 0,
             text: until > 0 ? t("ut_btn_hint_locked", { n: until }) : t("ut_btn_hint"),
-            onclick: function () { state = Core.useHint(state); save(); render(); } })
-      ]));
+            onclick: function () { state = Core.useHint(state); save(); render(); } }));
+      }
+      // 聲庫／角色的使用規約要求標示名稱；python-audio-separator（MIT）要求標示 UVR
+      var credit = cur.variant === "zh_sing" ? "ut_ai_credit" : cur.variant === "ja_sing" ? "ut_vv_credit"
+        : /^acap_/.test(cur.variant) ? "ut_" + cur.variant + "_credit" : cur.variant === "backing" ? "ut_backing_credit" : null;
+      if (credit) listen.push(el("p", { class: "ut-muted ut-credit", id: "ut-ai-credit", text: t(credit) }));
+    } else {
+      listen.push(el("p", { class: "ut-muted ut-empty", id: "ut-pick-first", text: t("ut_pick_first") }));
     }
-    // 聲庫／角色的使用規約要求標示名稱
-    if (cur.variant === "zh_sing") panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_ai_credit") }));
-    if (cur.variant === "ja_sing") panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_vv_credit") }));
-    if (/^acap_/.test(cur.variant)) panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_" + cur.variant + "_credit") }));
-    // python-audio-separator（MIT）要求標示 UVR
-    if (cur.variant === "backing") panel.appendChild(el("p", { class: "ut-muted", id: "ut-ai-credit", text: t("ut_backing_credit") }));
+    panel.appendChild(step("ut-step-listen", t("ut_step_listen"), null, listen));
 
-    // 提示：年代／歌手／分類（動漫或流行等）／作品名／歌名（字數 → 一次多一個字）
+    // ③ 提示：年代／歌手／分類（動漫或流行等）／作品名／歌名（字數 → 一次多一個字）。不影響得分
     if (song && !ui.revealed) {
-      var hintRow = el("div", { class: "ut-actions", id: "ut-info-hints" });
+      var hintGrid = el("div", { class: "ut-hint-grid", id: "ut-info-hints" });
       var useInfo = function (kind) {
         return function () { state = Core.useInfoHint(state, kind); save(); render(); };
       };
@@ -622,28 +633,30 @@
       };
       ["decade", "artist", "category", "work"].forEach(function (kind) {
         if (kind === "work" && !work) return;
-        hintRow.appendChild(info[kind]
-          ? el("span", { class: "ut-style-badge", id: "ut-info-" + kind, text: infoText[kind]() })
-          : el("button", { type: "button", id: "ut-btn-info-" + kind, text: t("ut_btn_info_" + kind), onclick: useInfo(kind) }));
+        hintGrid.appendChild(info[kind]
+          ? el("div", { class: "ut-hint-tile ut-hint-open", id: "ut-info-" + kind, text: infoText[kind]() })
+          : el("button", { type: "button", class: "ut-hint-tile", id: "ut-btn-info-" + kind, text: t("ut_btn_info_" + kind), onclick: useInfo(kind) }));
       });
       var titleSteps = Number(info.title) || 0;
+      var titleBox = el("div", { class: "ut-hint-title" });
       if (titleSteps > 0) {
-        hintRow.appendChild(el("span", { class: "ut-style-badge ut-title-mask", id: "ut-info-title",
+        titleBox.appendChild(el("div", { class: "ut-hint-tile ut-hint-open ut-title-mask", id: "ut-info-title",
           text: t("ut_info_title", { mask: Core.titleMask(song.t, titleSteps - 1), n: Core.titleLetterCount(song.t) }) }));
       }
       if (Core.infoHintAvailable(state, "title")) {
-        hintRow.appendChild(el("button", { type: "button", id: "ut-btn-info-title",
+        titleBox.appendChild(el("button", { type: "button", class: "ut-hint-tile", id: "ut-btn-info-title",
           text: t(titleSteps > 0 ? "ut_btn_info_title_more" : "ut_btn_info_title"), onclick: useInfo("title") }));
       }
-      panel.appendChild(hintRow);
+      hintGrid.appendChild(titleBox);
+      panel.appendChild(step("ut-step-hint", t("ut_step_hint"), el("span", { class: "ut-count", text: t("ut_hint_free") }), [hintGrid]));
     }
 
     // 大家都猜完後公布答案
     if (!ui.revealed) {
-      panel.appendChild(el("div", { class: "ut-actions" }, [
-        el("button", { type: "button", id: "ut-btn-redraw", text: t("ut_btn_redraw"),
+      panel.appendChild(el("div", { class: "ut-topic-foot" }, [
+        el("button", { type: "button", id: "ut-btn-redraw", class: "ut-ghost", text: t("ut_btn_redraw"),
           onclick: function () { stopAll(); state = Core.redrawSong(state); save(); render(); } }),
-        el("button", { type: "button", id: "ut-btn-reveal", class: "ut-primary", text: t("ut_btn_reveal_answer"),
+        el("button", { type: "button", id: "ut-btn-reveal", class: "ut-reveal", text: t("ut_btn_reveal_answer"),
           onclick: function () { ui.revealed = true; render(); } })
       ]));
       return panel;

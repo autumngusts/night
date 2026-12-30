@@ -180,3 +180,243 @@
 body.ut-has-player {
   padding-bottom: 230px;
 }
+
+/* ===== 猜題面板（2026-12-30，ui-ux-pro-max）：① 挑版本 → ② 聽 → ③ 提示 → 換一首／公布答案 =====
+   觸控目標 ≥44px、目標間距 ≥8px；播放鍵是唯一的主要按鈕；停用狀態降低不透明度並改游標。 */
+.ut-wrap {
+  --ut-accent: #2e6fd8;      /* 主要按鈕底色（白字） */
+  --ut-accent-ink: #fff;
+  --ut-link: #2e6fd8;        /* 透明底上的強調文字 */
+  --ut-ok: #2e8b57;
+  --ut-line: #c9cfd8;
+  --ut-surface: #fff;        /* 按鈕底色 */
+  --ut-ink: #1d2a44;         /* 淺色底上的文字 */
+  --ut-soft: #eef3fb;
+  --ut-ink-muted: #4f5866;
+  --ut-warn-bg: #fbeaea;
+  --ut-warn-ink: #a33;
+}
+/* 深色模式（style.css 的 color-scheme: light dark 會把預設文字變白）：底色、文字一起換，避免白底白字 */
+@media (prefers-color-scheme: dark) {
+  .ut-wrap {
+    --ut-accent: #2f6fd6;
+    --ut-link: #8ab8ff;
+    --ut-ok: #2f8f5b;
+    --ut-line: #4a5568;
+    --ut-surface: #1f2633;
+    --ut-ink: #e8edf5;
+    --ut-soft: #263247;
+    --ut-ink-muted: #b4bdcb;
+    --ut-warn-bg: #4a2426;
+    --ut-warn-ink: #ffb4b4;
+  }
+}
+.ut-topic {
+  padding: 0.75rem;
+}
+.ut-topic-lead {
+  margin: 0 0 0.5rem;
+}
+.ut-step {
+  border-top: 1px solid var(--ut-line);
+  padding: 0.75rem 0 0.25rem;
+}
+.ut-step-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.ut-step-title {
+  margin: 0;
+  font-size: 1rem;
+}
+.ut-count {
+  flex: none;
+  font-size: 0.85rem;
+  color: var(--ut-ink-muted);
+  background: var(--ut-soft);
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+}
+.ut-count-out {
+  background: var(--ut-warn-bg);
+  color: var(--ut-warn-ink);
+}
+/* ① 版本：等寬格狀 */
+.ut-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.5rem;
+}
+.ut-pick {
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  border: 2px solid var(--ut-line);
+  background: var(--ut-surface);
+  color: var(--ut-ink);
+  cursor: pointer;
+  line-height: 1.3;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.ut-pick.ut-picked {
+  border-color: var(--ut-ok);
+}
+.ut-pick.ut-on {
+  border-color: var(--ut-ok);
+  background: var(--ut-ok);
+  color: #fff;
+  font-weight: bold;
+}
+.ut-pick:disabled,
+.ut-hint-btn:disabled,
+.ut-play:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* ② 聽 */
+.ut-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+.ut-now .ut-style-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ut-ink-muted);
+}
+.ut-play-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.ut-play {
+  flex: 1;
+  min-height: 52px;
+  border: none;
+  border-radius: 12px;
+  background: var(--ut-accent);
+  color: var(--ut-accent-ink);
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+.ut-stop {
+  min-width: 5rem;
+  min-height: 52px;
+  border-radius: 12px;
+  border: 2px solid var(--ut-line);
+  background: var(--ut-surface);
+  color: var(--ut-ink);
+  cursor: pointer;
+}
+.ut-hint-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.5rem;
+  border-radius: 10px;
+  border: 2px dashed var(--ut-link);
+  background: transparent;
+  color: var(--ut-link);
+  cursor: pointer;
+}
+.ut-hint-state {
+  margin-top: 0.5rem;
+}
+.ut-badge-soft {
+  background: var(--ut-soft);
+  color: var(--ut-link);
+}
+.ut-credit {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+}
+.ut-empty {
+  margin: 0;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: var(--ut-soft);
+  color: var(--ut-ink);
+}
+/* ③ 提示：兩欄方塊；沒開＝虛線按鈕，開了＝答案方塊；歌名提示獨佔一排 */
+.ut-hint-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.ut-hint-title {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.5rem;
+}
+.ut-hint-title:empty {
+  display: none;
+}
+.ut-hint-tile {
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  border: 2px dashed var(--ut-line);
+  background: transparent;
+  color: var(--ut-ink-muted);
+  text-align: center;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ut-hint-tile.ut-hint-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+  background: var(--ut-soft);
+  color: var(--ut-ink);
+  font-weight: bold;
+  cursor: default;
+}
+.ut-title-mask {
+  font-size: 1.1rem;
+  letter-spacing: 0.15em;
+}
+/* 換一首（次要）／公布答案（整排） */
+.ut-topic-foot {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--ut-line);
+}
+.ut-ghost {
+  min-height: 48px;
+  padding: 0 1rem;
+  border-radius: 12px;
+  border: 2px solid var(--ut-line);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.ut-reveal {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 2px solid var(--ut-ink);
+  background: var(--ut-surface);
+  color: var(--ut-ink);
+  font-weight: bold;
+  cursor: pointer;
+}
+.ut-pick:focus-visible,
+.ut-play:focus-visible,
+.ut-stop:focus-visible,
+.ut-hint-btn:focus-visible,
+.ut-hint-tile:focus-visible,
+.ut-ghost:focus-visible,
+.ut-reveal:focus-visible {
+  outline: 3px solid var(--ut-link);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ut-pick { transition: none; }
+}

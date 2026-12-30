@@ -242,6 +242,21 @@ function makeExtraPack() {
   assert.strictEqual(s.current.singerId, null, "everyone guesses together");
   assert.strictEqual(s.current.variant, null, "no version until someone picks one");
   assert.strictEqual(await page.locator("#ut-btn-play").count(), 0, "nothing to play before picking");
+  // 2026-12-30 猜題面板分三區：① 挑版本 → ② 聽 → ③ 提示；還沒挑版本時「聽」區顯示引導
+  for (var stepId of ["#ut-step-pick", "#ut-step-listen", "#ut-step-hint"]) assert.ok(await page.locator(stepId).isVisible(), stepId);
+  assert.ok(await page.locator("#ut-pick-first").isVisible(), "guide text before picking");
+  // 深色模式：style.css 的 color-scheme 會把預設文字變白，有底色的按鈕要自己給文字色（QA 2026-12-30：曾經白底白字）
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(300);   // .ut-pick 有 0.15s 的底色轉場
+  var darkPairs = await page.evaluate(function () {
+    return [".ut-pick", "#ut-pick-first", "#ut-btn-info-decade", "#ut-btn-reveal"].map(function (sel) {
+      var cs = getComputedStyle(document.querySelector(sel));
+      return { sel: sel, fg: cs.color, bg: cs.backgroundColor };
+    });
+  });
+  darkPairs.forEach(function (p) { assert.notStrictEqual(p.fg, p.bg, "dark mode text visible: " + p.sel); });
+  assert.notStrictEqual(darkPairs[0].bg, "rgb(255, 255, 255)", "version buttons are not white in dark mode");
+  await page.emulateMedia({ colorScheme: "light" });
   assert.ok((await page.textContent("#ut-round-title")).indexOf("大家一起猜") >= 0);
   assert.strictEqual(await page.locator("#ut-btn-ai").count(), 0, "no AI toggle without a quizmaster");
   assert.strictEqual(await page.locator(".ut-player-toggle").count(), 3, "every player is a guesser");
