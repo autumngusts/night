@@ -94,7 +94,8 @@ button {
 .home-tab {
   border: 1px solid #ccc;
   border-radius: 999px;
-  background: #fff;
+  /* 透明底：style.css 的 color-scheme: light dark 會讓深色模式的文字變白，白底會變成白底白字（2026-12-30） */
+  background: transparent;
   color: inherit;
   padding: 0.35rem 0.9rem;
   font-size: 0.95rem;
