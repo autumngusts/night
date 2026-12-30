@@ -198,7 +198,6 @@
   S(2001, "Get Over", "dream");
   S(2001, "I'll be the one", "HΛL");
   S(2002, "INVOKE", "T.M.Revolution");
-  S(2002, "SKILL", "JAM Project");
   S(2002, "遥か彼方", "ASIAN KUNG-FU GENERATION");
   S(2003, "メリッサ", "ポルノグラフィティ");
   S(2003, "Time after time ～花舞う街で～", "倉木麻衣");
@@ -211,8 +210,6 @@
   S(2004, "心絵", "ロードオブメジャー");
   S(2005, "創聖のアクエリオン", "AKINO");
   S(2005, "ETERNAL BLAZE", "水樹奈々");
-  S(2005, "GLAMOROUS SKY", "中島美嘉");
-  S(2005, "牙狼 ～SAVIOR IN THE DARK～", "JAM Project");
   S(2005, "Reason", "玉置成実");
   S(2005, "月光花", "Janne Da Arc");
   S(2005, "甲賀忍法帖", "陰陽座");
@@ -332,6 +329,10 @@
   S(1996, "LA・LA・LA LOVE SONG", "久保田利伸");
   S(1999, "First Love", "宇多田ヒカル");
   S(2000, "Everything", "MISIA");
+  // 2026-12-30 使用者確認：以下 3 首不是動畫，從 anime 移到 screen（分類會當提示給玩家看）
+  S(2002, "SKILL", "JAM Project");   // 遊戲《第2次超級機器人大戰α》
+  S(2005, "GLAMOROUS SKY", "中島美嘉");   // 真人電影《NANA》
+  S(2005, "牙狼 ～SAVIOR IN THE DARK～", "JAM Project");   // 特攝劇
   S(2007, "Love so sweet", "嵐");
   S(2007, "明日晴れるかな", "桑田佳祐");
   S(2008, "キセキ", "GReeeeN");
@@ -766,7 +767,7 @@
   W("ja:Get Over", "棋靈王", "ヒカルの碁");
   W("ja:I'll be the one", "棋靈王", "ヒカルの碁");
   W("ja:INVOKE", "機動戰士鋼彈SEED", "機動戦士ガンダムSEED");
-  W("ja:SKILL", "超級機器人大戰", "スーパーロボット大戦");
+  W("ja:SKILL", "遊戲《超級機器人大戰》", "ゲーム『スーパーロボット大戦』");
   W("ja:遥か彼方", "火影忍者", "NARUTO -ナルト-");
   W("ja:メリッサ", "鋼之鍊金術師", "鋼の錬金術師");
   W("ja:Time after time ～花舞う街で～", "名偵探柯南（劇場版）", "名探偵コナン（劇場版）");
@@ -779,8 +780,8 @@
   W("ja:心絵", "棒球大聯盟", "メジャー");
   W("ja:創聖のアクエリオン", "創聖的大天使", "創聖のアクエリオン");
   W("ja:ETERNAL BLAZE", "魔法少女奈葉A's", "魔法少女リリカルなのはA's");
-  W("ja:GLAMOROUS SKY", "NANA", "NANA");
-  W("ja:牙狼 ～SAVIOR IN THE DARK～", "牙狼〈GARO〉", "牙狼〈GARO〉");
+  W("ja:GLAMOROUS SKY", "電影《NANA》", "映画『NANA』");
+  W("ja:牙狼 ～SAVIOR IN THE DARK～", "特攝《牙狼〈GARO〉》", "特撮『牙狼〈GARO〉』");
   W("ja:Reason", "機動戰士鋼彈SEED DESTINY", "機動戦士ガンダムSEED DESTINY");
   W("ja:月光花", "怪醫黑傑克", "ブラック・ジャック");
   W("ja:甲賀忍法帖", "甲賀忍法帖", "バジリスク ～甲賀忍法帖～");

@@ -67,6 +67,11 @@
       if (!s || s.version !== 2 || !s.config || !s.current) return null;
       // 2026-10-18 以前的進階模式是輪流出題、版本隨機指定，與現在的全體猜題不相容
       if (s.config.mode === "advanced" && !s.current.picked) return null;
+      // 分類以歌單為準：存檔裡的 packSongs 帶的是開局當時的分類（2026-12-30 三首動漫改影視；「再玩一局」也沿用這份）
+      (s.config.packSongs || []).forEach(function (song) {
+        var listed = Songs.byId(song.id);
+        if (listed) song.c = listed.c;
+      });
       return s;
     } catch (e) {
       return null;

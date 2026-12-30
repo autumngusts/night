@@ -86,7 +86,8 @@ function makeTestPack(zip64) {
     "zh_read", "zh_sing", "zh_sing_inst", "ja_sing", "ja_sing_inst", "acap_full", "acap_bass", "acap_bbox"];  // zh_read：舊包才有，遊戲要忽略
   var songs = [
     { id: "ja:紅蓮華", t: "紅蓮華", a: "LiSA", y: 2019, r: "ja", c: "anime", key: "aaa" },
-    { id: "ja:Lemon", t: "Lemon", a: "米津玄師", y: 2018, r: "ja", c: "screen", key: "bbb" }
+    // c 故意寫成 anime（歌單是 screen）：讀取時要以歌單的分類為準（2026-12-30 三首動漫改影視，舊題庫包也要跟著改）
+    { id: "ja:Lemon", t: "Lemon", a: "米津玄師", y: 2018, r: "ja", c: "anime", key: "bbb" }
   ];
   var files = [];
   songs.forEach(function (s) {
@@ -194,6 +195,10 @@ function makeExtraPack() {
     return m && m.textContent.indexOf("2") >= 0 && document.getElementById("ut-pool-size");
   });
   assert.ok((await page.textContent("#ut-pack-status")).indexOf("2") >= 0);
+  var lemonCat = await page.evaluate(function () {
+    return window.PriTestUtauPack.list().then(function (l) { return l.filter(function (x) { return x.id === "ja:Lemon"; })[0].c; });
+  });
+  assert.strictEqual(lemonCat, "screen", "category follows the song list, not the imported pack");
   // 進階模式沒有出題者：3 人的計分表是 4 列（0〜3 人答對），沒有 AI 加分欄
   assert.strictEqual(await page.locator(".ut-score-input").count(), 4, "advanced table has players + 1 rows");
   assert.strictEqual(await page.locator("#ut-ai-bonus").count(), 0, "no AI bonus in advanced mode");
@@ -257,6 +262,16 @@ function makeExtraPack() {
   darkPairs.forEach(function (p) { assert.notStrictEqual(p.fg, p.bg, "dark mode text visible: " + p.sel); });
   assert.notStrictEqual(darkPairs[0].bg, "rgb(255, 255, 255)", "version buttons are not white in dark mode");
   await page.emulateMedia({ colorScheme: "light" });
+  // 進行中的存檔帶著開局當時的分類：重新整理後以歌單為準（2026-12-30 三首動漫改影視）
+  await page.evaluate(function () {
+    var st = JSON.parse(localStorage.getItem("pritest-utau-state"));
+    st.config.packSongs.forEach(function (x) { if (x.id === "ja:Lemon") x.c = "anime"; });
+    localStorage.setItem("pritest-utau-state", JSON.stringify(st));
+  });
+  await page.reload();
+  await page.waitForSelector("#ut-step-pick");
+  var savedLemon = (await debugState(page)).config.packSongs.filter(function (x) { return x.id === "ja:Lemon"; })[0];
+  assert.strictEqual(savedLemon.c, "screen", "saved game uses the song list's category");
   assert.ok((await page.textContent("#ut-round-title")).indexOf("大家一起猜") >= 0);
   assert.strictEqual(await page.locator("#ut-btn-ai").count(), 0, "no AI toggle without a quizmaster");
   assert.strictEqual(await page.locator(".ut-player-toggle").count(), 3, "every player is a guesser");

@@ -281,7 +281,9 @@
           clips[v] = path;
           return true;
         });
-        return { id: song.id, t: song.t, a: song.a, y: song.y, r: song.r, c: song.c, clips: clips, variants: variants };
+        // 分類以歌單為準：歌單改過分類（2026-12-30 三首動漫改影視）時，已匯入的舊題庫包也跟著改
+        var Songs = window.PriTestUtauSongs, listed = Songs && Songs.byId(song.id);
+        return { id: song.id, t: song.t, a: song.a, y: song.y, r: song.r, c: listed ? listed.c : song.c, clips: clips, variants: variants };
       }).filter(function (song) {
         return song.variants.indexOf("original") >= 0 &&
           song.variants.some(function (v) { return v !== "original"; });
